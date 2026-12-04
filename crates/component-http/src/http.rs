@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use bytes::Bytes;
 use http_body_util::Full;
 use hyper::body::Incoming;
@@ -264,8 +264,8 @@ fn referer_for_url(previous: &Url, next: &Url) -> std::option::Option<String> {
 
 /// The credential taken from the first request's URL userinfo.
 fn basic_authorization(url_res: &Url) -> std::option::Option<String> {
-    use base64::engine::general_purpose::STANDARD;
     use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
 
     if url_res.username().is_empty() && url_res.password().is_none() {
         return None;

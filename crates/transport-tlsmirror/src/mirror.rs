@@ -5,7 +5,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use parking_lot::{Mutex, RwLock};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, BufWriter, ReadBuf};
@@ -18,9 +18,9 @@ use murmur_std_compat::net::{Addr, Conn as NetConn};
 use super::config::Config;
 use super::crypto::ExplicitNonceGenerator;
 use super::record::{
-    duplicate_record, has_zero_explicit_nonce, parse_client_random, parse_server_hello, read_record, write_record,
-    Record, MAX_TLS_RECORD_PAYLOAD, RECORD_TYPE_ALERT, RECORD_TYPE_APPLICATION_DATA, RECORD_TYPE_CHANGE_CIPHER_SPEC,
-    RECORD_TYPE_HANDSHAKE,
+    MAX_TLS_RECORD_PAYLOAD, RECORD_TYPE_ALERT, RECORD_TYPE_APPLICATION_DATA, RECORD_TYPE_CHANGE_CIPHER_SPEC,
+    RECORD_TYPE_HANDSHAKE, Record, duplicate_record, has_zero_explicit_nonce, parse_client_random, parse_server_hello,
+    read_record, write_record,
 };
 
 #[async_trait]
@@ -290,11 +290,7 @@ impl MirrorConn {
             () = self.explicit_ready.wait() => {}
             () = self.ctx.cancelled() => return 0,
         }
-        if self.random.read().tls12_explicit {
-            8
-        } else {
-            0
-        }
+        if self.random.read().tls12_explicit { 8 } else { 0 }
     }
 
     // cancel-safe: it only waits for a readiness signal that stays set for later callers.
@@ -423,11 +419,11 @@ impl MirrorConn {
             random.tls12_explicit = self.explicit_suites.contains(&cipher_suite);
         }
         self.explicit_ready.close();
-        if let Some(hook) = &self.on_s2c_message {
-            if hook.call(&mut first).await.is_err() {
-                self.fallback_direct_copy(&mut client_writer, &mut server_reader, &first_raw).await;
-                return;
-            }
+        if let Some(hook) = &self.on_s2c_message
+            && hook.call(&mut first).await.is_err()
+        {
+            self.fallback_direct_copy(&mut client_writer, &mut server_reader, &first_raw).await;
+            return;
         }
         if write_raw_flush(&mut client_writer, &first_raw).await.is_err() {
             self.ctx.cancel();
@@ -853,11 +849,7 @@ mod tests {
     async fn fallback_after_c2s_hook_error() {
         let hook: Arc<dyn MessageHook> = Arc::new(FnHook(hrtb_hook(|rec: &mut Record| {
             Box::pin(async move {
-                if rec.record_type == RECORD_TYPE_APPLICATION_DATA {
-                    Err(anyhow!("probe fallback"))
-                } else {
-                    Ok(false)
-                }
+                if rec.record_type == RECORD_TYPE_APPLICATION_DATA { Err(anyhow!("probe fallback")) } else { Ok(false) }
             })
         })));
         let mut p = new_pipe(Some(hook));

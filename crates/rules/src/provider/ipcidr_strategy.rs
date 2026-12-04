@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 use murmur_component::cidr::ipcidr_set::IpCidrSet;
 use murmur_component::cidr::ipcidr_set_bin::read_ip_cidr_set;

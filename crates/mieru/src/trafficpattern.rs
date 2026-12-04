@@ -12,8 +12,8 @@
 //! [`Config::low_entropy_enabled`] reports it so a caller can refuse the pattern rather than
 //! silently send un-camouflaged traffic.
 
-use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use prost::Message;
 
 use crate::rng;
@@ -149,16 +149,16 @@ pub fn decode(encoded: &str) -> Result<TrafficPattern, PatternError> {
 /// Validates a pattern. A pattern that is not set at all is valid.
 pub fn validate(pattern: Option<&TrafficPattern>) -> Result<(), PatternError> {
     let Some(pattern) = pattern else { return Ok(()) };
-    if let Some(fragment) = &pattern.tcp_fragment {
-        if let Some(max_sleep_ms) = fragment.max_sleep_ms {
-            if max_sleep_ms < 0 {
-                return Err(PatternError::Invalid(format!("TCPFragment maxSleepMs {max_sleep_ms} is negative")));
-            }
-            if max_sleep_ms > 100 {
-                return Err(PatternError::Invalid(format!(
-                    "TCPFragment maxSleepMs {max_sleep_ms} exceeds maximum value 100"
-                )));
-            }
+    if let Some(fragment) = &pattern.tcp_fragment
+        && let Some(max_sleep_ms) = fragment.max_sleep_ms
+    {
+        if max_sleep_ms < 0 {
+            return Err(PatternError::Invalid(format!("TCPFragment maxSleepMs {max_sleep_ms} is negative")));
+        }
+        if max_sleep_ms > 100 {
+            return Err(PatternError::Invalid(format!(
+                "TCPFragment maxSleepMs {max_sleep_ms} exceeds maximum value 100"
+            )));
         }
     }
     if let Some(nonce) = &pattern.nonce {
@@ -178,12 +178,12 @@ pub fn validate(pattern: Option<&TrafficPattern>) -> Result<(), PatternError> {
                 return Err(PatternError::Invalid(format!("NoncePattern maxLen {max_len} exceeds maximum value 12")));
             }
         }
-        if let (Some(min_len), Some(max_len)) = (nonce.min_len, nonce.max_len) {
-            if min_len > max_len {
-                return Err(PatternError::Invalid(format!(
-                    "NoncePattern minLen {min_len} is greater than maxLen {max_len}"
-                )));
-            }
+        if let (Some(min_len), Some(max_len)) = (nonce.min_len, nonce.max_len)
+            && min_len > max_len
+        {
+            return Err(PatternError::Invalid(format!(
+                "NoncePattern minLen {min_len} is greater than maxLen {max_len}"
+            )));
         }
         for (i, hex_str) in nonce.custom_hex_strings.iter().enumerate() {
             let decoded = decode_hex(hex_str).ok_or_else(|| {
@@ -235,10 +235,10 @@ pub fn validate(pattern: Option<&TrafficPattern>) -> Result<(), PatternError> {
                 return Err(PatternError::Invalid(format!("LowEntropyPattern mode {mode} is invalid")));
             }
         }
-        if let Some(rotation) = low_entropy.mask_rotation {
-            if !is_valid_mask_rotation(rotation) {
-                return Err(PatternError::Invalid(format!("LowEntropyPattern maskRotation {rotation} is invalid")));
-            }
+        if let Some(rotation) = low_entropy.mask_rotation
+            && !is_valid_mask_rotation(rotation)
+        {
+            return Err(PatternError::Invalid(format!("LowEntropyPattern maskRotation {rotation} is invalid")));
         }
     }
     Ok(())
@@ -355,13 +355,9 @@ fn generate_implicit_traffic_pattern(original: &TrafficPattern, effective: &mut 
 fn generate_tcp_fragment(original: &TrafficPattern, effective: &mut TrafficPattern, context: &ImplicitContext) {
     let source = original.tcp_fragment.clone().unwrap_or_default();
     let enable = source.enable.unwrap_or_else(|| context.unlock_all && context.fixed(2, "tcpFragment.enable") == 1);
-    let max_sleep_ms = source.max_sleep_ms.unwrap_or_else(|| {
-        if context.unlock_all {
-            context.fixed(100, "tcpFragment.maxSleepMs") + 1
-        } else {
-            0
-        }
-    });
+    let max_sleep_ms = source
+        .max_sleep_ms
+        .unwrap_or_else(|| if context.unlock_all { context.fixed(100, "tcpFragment.maxSleepMs") + 1 } else { 0 });
     effective.tcp_fragment = Some(TcpFragment { enable: Some(enable), max_sleep_ms: Some(max_sleep_ms) });
 }
 
@@ -379,11 +375,7 @@ fn generate_nonce_pattern(original: &TrafficPattern, effective: &mut TrafficPatt
     let apply_to_all_udp_packet =
         source.apply_to_all_udp_packet.unwrap_or_else(|| context.fixed(2, "nonce.applyToAllUDPPacket") == 1);
     let min_len = source.min_len.unwrap_or_else(|| {
-        if context.unlock_all {
-            context.fixed(13, "nonce.minLen")
-        } else {
-            context.fixed(7, "nonce.minLen") + 6
-        }
+        if context.unlock_all { context.fixed(13, "nonce.minLen") } else { context.fixed(7, "nonce.minLen") + 6 }
     });
     let max_len = source.max_len.unwrap_or_else(|| context.fixed(13 - min_len, "nonce.maxLen") + min_len);
     effective.nonce = Some(NoncePatternProto {
@@ -436,11 +428,7 @@ fn generate_low_entropy_pattern(original: &TrafficPattern, effective: &mut Traff
         )]
         let rotation_count = LOW_ENTROPY_MASK_ROTATION_COUNT as i32;
         let index = context.fixed(rotation_count, "lowEntropy.maskRotation");
-        if index <= 15 {
-            index
-        } else {
-            (index - 15) * 16
-        }
+        if index <= 15 { index } else { (index - 15) * 16 }
     });
     effective.low_entropy = Some(LowEntropyPattern { mode: Some(mode), mask_rotation: Some(mask_rotation) });
 }

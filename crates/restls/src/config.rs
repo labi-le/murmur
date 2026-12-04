@@ -2,14 +2,14 @@
 
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use rustls::RootCertStore;
 
 use murmur_component_tls::utls::X509Certificate;
 use murmur_ntp as ntp;
 
 use crate::framing::derive_restls_secret;
-use crate::script::{parse_record_script, Line, DEFAULT_RESTLS_SCRIPT};
+use crate::script::{DEFAULT_RESTLS_SCRIPT, Line, parse_record_script};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VersionHint {
@@ -132,7 +132,7 @@ impl core::fmt::Debug for ServerConfig {
 #[cfg(test)]
 mod tests {
     use murmur_component_ca::config as ca_config;
-    use murmur_component_ca::keypair::{new_random_tls_key_pair, x509_key_pair, KeyPairType};
+    use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair, x509_key_pair};
 
     use super::*;
 

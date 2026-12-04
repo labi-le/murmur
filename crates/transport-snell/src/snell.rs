@@ -6,20 +6,20 @@ use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::task::{ready, Context, Poll};
+use std::task::{Context, Poll, ready};
 
 use async_trait::async_trait;
 use bytes::BufMut;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
 
-use murmur_common_net::io::{close_stream, OldConnAsStream, Stream};
+use murmur_common_net::io::{OldConnAsStream, Stream, close_stream};
 use murmur_common_pool as pool;
 use murmur_std_compat::net::{Addr, Conn as NetConn, PacketConn as NetPacketConn, TcpAddr};
 use murmur_transport::socks5::socks5;
 use murmur_transport_shadowsocks::shadowaead;
 
 use super::cipher::{new_aes128gcm, new_chacha20poly1305};
-use super::v4::{new_v4_conn, V4Conn, V4ReadHalf, V4WriteHalf};
+use super::v4::{V4Conn, V4ReadHalf, V4WriteHalf, new_v4_conn};
 
 pub const VERSION1: i32 = 1;
 pub const VERSION2: i32 = 2;

@@ -5,7 +5,7 @@
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes128Gcm, Aes256Gcm, Nonce as AesNonce};
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use chacha20poly1305::{ChaCha20Poly1305, Nonce as ChachaNonce};
 use hkdf::Hkdf;
 use hmac::Mac;

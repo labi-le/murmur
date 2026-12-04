@@ -1,16 +1,16 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use fancy_regex::Regex;
 use serde::Deserialize;
 use yaml_serde::Mapping;
 
 use murmur_adapter_provider::healthcheck::new_health_check;
 use murmur_adapter_provider::provider::new_compatible_provider;
-use murmur_common::structure::structure::{new_decoder, Option as StructureOption};
-use murmur_common::utils::ranges::{new_unsigned_ranges, IntRanges};
-use murmur_constant::adapters::{Proxy, DEFAULT_TEST_URL};
+use murmur_common::structure::structure::{Option as StructureOption, new_decoder};
+use murmur_common::utils::ranges::{IntRanges, new_unsigned_ranges};
+use murmur_constant::adapters::{DEFAULT_TEST_URL, Proxy};
 use murmur_constant::provider::interface::{ProxyProvider, VehicleType};
 use murmur_log::errorln;
 
@@ -19,7 +19,7 @@ use super::groupbase::must_compile_regexp2;
 use super::loadbalance::{LoadBalance, LoadBalanceOption};
 use super::selector::{Selector, SelectorOption};
 use super::urltest::{URLTest, URLTestOption};
-use super::util::{as_proxy_group, ProxyGroup};
+use super::util::{ProxyGroup, as_proxy_group};
 
 const fn default_lazy() -> bool {
     true

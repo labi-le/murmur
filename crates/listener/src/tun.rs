@@ -8,21 +8,21 @@
 
 use portable_atomic::AtomicU64;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
 
 use ipnet::IpNet;
 
-use murmur_adapter_inbound::addition::{with_in_name, with_special_rules, Addition};
+use murmur_adapter_inbound::addition::{Addition, with_in_name, with_special_rules};
 use murmur_adapter_inbound::packet::new_packet;
 use murmur_constant::listener::Listener as ConstListener;
 use murmur_constant::metadata::Type;
-use murmur_constant::tun::{TunStack, INTERFACE_NAME};
+use murmur_constant::tun::{INTERFACE_NAME, TunStack};
 use murmur_constant::tunnel::Tunnel;
 use murmur_listener_config::tun::Tun as TunConfig;
 use murmur_log::{errorln, infoln, warnln};
@@ -35,7 +35,7 @@ pub mod netlink_linux;
 pub mod packet;
 pub mod tcp;
 
-use device::{Cleanup, Device, PacketDevice, TunAddresses, MAX_PACKET_SIZE};
+use device::{Cleanup, Device, MAX_PACKET_SIZE, PacketDevice, TunAddresses};
 use packet::DeviceWriter as _;
 
 /// A rejected packet is reported a few times and then only counted, so a sender repeating a shape
@@ -96,11 +96,12 @@ pub async fn new(config: TunConfig, tunnel: Arc<dyn Tunnel>, additions: Vec<Addi
     // installs no routes there, exactly as before.
     let owned = config.file_descriptor == 0;
     let (device, mut cleanup) = Device::open(&requested, config.file_descriptor, &addresses)?;
-    if owned && config.auto_route_delay == 0 {
-        if let Some((_, err)) = device.install_routes(&addresses.routes, &mut cleanup).into_iter().next() {
-            let _ = cleanup.revert();
-            return Err(err);
-        }
+    if owned
+        && config.auto_route_delay == 0
+        && let Some((_, err)) = device.install_routes(&addresses.routes, &mut cleanup).into_iter().next()
+    {
+        let _ = cleanup.revert();
+        return Err(err);
     }
     let addr = format!(
         "{}({},{}), mtu: {}, auto route: {}, auto redir: {}, ip stack: {}",
@@ -958,7 +959,7 @@ mod tests {
         use murmur_constant::tunnel::Tunnel;
         use parking_lot::Mutex;
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::sync::{mpsc, Mutex as AsyncMutex};
+        use tokio::sync::{Mutex as AsyncMutex, mpsc};
 
         use super::*;
 

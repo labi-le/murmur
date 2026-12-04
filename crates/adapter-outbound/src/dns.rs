@@ -10,14 +10,14 @@ use tokio_util::sync::CancellationToken;
 use murmur_common_net::io::Datagram;
 use murmur_common_net::pipe;
 use murmur_common_pool as pool;
-use murmur_component::resolver::relay::{relay_dns_conn, relay_dns_packet, SAFE_DNS_PACKET_SIZE};
+use murmur_component::resolver::relay::{SAFE_DNS_PACKET_SIZE, relay_dns_conn, relay_dns_packet};
 use murmur_constant::adapters::{
     AdapterType, Conn as CConn, PacketConn as CPacketConn, Proxy, ProxyAdapter as CProxyAdapter, ProxyInfo,
 };
 use murmur_constant::metadata::Metadata;
 use murmur_log::debugln;
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter as BaseProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter as BaseProxyAdapter, new_conn, new_packet_conn};
 
 pub struct Dns {
     base: Base,

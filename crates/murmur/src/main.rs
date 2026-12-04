@@ -34,9 +34,9 @@ use std::collections::HashMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Result};
-use base64::engine::general_purpose::STANDARD;
+use anyhow::{Result, bail};
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 
 use murmur_component::age::age as age_mod;
 use murmur_component_generator::cmd as generator_cmd;
@@ -396,7 +396,7 @@ async fn wait_for_signal_or_reload(
     mut watch: Option<hub_watch::ConfigWatcher>,
     mut applied: Option<Vec<u8>>,
 ) {
-    use tokio::signal::unix::{signal, SignalKind};
+    use tokio::signal::unix::{SignalKind, signal};
 
     let mut sigint = match signal(SignalKind::interrupt()) {
         Ok(s) => s,
@@ -671,12 +671,20 @@ fn spawn_descriptor_watchdog() -> tokio::task::JoinHandle<()> {
     })
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
-    murmur_log::init();
-    dns_system::init();
+fn main() -> Result<()> {
+    // The tailscale engine reads its gate from the process environment, and `std::env::set_var` is
+    // only sound while the process is single-threaded: this runs before `#[tokio::main]` builds the
+    // runtime's worker threads.
     #[cfg(all(feature = "tailscale", feature = "with_gvisor", not(feature = "no_tailscale")))]
     murmur_adapter_outbound::tailscale::init();
+
+    run()
+}
+
+#[tokio::main]
+async fn run() -> Result<()> {
+    murmur_log::init();
+    dns_system::init();
 
     let raw_args: Vec<String> = std::env::args().collect();
     let prog = raw_args.first().cloned().unwrap_or_default();
@@ -771,11 +779,11 @@ async fn main() -> Result<()> {
     }
 
     let post_up = flag_str(&flags, "post-up");
-    if !post_up.is_empty() {
-        if let Err(err) = murmur_common::cmd::exec_shell(&post_up).await {
-            fatalln!("post-up script error: {err}");
-            return Ok(());
-        }
+    if !post_up.is_empty()
+        && let Err(err) = murmur_common::cmd::exec_shell(&post_up).await
+    {
+        fatalln!("post-up script error: {err}");
+        return Ok(());
     }
 
     wait_for_signal_or_reload(&config_bytes, &options, watch, applied).await;
@@ -783,10 +791,10 @@ async fn main() -> Result<()> {
     hub_executor::shutdown().await;
 
     let post_down = flag_str(&flags, "post-down");
-    if !post_down.is_empty() {
-        if let Err(err) = murmur_common::cmd::exec_shell(&post_down).await {
-            errorln!("post-down script error: {err}");
-        }
+    if !post_down.is_empty()
+        && let Err(err) = murmur_common::cmd::exec_shell(&post_down).await
+    {
+        errorln!("post-down script error: {err}");
     }
 
     Ok(())

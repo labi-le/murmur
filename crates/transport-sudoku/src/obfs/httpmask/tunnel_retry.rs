@@ -45,15 +45,15 @@ pub(crate) async fn close_idle_connections(_client: &TunnelHttpTransport) {}
 /// `std::io::Error` returned by the dialer, matched here by kind.
 pub(crate) fn is_dial_error(err: &anyhow::Error) -> bool {
     for cause in err.chain() {
-        if let Some(io_err) = cause.downcast_ref::<std::io::Error>() {
-            if matches!(
+        if let Some(io_err) = cause.downcast_ref::<std::io::Error>()
+            && matches!(
                 io_err.kind(),
                 std::io::ErrorKind::ConnectionRefused
                     | std::io::ErrorKind::TimedOut
                     | std::io::ErrorKind::HostUnreachable
-            ) {
-                return true;
-            }
+            )
+        {
+            return true;
         }
     }
     false
@@ -74,8 +74,8 @@ pub(crate) fn is_retryable_http_transport_error(err: &anyhow::Error) -> bool {
         if let Some(status_err) = cause.downcast_ref::<HttpStatusError>() {
             return is_retryable_status_code(status_err.status);
         }
-        if let Some(io_err) = cause.downcast_ref::<std::io::Error>() {
-            if matches!(
+        if let Some(io_err) = cause.downcast_ref::<std::io::Error>()
+            && matches!(
                 io_err.kind(),
                 std::io::ErrorKind::UnexpectedEof
                     | std::io::ErrorKind::BrokenPipe
@@ -83,14 +83,14 @@ pub(crate) fn is_retryable_http_transport_error(err: &anyhow::Error) -> bool {
                     | std::io::ErrorKind::ConnectionAborted
                     | std::io::ErrorKind::TimedOut
                     | std::io::ErrorKind::NotConnected
-            ) {
-                return true;
-            }
+            )
+        {
+            return true;
         }
-        if let Some(hyper_err) = cause.downcast_ref::<hyper::Error>() {
-            if hyper_err.is_timeout() || hyper_err.is_closed() || hyper_err.is_incomplete_message() {
-                return true;
-            }
+        if let Some(hyper_err) = cause.downcast_ref::<hyper::Error>()
+            && (hyper_err.is_timeout() || hyper_err.is_closed() || hyper_err.is_incomplete_message())
+        {
+            return true;
         }
     }
 
@@ -144,9 +144,5 @@ pub(crate) async fn wait_retry(
 
 pub(crate) fn next_backoff(current: Duration, min: Duration, max: Duration) -> Duration {
     let current = current.max(min);
-    if current >= max / 2 {
-        max
-    } else {
-        current * 2
-    }
+    if current >= max / 2 { max } else { current * 2 }
 }

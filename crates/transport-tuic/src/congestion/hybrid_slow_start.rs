@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use murmur_common::time::{duration_to_nanos, MICROSECOND};
+use murmur_common::time::{MICROSECOND, duration_to_nanos};
 use murmur_quic::congestion;
 
 use super::minmax::{max, min};

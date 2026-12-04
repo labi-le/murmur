@@ -11,11 +11,11 @@ use sha1::Sha1;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use murmur_common::shared_conn::SharedConn;
-use murmur_common_net::io::{old_addr_to_socket_addr, ExtendedStream, Stream as NetStream};
+use murmur_common_net::io::{ExtendedStream, Stream as NetStream, old_addr_to_socket_addr};
 use murmur_log::debugln;
 use murmur_std_compat::net::Conn as NetConn;
 
-use super::protocol::{read_frame, APPLICATION_DATA, MAX_TLS_PLAINTEXT, TLS_HEADER_SIZE};
+use super::protocol::{APPLICATION_DATA, MAX_TLS_PLAINTEXT, TLS_HEADER_SIZE, read_frame};
 
 pub(crate) type HmacSha1 = HmacReset<Sha1>;
 
@@ -53,10 +53,10 @@ impl AsyncRead for HashReadConn {
         let this = self.get_mut();
         let before = buf.filled().len();
         let result = Pin::new(&mut this.conn).poll_read(cx, buf);
-        if let Some(read) = buf.filled().get(before..) {
-            if !read.is_empty() {
-                this.hmac.lock().update(read);
-            }
+        if let Some(read) = buf.filled().get(before..)
+            && !read.is_empty()
+        {
+            this.hmac.lock().update(read);
         }
         result
     }
@@ -143,23 +143,22 @@ impl AsyncWrite for HashWriteConn {
     fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
         let result = Pin::new(&mut this.conn).poll_write(cx, buf);
-        if let Poll::Ready(Ok(n)) = result {
-            if n > 0 {
-                if let Some(written) = buf.get(..n) {
-                    let mut state = this.state.lock();
-                    if state.hmac.is_some() {
-                        if state.has_content {
-                            let sum = state.hmac.as_ref().map(hmac_sum8);
-                            if let Some(sum) = sum {
-                                state.last_sum = sum;
-                            }
-                        }
-                        if let Some(mac) = state.hmac.as_mut() {
-                            mac.update(written);
-                        }
-                        state.has_content = true;
+        if let Poll::Ready(Ok(n)) = result
+            && n > 0
+            && let Some(written) = buf.get(..n)
+        {
+            let mut state = this.state.lock();
+            if state.hmac.is_some() {
+                if state.has_content {
+                    let sum = state.hmac.as_ref().map(hmac_sum8);
+                    if let Some(sum) = sum {
+                        state.last_sum = sum;
                     }
                 }
+                if let Some(mac) = state.hmac.as_mut() {
+                    mac.update(written);
+                }
+                state.has_content = true;
             }
         }
         result

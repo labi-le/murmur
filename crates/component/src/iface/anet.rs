@@ -214,11 +214,7 @@ pub struct IPAddr {
 
 impl fmt::Display for IPAddr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.zone.is_empty() {
-            write!(f, "{}", self.ip)
-        } else {
-            write!(f, "{}%{}", self.ip, self.zone)
-        }
+        if self.zone.is_empty() { write!(f, "{}", self.ip) } else { write!(f, "{}%{}", self.ip, self.zone) }
     }
 }
 

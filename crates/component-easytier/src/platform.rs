@@ -3,15 +3,15 @@
 use std::net::IpAddr;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use hickory_proto::op::{Message, MessageType, OpCode, Query, ResponseCode};
 use hickory_proto::rr::{Name, RData, RecordType};
 use tokio_util::sync::CancellationToken;
 
-use murmur_common_net::io::{close_stream, udp_addr_from_socket_addr, DatagramAsOldPacketConn, StreamAsOldConn};
+use murmur_common_net::io::{DatagramAsOldPacketConn, StreamAsOldConn, close_stream, udp_addr_from_socket_addr};
 use murmur_component::dialer::dialer;
-use murmur_component::dialer::options::{with_addr_reuse, with_option, Options};
+use murmur_component::dialer::options::{Options, with_addr_reuse, with_option};
 use murmur_component::resolver::host::{parse_addr, unmap_addr};
 use murmur_component::resolver::resolver::{
     lookup_ip_with_resolver, lookup_ipv4_with_resolver, lookup_ipv6_with_resolver, proxy_server_host_resolver,
@@ -493,14 +493,14 @@ mod tests {
 
     use anyhow::Result;
     use async_trait::async_trait;
-    use hickory_proto::rr::rdata::{SRV, TXT};
     use hickory_proto::rr::Record;
+    use hickory_proto::rr::rdata::{SRV, TXT};
 
     use super::platform::{DNSResolver as _, SocketFactory as _};
     use super::*;
     use murmur_common_net::split_host_port;
     use murmur_component::resolver::relay::set_rcode;
-    use murmur_component::resolver::resolver::{set_proxy_server_host_resolver, Resolver, ResolverRef, SharedResolver};
+    use murmur_component::resolver::resolver::{Resolver, ResolverRef, SharedResolver, set_proxy_server_host_resolver};
     use murmur_std_compat::net::TcpAddr;
 
     struct TestDNSResolver {

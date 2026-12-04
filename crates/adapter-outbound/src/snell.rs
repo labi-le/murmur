@@ -1,11 +1,11 @@
 use std::sync::{Arc, Weak};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
 
 use murmur_common::shared_conn::SharedConn;
-use murmur_common::structure::structure::{new_decoder, Option as StructureOption};
+use murmur_common::structure::structure::{Option as StructureOption, new_decoder};
 use murmur_component::dialer::bind::join_host_port;
 use murmur_constant::adapters::{
     AdapterType, Conn as CConn, PacketConn as CPacketConn, Proxy, ProxyAdapter as CProxyAdapter, ProxyInfo,
@@ -15,10 +15,10 @@ use murmur_std_compat::net::Conn as NetConn;
 use murmur_transport_jls::client as jls;
 use murmur_transport_shadowtls::{self as shadowtls, client::ShadowTLSOption as TransportShadowTLSOption};
 use murmur_transport_simple_obfs::{http::new_http_obfs, tls::new_tls_obfs};
-use murmur_transport_snell::pool::{new_pool, Pool};
+use murmur_transport_snell::pool::{Pool, new_pool};
 use murmur_transport_snell::snell::{self as snellt, Snell as SnellStream};
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter as BaseProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter as BaseProxyAdapter, new_conn, new_packet_conn};
 use super::shadowsocks::{JlsOption, RestlsOption, ShadowTLSOption as ShadowTlsOpt, SimpleObfsOption};
 use super::util::safe_conn_close;
 
@@ -276,10 +276,10 @@ impl Snell {
     {
         if metadata.network == NetWork::UDP {
             snellt::write_udp_header(c, self.version).await?;
-            if self.version >= snellt::VERSION4 {
-                if let Some(sc) = c.as_snell_stream_mut() {
-                    sc.read_reply().await?;
-                }
+            if self.version >= snellt::VERSION4
+                && let Some(sc) = c.as_snell_stream_mut()
+            {
+                sc.read_reply().await?;
             }
             return Ok(());
         }
@@ -431,7 +431,7 @@ impl BaseProxyAdapter for Snell {
 mod restls_cancellation_tests {
     use super::*;
     use tokio::io::AsyncReadExt;
-    use tokio::time::{timeout, Duration};
+    use tokio::time::{Duration, timeout};
 
     #[tokio::test]
     async fn stalled_restls_handshake_obeys_cancellation() {

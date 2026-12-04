@@ -32,7 +32,7 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use murmur_common::shared_conn::SharedConn;
 use murmur_common_net::io::{CancellableStream, Stream};
-use murmur_ws::{ErrNoFrameAdvance, OpCode, Reader, State, OP_BINARY, OP_TEXT, STATUS_NORMAL_CLOSURE};
+use murmur_ws::{ErrNoFrameAdvance, OP_BINARY, OP_TEXT, OpCode, Reader, STATUS_NORMAL_CLOSURE, State};
 
 struct ReadInner {
     conn: SharedConn,
@@ -367,16 +367,16 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use base64::engine::general_purpose::STANDARD;
     use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
     use rand::RngCore;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
 
     use murmur_common::shared_conn::SharedConn;
     use murmur_common_net::io::{CancellableStream, Stream};
-    use murmur_component_ca::keypair::{new_random_tls_key_pair, new_tls_key_pair_loader, KeyPairType};
-    use murmur_component_tls::utls::{client as tls_client, server as tls_server, Config as TlsConfig};
+    use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair, new_tls_key_pair_loader};
+    use murmur_component_tls::utls::{Config as TlsConfig, client as tls_client, server as tls_server};
     use murmur_ws::{STATE_CLIENT_SIDE, STATE_SERVER_SIDE};
 
     use super::super::tunnel_ws::compute_ws_accept;

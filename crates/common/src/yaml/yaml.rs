@@ -4,8 +4,8 @@
 //! pre-populated defaults for keys the document does not mention.
 
 use anyhow::Result;
-use serde::de::DeserializeOwned;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use yaml_serde::Value;
 
 pub fn unmarshal<T: DeserializeOwned + Serialize>(input: &[u8], out: &mut T) -> Result<()> {

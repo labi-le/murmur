@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use parking_lot::Mutex;
 
-use crate::inbound::base::{config_equal, option_to_string, upcast_config, Base, BaseOption};
+use crate::inbound::base::{Base, BaseOption, config_equal, option_to_string, upcast_config};
 use crate::inbound::mux::MuxOption;
 use crate::sudoku::server as sudoku_server;
 use murmur_component::dialer::control::join_errors;

@@ -2,12 +2,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use chrono::{DateTime, Utc};
 use parking_lot::RwLock;
+use rustls::RootCertStore;
 use rustls::crypto::{CryptoProvider, WebPkiSupportedAlgorithms};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::RootCertStore;
 
 use murmur_common::once::oncefunc::once_value;
 use murmur_component_tls::utls::{CertificateRequestInfo, Config, ConnectionState, TimeFn};
@@ -190,20 +190,20 @@ pub fn pem_sections(input: &[u8]) -> Vec<(String, Vec<u8>, bool)> {
     let mut in_headers = false;
     for line in text.lines() {
         let line = line.trim();
-        if let Some(rest) = line.strip_prefix("-----BEGIN ") {
-            if let Some(rest) = rest.strip_suffix("-----") {
-                label = Some(rest.to_owned());
-                body.clear();
-                has_headers = false;
-                in_headers = true;
-                continue;
-            }
+        if let Some(rest) = line.strip_prefix("-----BEGIN ")
+            && let Some(rest) = rest.strip_suffix("-----")
+        {
+            label = Some(rest.to_owned());
+            body.clear();
+            has_headers = false;
+            in_headers = true;
+            continue;
         }
         if line.starts_with("-----END ") {
-            if let Some(label) = label.take() {
-                if let Ok(der) = base64::engine::general_purpose::STANDARD.decode(body.as_bytes()) {
-                    sections.push((label, der, has_headers));
-                }
+            if let Some(label) = label.take()
+                && let Ok(der) = base64::engine::general_purpose::STANDARD.decode(body.as_bytes())
+            {
+                sections.push((label, der, has_headers));
             }
             body.clear();
             in_headers = false;

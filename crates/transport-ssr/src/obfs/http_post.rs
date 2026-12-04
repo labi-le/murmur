@@ -1,6 +1,6 @@
 use super::base::Base;
 use super::http_simple::HttpObfs;
-use super::obfs::{register, Obfs, ObfsList};
+use super::obfs::{Obfs, ObfsList, register};
 
 /// `init()`, called from the registry's initializer instead of at package load.
 pub(crate) fn init(list: &mut ObfsList) {

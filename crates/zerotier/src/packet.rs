@@ -1,13 +1,13 @@
 //! ZeroTier wire packets: the common header, the Salsa20/Poly1305 and
 //! AES-GMAC-SIV armor suites, and the protocol-13 extended armor.
 
-use aes::cipher::{BlockCipherEncrypt, KeyInit};
 use aes::Aes256;
+use aes::cipher::{BlockCipherEncrypt, KeyInit};
 use poly1305::Poly1305;
 use rand::RngCore;
 
 use crate::address::Address;
-use crate::identity::{agree_ephemeral, Identity, PUBLIC_KEY_SIZE};
+use crate::identity::{Identity, PUBLIC_KEY_SIZE, agree_ephemeral};
 use crate::ztcrypto::gmac_siv::GmacSivKeys;
 use crate::ztcrypto::salsa::xor_key_stream_in_place;
 

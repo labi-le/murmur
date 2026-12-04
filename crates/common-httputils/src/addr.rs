@@ -73,14 +73,14 @@ pub struct LocalAddrContextKey(pub Arc<dyn Addr>);
 /// Fills the address from the request. A remote address that carries a domain rather than an IP
 /// leaves `remote_addr` unset: the address type cannot carry a null IP.
 pub fn set_addr_from_request<B>(addr: &NetAddr, request: &http::Request<B>) {
-    if let Some(remote_addr) = request.extensions().get::<RemoteAddr>() {
-        if !remote_addr.0.is_empty() {
-            let mut metadata = Metadata::default();
-            if metadata.set_remote_address(&remote_addr.0).is_ok() {
-                if let Some(addr_port) = metadata.addr_port() {
-                    *addr.remote_addr.lock() = Some(Arc::new(TcpAddr::from(addr_port)));
-                }
-            }
+    if let Some(remote_addr) = request.extensions().get::<RemoteAddr>()
+        && !remote_addr.0.is_empty()
+    {
+        let mut metadata = Metadata::default();
+        if metadata.set_remote_address(&remote_addr.0).is_ok()
+            && let Some(addr_port) = metadata.addr_port()
+        {
+            *addr.remote_addr.lock() = Some(Arc::new(TcpAddr::from(addr_port)));
         }
     }
     if let Some(local_addr) = request.extensions().get::<LocalAddrContextKey>() {

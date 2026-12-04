@@ -80,7 +80,7 @@ pub(crate) mod tests {
 
     use serde::de;
     use serde_json::ser::PrettyFormatter;
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
 
     use super::*;
     use crate::orderedmap::orderedmap::tests::{assert_len_equal, assert_ordered_pairs_equal, key_strings};

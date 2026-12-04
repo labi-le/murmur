@@ -1,12 +1,12 @@
-use std::collections::hash_map::RandomState;
 use std::collections::HashMap;
+use std::collections::hash_map::RandomState;
 
 use base64::Engine as _;
 use rand::Rng;
 
 use murmur_common::utils::uuid::new_uuid_v4;
 
-use super::base64::{decode, ENC_RAW_URL};
+use super::base64::{ENC_RAW_URL, decode};
 
 static HOSTS_SUFFIX: [&str; 20] = [
     "-cdn.aliyuncs.com",

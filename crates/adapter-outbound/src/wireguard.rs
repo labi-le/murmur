@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use async_trait::async_trait;
 use base64::Engine as _;
 use ipnet::IpNet;
@@ -26,8 +26,8 @@ use tokio::sync::OnceCell;
 use tokio_util::sync::CancellationToken;
 
 use murmur_common_net::io::Stream;
-use murmur_component::dialer::dialer::{new_dialer, Dialer};
-use murmur_component::dialer::options::{with_net_dialer, with_resolver, NetDialer, Option as DialerOption};
+use murmur_component::dialer::dialer::{Dialer, new_dialer};
+use murmur_component::dialer::options::{NetDialer, Option as DialerOption, with_net_dialer, with_resolver};
 use murmur_component::resolver::resolver::default_resolver;
 use murmur_component_wireguard::bind::{Bind, ConnectedBind, DatagramBind, ReservedBind};
 use murmur_component_wireguard::device::{Device, DeviceConfig, PeerConfig};
@@ -40,7 +40,7 @@ use murmur_constant::dns::DNSPrefer;
 use murmur_constant::metadata::Metadata;
 use murmur_log::{debugln, warnln};
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
 use super::util::ip_stack::IpStackOption;
 use super::util::resolve_ip_with_resolver;
 
@@ -235,7 +235,9 @@ impl WireGuard {
             bail!("amnezia-wg-option is not supported: the AmneziaWG device is not implemented");
         }
         if option.remote_dns_resolve {
-            bail!("remote-dns-resolve is not supported on the wireguard outbound: no resolver is dialed back through this tunnel");
+            bail!(
+                "remote-dns-resolve is not supported on the wireguard outbound: no resolver is dialed back through this tunnel"
+            );
         }
         if option.persistent_keepalive < 0 {
             bail!("wireguard persistent-keepalive cannot be negative");
@@ -355,10 +357,10 @@ impl WireGuard {
         let bind = self.open_bind(endpoints.first().copied().flatten()).await?;
         let configs = self.peer_configs(&endpoints);
         for (peer, config) in self.peers.iter().zip(&configs) {
-            if peer.reserved != [0u8; 3] {
-                if let Some(endpoint) = config.endpoint {
-                    bind.set_reserved_for_endpoint(endpoint, peer.reserved);
-                }
+            if peer.reserved != [0u8; 3]
+                && let Some(endpoint) = config.endpoint
+            {
+                bind.set_reserved_for_endpoint(endpoint, peer.reserved);
             }
         }
 

@@ -1,7 +1,7 @@
 //! Record script: a target record-length range plus a command telling the peer to pad, stay
 //! silent, or answer with a given number of bytes.
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use rand::Rng;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

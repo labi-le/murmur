@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use murmur_component::dialer::bind::parse_addr_port;
 use murmur_component::dialer::dialer::new_dialer;
-use murmur_component::dialer::options::{with_net_dialer, with_options, NetDialerFunc, Option as DialerOption};
+use murmur_component::dialer::options::{NetDialerFunc, Option as DialerOption, with_net_dialer, with_options};
 use murmur_std_compat::net::{Addr, Conn as NetConn, PacketConn};
 
 use crate::quic::{self, ClientTls, CongestionOption, Conn as QuicConn};

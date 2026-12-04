@@ -25,11 +25,7 @@ pub(crate) fn join_path_root(root: &str, path: &str) -> String {
     if path.is_empty() {
         return root;
     }
-    if path.starts_with('/') {
-        format!("{root}{path}")
-    } else {
-        format!("{root}/{path}")
-    }
+    if path.starts_with('/') { format!("{root}{path}") } else { format!("{root}/{path}") }
 }
 
 pub(crate) fn strip_path_root(root: &str, full_path: &str) -> (String, bool) {

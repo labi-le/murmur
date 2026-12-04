@@ -11,21 +11,21 @@ use std::sync::{Arc, LazyLock};
 use std::task::{Context as TaskContext, Poll};
 use std::time::Duration;
 
-use anyhow::{anyhow, Error};
+use anyhow::{Error, anyhow};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use dashmap::DashMap;
 use parking_lot::Mutex;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::sync::{watch, Notify, Semaphore, SemaphorePermit};
+use tokio::sync::{Notify, Semaphore, SemaphorePermit, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::packet::{
-    decode_control_packet, ControlCryptor, ControlPacket, Opcode, SessionID, KEY_ID_MASK, P_ACK_V1,
-    P_CONTROL_HARD_RESET_CLIENT_V2, P_CONTROL_HARD_RESET_CLIENT_V3, P_CONTROL_HARD_RESET_SERVER_V1,
-    P_CONTROL_HARD_RESET_SERVER_V2, P_CONTROL_SOFT_RESET_V1, P_CONTROL_V1,
+    ControlCryptor, ControlPacket, KEY_ID_MASK, Opcode, P_ACK_V1, P_CONTROL_HARD_RESET_CLIENT_V2,
+    P_CONTROL_HARD_RESET_CLIENT_V3, P_CONTROL_HARD_RESET_SERVER_V1, P_CONTROL_HARD_RESET_SERVER_V2,
+    P_CONTROL_SOFT_RESET_V1, P_CONTROL_V1, SessionID, decode_control_packet,
 };
 use crate::tlscrypt::clone_bytes;
 use murmur_common::errors::error_is;
@@ -118,10 +118,10 @@ impl CtxInner {
         if let Some(cause) = recorded {
             return Some(cause);
         }
-        if let Some(cause) = &self.parent {
-            if let Some(cause) = cause.chain_cause() {
-                return Some(cause);
-            }
+        if let Some(cause) = &self.parent
+            && let Some(cause) = cause.chain_cause()
+        {
+            return Some(cause);
         }
         TOKEN_CAUSES.get(&self.token).map(|entry| entry.clone())
     }
@@ -1045,10 +1045,11 @@ impl ControlChannel {
                     .or_else(|| op_ctx.err())
                     .unwrap_or_else(|| Error::new(ContextError::Canceled)));
             }
-            if packet.opcode == P_CONTROL_HARD_RESET_CLIENT_V3 && packet.message_id == 0 {
-                if let Some(wrapped_client_key) = self.crypt.as_ref().and_then(|crypt| crypt.wrapped_client_key()) {
-                    encoded.extend_from_slice(&wrapped_client_key);
-                }
+            if packet.opcode == P_CONTROL_HARD_RESET_CLIENT_V3
+                && packet.message_id == 0
+                && let Some(wrapped_client_key) = self.crypt.as_ref().and_then(|crypt| crypt.wrapped_client_key())
+            {
+                encoded.extend_from_slice(&wrapped_client_key);
             }
             let err = if abort_active {
                 self.io.write_packet(&op_ctx, &encoded).await

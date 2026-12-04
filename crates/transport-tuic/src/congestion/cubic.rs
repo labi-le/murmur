@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use murmur_common::time::{duration_to_nanos, MICROSECOND};
+use murmur_common::time::{MICROSECOND, duration_to_nanos};
 use murmur_quic::{congestion, monotime};
 
 use super::bbr_sender::INITIAL_PACKET_SIZE;
@@ -171,7 +171,7 @@ impl Cubic {
             // First ACK after a loss event.
             self.epoch = event_time; // Start of epoch.
             self.acked_bytes_count = acked_bytes; // Reset count.
-                                                  // Reset estimated_tcp_congestion_window_ to be in sync with cubic.
+            // Reset estimated_tcp_congestion_window_ to be in sync with cubic.
             self.estimated_tcp_congestion_window = current_congestion_window;
             if self.last_max_congestion_window <= current_congestion_window {
                 self.time_to_origin_point = 0;

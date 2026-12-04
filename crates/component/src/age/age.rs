@@ -11,9 +11,9 @@ use std::fmt;
 use std::io::{Read, Write};
 use std::sync::LazyLock;
 
-use anyhow::{anyhow, bail, Result};
-use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
+use anyhow::{Result, anyhow, bail};
 use base64::Engine as _;
+use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{ChaCha20Poly1305, Nonce};
 use hkdf::Hkdf;
@@ -23,7 +23,7 @@ use rand::Rng;
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 use thiserror::Error;
-use x25519_dalek::{x25519, X25519_BASEPOINT_BYTES};
+use x25519_dalek::{X25519_BASEPOINT_BYTES, x25519};
 
 pub const FILE_HEADER: &str = ARMOR_HEADER;
 
@@ -413,7 +413,9 @@ fn incompatible_labels_error(labels1: &[String], labels2: &[String]) -> anyhow::
     let has_pq1 = labels1.iter().any(|label| label == "postquantum");
     let has_pq2 = labels2.iter().any(|label| label == "postquantum");
     if has_pq1 != has_pq2 {
-        return anyhow!("incompatible recipients: can't mix post-quantum and classic recipients, or the file would be vulnerable to quantum computers");
+        return anyhow!(
+            "incompatible recipients: can't mix post-quantum and classic recipients, or the file would be vulnerable to quantum computers"
+        );
     }
     anyhow!("incompatible recipients: {} and {} can't be mixed", quoted_list(labels1), quoted_list(labels2))
 }
@@ -719,13 +721,13 @@ fn parse(data: &[u8]) -> Result<(Header, &[u8])> {
                     return Err(parse_error(&format!(
                         "malformed closing line {:?}: <nil>",
                         String::from_utf8_lossy(&line)
-                    )))
+                    )));
                 }
                 Err(err) => {
                     return Err(parse_error(&format!(
                         "malformed closing line {:?}: {err}",
                         String::from_utf8_lossy(&line)
-                    )))
+                    )));
                 }
             }
             break;

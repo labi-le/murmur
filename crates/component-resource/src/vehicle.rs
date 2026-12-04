@@ -9,7 +9,7 @@ use http_body_util::BodyExt;
 use parking_lot::RwLock;
 use tokio_util::sync::CancellationToken;
 
-use murmur_common::utils::hash::{make_hash, HashType};
+use murmur_common::utils::hash::{HashType, make_hash};
 use murmur_component_http::http as murmur_http;
 use murmur_component_profile::cachefile::cache::cache;
 use murmur_component_profile::cachefile::etag::EtagWithHash;

@@ -9,13 +9,13 @@ use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bytes::Bytes;
 use dashmap::{DashMap, Entry};
 use http_body_util::combinators::BoxBody;
@@ -35,7 +35,7 @@ use murmur_transport_mkcp as mkcp;
 
 use super::bundle::{read_packet_bundle_sync, write_packet_bundle};
 use super::config::Config;
-use super::packetconn::{new_wrapped_packet_conn, SharedPacketConn, WrappedPacketConn};
+use super::packetconn::{SharedPacketConn, WrappedPacketConn, new_wrapped_packet_conn};
 
 type ResponseBody = BoxBody<Bytes, Infallible>;
 

@@ -20,9 +20,9 @@ use std::hint::black_box;
 use std::net::IpAddr;
 use std::sync::Arc;
 
-use criterion::{criterion_group, criterion_main, Criterion, Throughput};
+use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 
-use murmur_component_fakeip::pool::{new, Options, Pool};
+use murmur_component_fakeip::pool::{Options, Pool, new};
 use murmur_component_fakeip::skipper::{Skipper, USE_REAL_IP};
 use murmur_component_trie::domain_set::{DomainSet, DomainSetBuilder};
 use murmur_constant::dns::FilterMode;

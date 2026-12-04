@@ -1,8 +1,8 @@
 use std::io::Write;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
-use murmur_constant::provider::interface::{parse_behavior, parse_rule_format, RuleBehavior, RuleFormat};
+use murmur_constant::provider::interface::{RuleBehavior, RuleFormat, parse_behavior, parse_rule_format};
 
 use super::mrs_reader::MRS_MAGIC_BYTES;
 use super::provider::{err_invalid_format, new_strategy, rules_parse};

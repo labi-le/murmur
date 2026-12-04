@@ -4,17 +4,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::{mpsc, watch};
-use tokio::time::{interval_at, Instant};
+use tokio::time::{Instant, interval_at};
 use tokio_util::sync::CancellationToken;
 
 use crate::keepalive::tcp_keepalive::set_net_dialer as set_keepalive_net_dialer;
 use crate::mptcp::set_net_dialer as set_mptcp_net_dialer;
 use crate::resolver::ip4p::lookup_ip4p;
 use crate::resolver::resolver::{
-    lookup_ip_with_resolver, lookup_ipv4_with_resolver, lookup_ipv6_with_resolver, proxy_server_host_resolver,
-    sortation_addr, ResolverRef,
+    ResolverRef, lookup_ip_with_resolver, lookup_ipv4_with_resolver, lookup_ipv6_with_resolver,
+    proxy_server_host_resolver, sortation_addr,
 };
-use murmur_common::atomic::type_::{new_bool, Bool};
+use murmur_common::atomic::type_::{Bool, new_bool};
 use murmur_common_net::io::{Acceptor, Datagram, Stream};
 
 use super::bind::{
@@ -23,11 +23,11 @@ use super::bind::{
 use super::control::{BasicControlFn, StdDialer, StdListenConfig};
 use super::error::{ERROR_INVALIDED_NETWORK_STACK, ERROR_NO_IP_ADDRESS};
 use super::options::{
-    apply_options, with_option, IpVersion, Options, DEFAULT_INTERFACE, DEFAULT_INTERFACE_FINDER, DEFAULT_ROUTING_MARK,
+    DEFAULT_INTERFACE, DEFAULT_INTERFACE_FINDER, DEFAULT_ROUTING_MARK, IpVersion, Options, apply_options, with_option,
 };
 use super::reuse::addr_reuse_to_listen_config;
 use super::socket_hook::{default_socket_hook, socket_hook_to_listen_config, socket_hook_to_to_dialer};
-use super::tfo::{dial_tfo, DISABLE_TFO};
+use super::tfo::{DISABLE_TFO, dial_tfo};
 
 #[cfg(target_os = "macos")]
 use super::bind_darwin::{bind_iface_to_dialer, bind_iface_to_listen_config, parse_network};
@@ -147,11 +147,10 @@ async fn listen_config(
         if opt.interface_name.is_empty() {
             opt.interface_name = DEFAULT_INTERFACE.load();
         }
-        if opt.interface_name.is_empty() {
-            if let Some(finder) = DEFAULT_INTERFACE_FINDER.load() {
-                opt.interface_name =
-                    finder.find_interface_name(unmap_addr(r_addr_port.map(|addr_port| addr_port.ip())));
-            }
+        if opt.interface_name.is_empty()
+            && let Some(finder) = DEFAULT_INTERFACE_FINDER.load()
+        {
+            opt.interface_name = finder.find_interface_name(unmap_addr(r_addr_port.map(|addr_port| addr_port.ip())));
         }
         if unmap_addr(r_addr_port.map(|addr_port| addr_port.ip())).is_some_and(|ip| ip.is_loopback())
             || listen_address_is_loopback(&address)
@@ -209,10 +208,10 @@ async fn dial_context_ip(
         if opt.interface_name.is_empty() {
             opt.interface_name = DEFAULT_INTERFACE.load();
         }
-        if opt.interface_name.is_empty() {
-            if let Some(finder) = DEFAULT_INTERFACE_FINDER.load() {
-                opt.interface_name = finder.find_interface_name(Some(destination));
-            }
+        if opt.interface_name.is_empty()
+            && let Some(finder) = DEFAULT_INTERFACE_FINDER.load()
+        {
+            opt.interface_name = finder.find_interface_name(Some(destination));
         }
         if !opt.interface_name.is_empty() {
             if opt.fallback_bind {
@@ -249,10 +248,10 @@ pub fn icmp_control(destination: Option<IpAddr>) -> BasicControlFn {
 
             let mut dialer = StdDialer::default();
             let mut interface_name = DEFAULT_INTERFACE.load();
-            if interface_name.is_empty() {
-                if let Some(finder) = DEFAULT_INTERFACE_FINDER.load() {
-                    interface_name = finder.find_interface_name(destination);
-                }
+            if interface_name.is_empty()
+                && let Some(finder) = DEFAULT_INTERFACE_FINDER.load()
+            {
+                interface_name = finder.find_interface_name(destination);
             }
             if !interface_name.is_empty() {
                 bind_iface_to_dialer(&interface_name, &mut dialer, &network, destination).await?;
@@ -500,11 +499,7 @@ struct DialResult {
 impl DialResult {
     /// Takes the conn when there is no error and a conn is present.
     fn take_conn(&mut self) -> Option<Box<dyn Stream>> {
-        if self.error.is_none() {
-            self.conn.take()
-        } else {
-            None
-        }
+        if self.error.is_none() { self.conn.take() } else { None }
     }
 }
 

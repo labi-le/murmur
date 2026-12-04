@@ -3,8 +3,8 @@ use std::pin::Pin;
 
 use anyhow::anyhow;
 use async_trait::async_trait;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bytes::Bytes;
 use rand::Rng;
 use tokio::io::AsyncRead;
@@ -112,10 +112,10 @@ pub fn cookie_header(header: &http::HeaderMap, name: &str) -> Option<String> {
     let raw = header.get(http::header::COOKIE)?.to_str().ok()?;
     for part in raw.split(';') {
         let part = part.trim();
-        if let Some((k, v)) = part.split_once('=') {
-            if k == name {
-                return Some(v.to_owned());
-            }
+        if let Some((k, v)) = part.split_once('=')
+            && k == name
+        {
+            return Some(v.to_owned());
         }
     }
     None
@@ -216,11 +216,7 @@ pub struct ReuseConfig {
 impl Config {
     #[must_use]
     pub fn normalized_mode(&self) -> String {
-        if self.mode.is_empty() {
-            "auto".to_owned()
-        } else {
-            self.mode.clone()
-        }
+        if self.mode.is_empty() { "auto".to_owned() } else { self.mode.clone() }
     }
 
     #[must_use]
@@ -357,11 +353,7 @@ impl Config {
 
     #[must_use]
     pub fn normalized_uplink_http_method(&self) -> String {
-        if self.uplink_http_method.is_empty() {
-            "POST".to_owned()
-        } else {
-            self.uplink_http_method.clone()
-        }
+        if self.uplink_http_method.is_empty() { "POST".to_owned() } else { self.uplink_http_method.clone() }
     }
 
     pub fn normalized_sc_stream_up_server_secs(&self) -> anyhow::Result<Range> {
@@ -416,20 +408,12 @@ impl Config {
 
     #[must_use]
     pub fn normalized_session_placement(&self) -> String {
-        if self.session_placement.is_empty() {
-            PLACEMENT_PATH.to_owned()
-        } else {
-            self.session_placement.clone()
-        }
+        if self.session_placement.is_empty() { PLACEMENT_PATH.to_owned() } else { self.session_placement.clone() }
     }
 
     #[must_use]
     pub fn normalized_seq_placement(&self) -> String {
-        if self.seq_placement.is_empty() {
-            PLACEMENT_PATH.to_owned()
-        } else {
-            self.seq_placement.clone()
-        }
+        if self.seq_placement.is_empty() { PLACEMENT_PATH.to_owned() } else { self.seq_placement.clone() }
     }
 
     #[must_use]
@@ -539,11 +523,7 @@ impl ReuseConfig {
 }
 
 pub(crate) fn append_to_path(path: &str, value: &str) -> String {
-    if path.ends_with('/') {
-        format!("{path}{value}")
-    } else {
-        format!("{path}/{value}")
-    }
+    if path.ends_with('/') { format!("{path}{value}") } else { format!("{path}/{value}") }
 }
 
 impl Config {
@@ -563,10 +543,10 @@ impl Config {
                     req.url.query_pairs_mut().append_pair(&session_key, session_id);
                 }
                 PLACEMENT_HEADER => {
-                    if let Ok(name) = http::HeaderName::from_bytes(session_key.as_bytes()) {
-                        if let Ok(value) = http::HeaderValue::from_str(session_id) {
-                            req.header.insert(name, value);
-                        }
+                    if let Ok(name) = http::HeaderName::from_bytes(session_key.as_bytes())
+                        && let Ok(value) = http::HeaderValue::from_str(session_id)
+                    {
+                        req.header.insert(name, value);
                     }
                 }
                 PLACEMENT_COOKIE => {
@@ -586,10 +566,10 @@ impl Config {
                     req.url.query_pairs_mut().append_pair(&seq_key, seq_str);
                 }
                 PLACEMENT_HEADER => {
-                    if let Ok(name) = http::HeaderName::from_bytes(seq_key.as_bytes()) {
-                        if let Ok(value) = http::HeaderValue::from_str(seq_str) {
-                            req.header.insert(name, value);
-                        }
+                    if let Ok(name) = http::HeaderName::from_bytes(seq_key.as_bytes())
+                        && let Ok(value) = http::HeaderValue::from_str(seq_str)
+                    {
+                        req.header.insert(name, value);
                     }
                 }
                 PLACEMENT_COOKIE => req.add_cookie(&Cookie { name: seq_key, value: seq_str.to_owned() }),

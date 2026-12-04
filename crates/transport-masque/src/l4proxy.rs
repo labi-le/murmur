@@ -111,12 +111,11 @@ impl L4Client {
 
         // The packet conn is needed only for its local address; it is not retained.
         let (packet_conn, quic_conn) = dialed?;
-        if let Ok(addr) = packet_conn.local_addr() {
-            if let Some(murmur_std_compat::net::SockAddr::Udp(addr)) =
+        if let Ok(addr) = packet_conn.local_addr()
+            && let Some(murmur_std_compat::net::SockAddr::Udp(addr)) =
                 murmur_std_compat::net::sock_addr_of(addr.as_ref())
-            {
-                *self.local_addr.lock() = Some(SocketAddr::new(addr.ip, addr.port));
-            }
+        {
+            *self.local_addr.lock() = Some(SocketAddr::new(addr.ip, addr.port));
         }
 
         let transport = h3::Transport::new(false, Vec::new());

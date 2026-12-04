@@ -7,10 +7,10 @@ use murmur_constant::provider::interface::{ProxyProvider, RuleProvider};
 use murmur_tunnel::tunnel;
 
 use super::common::{
-    get_escape_param, json_response, marshal_json_response, proxy_json_response, proxy_provider_marshal_json,
-    rule_provider_marshal_json, status_only, Req, RespBody,
+    Req, RespBody, get_escape_param, json_response, marshal_json_response, proxy_json_response,
+    proxy_provider_marshal_json, rule_provider_marshal_json, status_only,
 };
-use super::errors::{err_not_found, HttpError};
+use super::errors::{HttpError, err_not_found};
 
 /// The providers mount, over both proxy providers and rule providers.
 ///

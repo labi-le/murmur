@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use hickory_proto::op::Message;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -72,24 +72,25 @@ impl Client {
         let mut conn = self.dialer.dial_context(ctx, network, &addr).await?;
         let mut msg = exchange_with_conn(conn.as_mut(), m, network == "udp").await;
 
-        if let Ok(response) = &msg {
-            if response.metadata.truncation && network == "udp" {
-                network = "tcp";
-                debugln!(
-                    "[DNS] Truncated reply from {}:{} for {} over UDP, retrying over TCP",
-                    self.host,
-                    self.port,
-                    m.queries.first().map_or_else(String::new, |q| q.name().to_string()),
-                );
-                match self.dialer.dial_context(ctx, network, &addr).await {
-                    Ok(mut tcp_conn) => {
-                        msg = exchange_with_conn(tcp_conn.as_mut(), m, false).await;
-                        let _ = tcp_conn.close();
-                    }
-                    Err(err) => {
-                        let _ = conn.close();
-                        return Err(err);
-                    }
+        if let Ok(response) = &msg
+            && response.metadata.truncation
+            && network == "udp"
+        {
+            network = "tcp";
+            debugln!(
+                "[DNS] Truncated reply from {}:{} for {} over UDP, retrying over TCP",
+                self.host,
+                self.port,
+                m.queries.first().map_or_else(String::new, |q| q.name().to_string()),
+            );
+            match self.dialer.dial_context(ctx, network, &addr).await {
+                Ok(mut tcp_conn) => {
+                    msg = exchange_with_conn(tcp_conn.as_mut(), m, false).await;
+                    let _ = tcp_conn.close();
+                }
+                Err(err) => {
+                    let _ = conn.close();
+                    return Err(err);
                 }
             }
         }

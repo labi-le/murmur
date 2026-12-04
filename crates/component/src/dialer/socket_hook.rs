@@ -3,7 +3,7 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use parking_lot::RwLock;
 
-use super::control::{add_control_to_dialer, add_control_to_listen_config, StdDialer, StdListenConfig};
+use super::control::{StdDialer, StdListenConfig, add_control_to_dialer, add_control_to_listen_config};
 
 /// A plain closure rather than a trait, since it is assigned directly.
 pub type SocketControl = Arc<dyn Fn(String, String, usize) -> BoxFuture<'static, anyhow::Result<()>> + Send + Sync>;

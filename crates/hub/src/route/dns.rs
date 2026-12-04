@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 use murmur_component::resolver::resolver::{default_dns_timeout, default_resolver};
 use murmur_dns::util::question;
 
-use super::common::{json_response, status_only, Req, RespBody};
+use super::common::{Req, RespBody, json_response, status_only};
 use super::errors::HttpError;
 use super::server::query_param;
 
@@ -90,15 +90,16 @@ async fn query_dns(req: &Req) -> Response<RespBody> {
     payload.insert("Status".to_owned(), serde_json::json!(u16::from(resp.metadata.response_code)));
     payload.insert(
         "Question".to_owned(),
-        serde_json::json!(resp
-            .queries
-            .iter()
-            .map(|q| QuestionJson {
-                name: q.name().to_string(),
-                qtype: u16::from(q.query_type()),
-                qclass: u16::from(q.query_class()),
-            })
-            .collect::<Vec<_>>()),
+        serde_json::json!(
+            resp.queries
+                .iter()
+                .map(|q| QuestionJson {
+                    name: q.name().to_string(),
+                    qtype: u16::from(q.query_type()),
+                    qclass: u16::from(q.query_class()),
+                })
+                .collect::<Vec<_>>()
+        ),
     );
     payload.insert("TC".to_owned(), serde_json::json!(resp.metadata.truncation));
     payload.insert("RD".to_owned(), serde_json::json!(resp.metadata.recursion_desired));

@@ -31,7 +31,7 @@ use murmur_jls_tls::JlsUser;
 use murmur_std_compat::net::Conn as NetConn;
 use murmur_transport_jls::client::{new_client, new_client_config};
 use murmur_transport_jls::server::{
-    new_server_config, server, user_from_conn, DialContextFn, FallbackCompleted, ServerConfig,
+    DialContextFn, FallbackCompleted, ServerConfig, new_server_config, server, user_from_conn,
 };
 
 const USERNAME: &str = "alice";

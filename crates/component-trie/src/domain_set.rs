@@ -1,6 +1,6 @@
 use anyhow::Result;
 
-use super::domain::{join_domain, valid_and_split_domain, COMPLEX_WILDCARD, DOMAIN_STEP_CHAR, DOT_WILDCARD};
+use super::domain::{COMPLEX_WILDCARD, DOMAIN_STEP_CHAR, DOT_WILDCARD, join_domain, valid_and_split_domain};
 use murmur_common::utils::strings::reverse;
 
 pub(crate) const COMPLEX_WILDCARD_BYTE: u8 = b'+';
@@ -37,20 +37,20 @@ impl DomainSetBuilder {
         let lowered = valid_and_split_domain(domain)?;
         let mut parts: Vec<&str> = lowered.split(DOMAIN_STEP_CHAR).collect();
 
-        if let Some((first, rest)) = parts.split_first_mut() {
-            if *first == COMPLEX_WILDCARD {
-                self.insert_parts(rest);
-            }
+        if let Some((first, rest)) = parts.split_first_mut()
+            && *first == COMPLEX_WILDCARD
+        {
+            self.insert_parts(rest);
         }
         self.insert_parts(&mut parts);
         Ok(())
     }
 
     fn insert_parts(&mut self, parts: &mut [&str]) {
-        if let Some(first) = parts.first_mut() {
-            if *first == DOT_WILDCARD {
-                *first = COMPLEX_WILDCARD;
-            }
+        if let Some(first) = parts.first_mut()
+            && *first == DOT_WILDCARD
+        {
+            *first = COMPLEX_WILDCARD;
         }
         self.keys.push(reverse(&join_domain(parts)));
     }
@@ -362,10 +362,8 @@ pub(crate) mod bitmap {
             *entry = n;
             n += word.count_ones().cast_signed();
         }
-        if trailing {
-            if let Some(entry) = idx.last_mut() {
-                *entry = n;
-            }
+        if trailing && let Some(entry) = idx.last_mut() {
+            *entry = n;
         }
         idx
     }
@@ -459,19 +457,11 @@ pub(crate) mod bitmap {
     }
 
     const fn mask(i: u32) -> u64 {
-        if i >= 64 {
-            u64::MAX
-        } else {
-            (1u64 << i) - 1
-        }
+        if i >= 64 { u64::MAX } else { (1u64 << i) - 1 }
     }
 
     const fn mask_upto(i: u32) -> u64 {
-        if i >= 63 {
-            u64::MAX
-        } else {
-            (1u64 << (i + 1)) - 1
-        }
+        if i >= 63 { u64::MAX } else { (1u64 << (i + 1)) - 1 }
     }
 
     fn select8_lookup(w: u8, ith: i32) -> u8 {
@@ -487,7 +477,7 @@ pub(crate) mod bitmap {
 
 #[cfg(test)]
 mod tests {
-    use crate::domain::{DomainTrie, DOMAIN_STEP};
+    use crate::domain::{DOMAIN_STEP, DomainTrie};
 
     use super::*;
 

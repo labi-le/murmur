@@ -105,13 +105,8 @@ pub fn parse_orbit(world_text: &str, seed_text: &str) -> Result<(u64, Address), 
 impl World {
     /// Parses and validates the public Earth planet.
     pub fn default_planet() -> Result<Self, InvalidWorld> {
-        Self::parse_planet(DEFAULT_PLANET).and_then(|world| {
-            if world.id == WORLD_ID_EARTH {
-                Ok(world)
-            } else {
-                Err(InvalidWorld)
-            }
-        })
+        Self::parse_planet(DEFAULT_PLANET)
+            .and_then(|world| if world.id == WORLD_ID_EARTH { Ok(world) } else { Err(InvalidWorld) })
     }
 
     /// Parses a complete serialized planet.

@@ -28,7 +28,7 @@ mod socket;
 #[cfg(test)]
 mod tests;
 
-pub use conn::{new_transport_factory, QuinnConn};
+pub use conn::{QuinnConn, new_transport_factory};
 
 /// QUIC configuration, carrying the fields the hysteria client sets. The zero value is the
 /// default.

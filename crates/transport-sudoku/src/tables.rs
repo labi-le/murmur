@@ -83,9 +83,9 @@ mod tests {
     use super::*;
     use crate::address::encode_address;
     use crate::config::default_config;
-    use crate::handshake::{client_handshake, read_server_session, server_handshake, SessionType};
+    use crate::handshake::{SessionType, client_handshake, read_server_session, server_handshake};
     use crate::init::client_aead_seed;
-    use crate::kip::{write_kip_message, KIP_TYPE_OPEN_TCP};
+    use crate::kip::{KIP_TYPE_OPEN_TCP, write_kip_message};
     use crate::obfs::sudoku::table::new_table_with_custom;
     use murmur_common_net::io::Stream;
 

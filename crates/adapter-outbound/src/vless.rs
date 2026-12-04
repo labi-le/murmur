@@ -34,7 +34,7 @@
 use std::net::SocketAddr;
 use std::sync::{Arc, Weak};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -71,13 +71,13 @@ use murmur_transport_vmess::h2::H2Config;
 use murmur_transport_vmess::http::HttpConfig;
 use murmur_transport_vmess::sing::{packetaddr, xudp};
 use murmur_transport_vmess::tls::{
-    stream_tls_conn as vmess_stream_tls_conn,
-    stream_tls_conn_with_raw_handoff as vmess_stream_tls_conn_with_raw_handoff, TlsConfig,
+    TlsConfig, stream_tls_conn as vmess_stream_tls_conn,
+    stream_tls_conn_with_raw_handoff as vmess_stream_tls_conn_with_raw_handoff,
 };
-use murmur_transport_vmess::websocket::{stream_websocket_conn_public, WebsocketConfig};
+use murmur_transport_vmess::websocket::{WebsocketConfig, stream_websocket_conn_public};
 use murmur_transport_xhttp as xhttp;
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
 use super::ech::ECHOptions;
 use super::shadowtls::ShadowTLSOptions;
 use super::util::resolve_ip_with_resolver;
@@ -599,10 +599,10 @@ impl Vless {
                 if request_host.is_empty() {
                     request_host =
                         if option.server_name.is_empty() { option.server.clone() } else { option.server_name.clone() };
-                    if let Ok(ip) = request_host.parse::<std::net::IpAddr>() {
-                        if ip.is_ipv6() {
-                            request_host = format!("[{request_host}]");
-                        }
+                    if let Ok(ip) = request_host.parse::<std::net::IpAddr>()
+                        && ip.is_ipv6()
+                    {
+                        request_host = format!("[{request_host}]");
                     }
                 }
 
@@ -821,10 +821,10 @@ impl Vless {
                         } else {
                             download_server_name.clone()
                         };
-                        if let Ok(ip) = download_host.parse::<std::net::IpAddr>() {
-                            if ip.is_ipv6() {
-                                download_host = format!("[{download_host}]");
-                            }
+                        if let Ok(ip) = download_host.parse::<std::net::IpAddr>()
+                            && ip.is_ipv6()
+                        {
+                            download_host = format!("[{download_host}]");
                         }
                     }
 
@@ -1449,10 +1449,10 @@ async fn dial_h3_quic(
     if quic_cfg.keep_alive_period > std::time::Duration::ZERO {
         transport_config.keep_alive_interval(Some(quic_cfg.keep_alive_period));
     }
-    if quic_cfg.max_idle_timeout > std::time::Duration::ZERO {
-        if let Ok(idle) = quic_cfg.max_idle_timeout.try_into() {
-            transport_config.max_idle_timeout(Some(idle));
-        }
+    if quic_cfg.max_idle_timeout > std::time::Duration::ZERO
+        && let Ok(idle) = quic_cfg.max_idle_timeout.try_into()
+    {
+        transport_config.max_idle_timeout(Some(idle));
     }
     client_config.transport_config(Arc::new(transport_config));
 
@@ -1550,21 +1550,17 @@ impl CProxyAdapter for Vless {
 
     fn close(&self) -> Result<()> {
         let mut errs: Vec<String> = Vec::new();
-        if let Some(gun_client) = &self.gun_client {
-            if let Err(err) = gun_client.close() {
-                errs.push(err.to_string());
-            }
+        if let Some(gun_client) = &self.gun_client
+            && let Err(err) = gun_client.close()
+        {
+            errs.push(err.to_string());
         }
-        if let Some(xhttp_client) = &self.xhttp_client {
-            if let Err(err) = xhttp_client.close() {
-                errs.push(err.to_string());
-            }
+        if let Some(xhttp_client) = &self.xhttp_client
+            && let Err(err) = xhttp_client.close()
+        {
+            errs.push(err.to_string());
         }
-        if errs.is_empty() {
-            Ok(())
-        } else {
-            Err(anyhow!(errs.join("\n")))
-        }
+        if errs.is_empty() { Ok(()) } else { Err(anyhow!(errs.join("\n"))) }
     }
 }
 
@@ -1612,7 +1608,7 @@ mod tls_conn_tests {
 
     use super::*;
     use murmur_component_tls::utls;
-    use murmur_reality::{reality_server_accept, DialDest, RealityClientConfig, RealityServerConfig};
+    use murmur_reality::{DialDest, RealityClientConfig, RealityServerConfig, reality_server_accept};
     use murmur_testsupport::TLS_CONFIG;
     use murmur_testsupport_probe::ensure_test_crypto_provider;
 
@@ -2200,7 +2196,7 @@ mod resolve_h3_target_tests {
     use hickory_proto::op::Message;
 
     use super::*;
-    use murmur_component::resolver::resolver::{set_proxy_server_host_resolver, Resolver, SharedResolver};
+    use murmur_component::resolver::resolver::{Resolver, SharedResolver, set_proxy_server_host_resolver};
 
     /// Answers one canned address and records every host it was asked for.
     struct RecordingResolver {

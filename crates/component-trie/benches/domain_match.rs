@@ -20,7 +20,7 @@
 use std::hint::black_box;
 use std::net::IpAddr;
 
-use criterion::{criterion_group, criterion_main, BatchSize, Criterion, Throughput};
+use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
 
 use murmur_component_trie::domain::DomainTrie;
 use murmur_component_trie::domain_map::DomainMapBuilder;

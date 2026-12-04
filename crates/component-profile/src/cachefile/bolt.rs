@@ -401,7 +401,7 @@ fn try_lock_exclusive(file: &File) -> io::Result<bool> {
 fn try_lock_exclusive(file: &File) -> io::Result<bool> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Foundation::ERROR_LOCK_VIOLATION;
-    use windows_sys::Win32::Storage::FileSystem::{LockFileEx, LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY};
+    use windows_sys::Win32::Storage::FileSystem::{LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, LockFileEx};
     use windows_sys::Win32::System::IO::OVERLAPPED;
 
     let mut overlapped = OVERLAPPED::default();
@@ -459,10 +459,10 @@ impl LockedFile {
             if try_lock_exclusive(&file)? {
                 return Ok(Self(file));
             }
-            if let Some(timeout) = timeout {
-                if start.elapsed() + LOCK_RETRY_INTERVAL >= timeout {
-                    return Err(Error::Timeout);
-                }
+            if let Some(timeout) = timeout
+                && start.elapsed() + LOCK_RETRY_INTERVAL >= timeout
+            {
+                return Err(Error::Timeout);
             }
             std::thread::sleep(LOCK_RETRY_INTERVAL);
         }
@@ -1123,9 +1123,9 @@ fn decode(data: &[u8]) -> Result<(Buckets, usize, u64, u64, Vec<u64>), Error> {
 #[cfg(test)]
 mod tests {
     use super::{
-        chunk_ranges, decode, encode, encode_tree, fnv64a, read_bucket, write_bucket, Buckets, Db, Entry, Error,
-        Options, PageWriter, BUCKET_LEAF_FLAG, META_CHECKSUM_OFFSET, PAGE_FLAG_BRANCH, PAGE_FLAG_FREELIST,
-        PAGE_FLAG_LEAF, PAGE_FLAG_META, PAGE_HEADER_SIZE,
+        BUCKET_LEAF_FLAG, Buckets, Db, Entry, Error, META_CHECKSUM_OFFSET, Options, PAGE_FLAG_BRANCH,
+        PAGE_FLAG_FREELIST, PAGE_FLAG_LEAF, PAGE_FLAG_META, PAGE_HEADER_SIZE, PageWriter, chunk_ranges, decode, encode,
+        encode_tree, fnv64a, read_bucket, write_bucket,
     };
     use std::collections::BTreeMap;
     use std::io::{Read, Write};

@@ -92,11 +92,7 @@ pub fn address_for_mac(mac: Mac, network_id: u64) -> Address {
 #[must_use]
 pub fn first_mac_octet(network_id: u64) -> u8 {
     let octet = (network_id & 0xfe) as u8 | 0x02;
-    if octet == 0x52 {
-        0x32
-    } else {
-        octet
-    }
+    if octet == 0x52 { 0x32 } else { octet }
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@
 //! Revocations are themselves revocable, so a node that sees an older one keeps
 //! the newer threshold.
 
-use crate::address::{controller, Address, ADDRESS_SIZE};
+use crate::address::{ADDRESS_SIZE, Address, controller};
 use crate::identity::{Identity, SIGNATURE_SIZE};
 
 /// Bounds revocations decoded from one credential packet.

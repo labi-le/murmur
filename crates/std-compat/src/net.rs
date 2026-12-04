@@ -65,11 +65,7 @@ pub fn deadline_time(deadline: Option<tokio::time::Instant>) -> Option<DateTime<
 /// IPv6 literal host. Not `pub`: every other caller goes through
 /// `component::dialer::bind::join_host_port`.
 fn join_host_port(host: &str, port: u16) -> String {
-    if host.contains(':') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
-    }
+    if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") }
 }
 
 /// Formats an IPv6 zone the standard way: `%zone` appended before the
@@ -82,11 +78,7 @@ fn join_host_port(host: &str, port: u16) -> String {
 /// numeric here because [`UdpAddr`]'s only producer (`recvfrom`) sets it from the raw
 /// `sockaddr_in6.sin6_scope_id`, not from an interface-name lookup; see [`UdpAddr`]'s doc.
 fn ip_str(ip: &IpAddr, zone: &str) -> String {
-    if zone.is_empty() {
-        ip.to_string()
-    } else {
-        format!("{ip}%{zone}")
-    }
+    if zone.is_empty() { ip.to_string() } else { format!("{ip}%{zone}") }
 }
 
 /// An owned TCP address, kept distinct from [`std::net::SocketAddr`] because call sites read

@@ -1,10 +1,10 @@
 use http_body_util::BodyExt;
-use hyper::{header, Method, Response, StatusCode};
+use hyper::{Method, Response, StatusCode, header};
 
 use super::common::{
-    finish_response, full_body, get_escape_param, json_response, no_content, status_only, Req, RespBody,
+    Req, RespBody, finish_response, full_body, get_escape_param, json_response, no_content, status_only,
 };
-use super::errors::{err_bad_request, HttpError};
+use super::errors::{HttpError, err_bad_request};
 
 pub(crate) async fn route(req: Req, segs: &[&str]) -> Option<Response<RespBody>> {
     match segs {

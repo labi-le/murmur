@@ -10,7 +10,7 @@ use murmur_common::shared_conn::SharedConn;
 use murmur_compat::sing_buf::Buffer;
 use murmur_std_compat::net::Conn;
 
-use super::sing::{relay_inner, ExtendedConn, UpstreamNode};
+use super::sing::{ExtendedConn, UpstreamNode, relay_inner};
 
 impl UpstreamNode for SharedConn {}
 

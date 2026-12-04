@@ -18,7 +18,7 @@
 use std::hint::black_box;
 use std::sync::Arc;
 
-use criterion::{criterion_group, criterion_main, Criterion, Throughput};
+use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 
 use murmur_constant::metadata::Metadata;
 use murmur_constant::rule::{Rule, RuleMatchHelper, RuleWrapper as CRuleWrapper};

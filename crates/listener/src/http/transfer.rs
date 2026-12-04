@@ -7,7 +7,7 @@
 //! decided in
 //! `proxy.rs::forward` straight from a parsed [`Request`](super::hack::Request), not through a
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use bytes::Bytes;
 use http::{HeaderMap, HeaderValue};
 use std::io;

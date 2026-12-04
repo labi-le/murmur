@@ -1,6 +1,6 @@
 use std::any::Any;
 use std::fmt;
-use std::future::{poll_fn, Future};
+use std::future::{Future, poll_fn};
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
@@ -12,11 +12,11 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio_util::sync::CancellationToken;
 
 use murmur_compat::sing_buf::get;
-use murmur_compat::sing_buf::{new_size, Buffer, BUFFER_SIZE};
+use murmur_compat::sing_buf::{BUFFER_SIZE, Buffer, new_size};
 use murmur_sing::network::ReadWaitOptions;
 use murmur_std_compat::net::Conn;
 
-use crate::io::{close_stream, ExtendedStream, Stream};
+use crate::io::{ExtendedStream, Stream, close_stream};
 
 use super::deadline::conn::{is_conn, new_conn};
 use super::deadline::pipe_sing::is_pipe;
@@ -194,10 +194,10 @@ fn calculate_reader_mtu(reader: &dyn UpstreamNode) -> i32 {
         if node.lazy_headroom() {
             return 0;
         }
-        if let Some(node_mtu) = node.reader_mtu() {
-            if node_mtu > mtu {
-                mtu = node_mtu;
-            }
+        if let Some(node_mtu) = node.reader_mtu()
+            && node_mtu > mtu
+        {
+            mtu = node_mtu;
         }
         current = node.upstream_reader_node().or_else(|| node.upstream_node());
     }
@@ -211,10 +211,10 @@ fn calculate_writer_mtu(writer: &dyn UpstreamNode) -> i32 {
         if node.lazy_headroom() {
             return 0;
         }
-        if let Some(node_mtu) = node.writer_mtu() {
-            if mtu == 0 || node_mtu > 0 && node_mtu < mtu {
-                mtu = node_mtu;
-            }
+        if let Some(node_mtu) = node.writer_mtu()
+            && (mtu == 0 || node_mtu > 0 && node_mtu < mtu)
+        {
+            mtu = node_mtu;
         }
         current = node.upstream_writer_node().or_else(|| node.upstream_node());
     }
@@ -228,11 +228,7 @@ pub fn calculate_mtu(reader: &dyn UpstreamNode, writer: &dyn UpstreamNode) -> i3
         return 0;
     }
     let reader_headroom = calculate_reader_front_headroom(reader);
-    if reader_mtu > writer_mtu {
-        reader_mtu + reader_headroom
-    } else {
-        writer_mtu + reader_headroom
-    }
+    if reader_mtu > writer_mtu { reader_mtu + reader_headroom } else { writer_mtu + reader_headroom }
 }
 
 pub fn new_read_wait_options(source: &dyn UpstreamNode, destination: &dyn UpstreamNode) -> ReadWaitOptions {
@@ -832,12 +828,13 @@ async fn relay_streams_with_drain_timeout(
     let mut drain: Option<(Pin<Box<tokio::time::Sleep>>, u64, u64)> = None;
 
     poll_fn(|cx| {
-        if let Some(cancel) = cancel.as_mut() {
-            if !cancelled && cancel.as_mut().poll(cx).is_ready() {
-                cancelled = true;
-                let _ = close_stream(&*left);
-                let _ = close_stream(&*right);
-            }
+        if let Some(cancel) = cancel.as_mut()
+            && !cancelled
+            && cancel.as_mut().poll(cx).is_ready()
+        {
+            cancelled = true;
+            let _ = close_stream(&*left);
+            let _ = close_stream(&*right);
         }
 
         // Evaluate both directions before acting on either: closing `left` the moment

@@ -41,11 +41,11 @@ impl Dialer for ProxyDialer {
 
         if network.contains("udp") {
             let pc = self.listen_packet_(ctx, &mut current_meta).await?;
-            if !current_meta.resolved() {
-                if let Err(err) = pc.resolve_udp(ctx, &mut current_meta).await {
-                    let _ = pc.close();
-                    return Err(err);
-                }
+            if !current_meta.resolved()
+                && let Err(err) = pc.resolve_udp(ctx, &mut current_meta).await
+            {
+                let _ = pc.close();
+                return Err(err);
             }
             let Some(udp_addr) = current_meta.udp_addr() else {
                 let _ = pc.close();

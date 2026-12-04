@@ -1,13 +1,13 @@
 use std::sync::{Arc, Weak};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use murmur_common::shared_conn::SharedConn;
 use murmur_common_net::io::{
-    close_stream, CancellableStream, Datagram, DatagramAsOldPacketConn, OldConnAsStream, Stream,
+    CancellableStream, Datagram, DatagramAsOldPacketConn, OldConnAsStream, Stream, close_stream,
 };
 use murmur_common_net::{
     new_thread_safe_packet_conn, old_enhance_packet_conn_as_enhance_datagram, setup_context_for_conn,
@@ -21,20 +21,20 @@ use murmur_constant::metadata::Metadata;
 use murmur_std_compat::net::PacketConn as NetPacketConn;
 use murmur_transport_sudoku::address::encode_address;
 use murmur_transport_sudoku::config::{
-    default_config, deref_bool, normalize_table_type, resolve_padding, ProtocolConfig,
+    ProtocolConfig, default_config, deref_bool, normalize_table_type, resolve_padding,
 };
 use murmur_transport_sudoku::handshake::client_handshake;
-use murmur_transport_sudoku::httpmask_tunnel::{dial_http_mask_tunnel, TunnelDialer};
+use murmur_transport_sudoku::httpmask_tunnel::{TunnelDialer, dial_http_mask_tunnel};
 use murmur_transport_sudoku::init::client_aead_seed;
-use murmur_transport_sudoku::kip::{write_kip_message, KIP_TYPE_OPEN_TCP, KIP_TYPE_START_UOT};
+use murmur_transport_sudoku::kip::{KIP_TYPE_OPEN_TCP, KIP_TYPE_START_UOT, write_kip_message};
 use murmur_transport_sudoku::multiplex_dialer::{MultiplexBaseDialer, MultiplexDialer};
 use murmur_transport_sudoku::obfs::httpmask::tunnel_api::{
-    new_tunnel_client, TunnelClient, TunnelClientOptions, TunnelDialOptions,
+    TunnelClient, TunnelClientOptions, TunnelDialOptions, new_tunnel_client,
 };
 use murmur_transport_sudoku::tables::new_client_tables_with_custom_patterns;
 use murmur_transport_sudoku::uot::UoTPacketConn;
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
 
 pub struct Sudoku {
     base: Base,
@@ -332,10 +332,10 @@ impl Sudoku {
 
         {
             let state = self.http_mask.lock().await;
-            if let Some(client) = &state.client {
-                if state.key == key {
-                    return Ok(Arc::clone(client));
-                }
+            if let Some(client) = &state.client
+                && state.key == key
+            {
+                return Ok(Arc::clone(client));
             }
         }
 
@@ -353,13 +353,13 @@ impl Sudoku {
         );
 
         let mut state = self.http_mask.lock().await;
-        if let Some(existing) = &state.client {
-            if state.key == key {
-                let existing = Arc::clone(existing);
-                drop(state);
-                client.close_idle_connections().await;
-                return Ok(existing);
-            }
+        if let Some(existing) = &state.client
+            && state.key == key
+        {
+            let existing = Arc::clone(existing);
+            drop(state);
+            client.close_idle_connections().await;
+            return Ok(existing);
         }
         let old = state.client.take();
         state.client = Some(Arc::clone(&client));
@@ -376,9 +376,9 @@ impl Sudoku {
     fn dialer_dial_fn_stream(
         &self,
     ) -> impl Fn(CancellationToken, String, String) -> futures::future::BoxFuture<'static, Result<Box<dyn Stream>>>
-           + Send
-           + Sync
-           + 'static {
+    + Send
+    + Sync
+    + 'static {
         let dialer = self.base.dialer.clone();
         move |ctx, network, addr| {
             let dialer = dialer.as_ref().map(Arc::clone);
@@ -406,27 +406,28 @@ impl Sudoku {
 
         if !cfg.disable_http_mask && http_tunnel_mode_enabled(&cfg.http_mask_mode) {
             let mux_mode = cfg.multiplex_mode();
-            if mux_mode == "auto" && cfg.http_mask_mode.trim().to_lowercase() != "ws" {
-                if let Ok(client) = self.get_or_create_http_mask_client(cfg).await {
-                    match client
-                        .dial_tunnel(
-                            ctx,
-                            TunnelDialOptions {
-                                mode: cfg.http_mask_mode.clone(),
-                                tls_enabled: cfg.http_mask_tls_enabled,
-                                host_override: cfg.http_mask_host.clone(),
-                                path_root: cfg.http_mask_path_root.clone(),
-                                auth_key: client_aead_seed(&cfg.key),
-                                early_handshake: None,
-                                upgrade: Some(Arc::clone(&upgrade)),
-                                dial_context: Some(Arc::new(NetDialerFunc::new(self.dialer_dial_fn_stream()))),
-                            },
-                        )
-                        .await
-                    {
-                        Ok(conn) => c = Some(conn),
-                        Err(_) => self.reset_http_mask_client().await,
-                    }
+            if mux_mode == "auto"
+                && cfg.http_mask_mode.trim().to_lowercase() != "ws"
+                && let Ok(client) = self.get_or_create_http_mask_client(cfg).await
+            {
+                match client
+                    .dial_tunnel(
+                        ctx,
+                        TunnelDialOptions {
+                            mode: cfg.http_mask_mode.clone(),
+                            tls_enabled: cfg.http_mask_tls_enabled,
+                            host_override: cfg.http_mask_host.clone(),
+                            path_root: cfg.http_mask_path_root.clone(),
+                            auth_key: client_aead_seed(&cfg.key),
+                            early_handshake: None,
+                            upgrade: Some(Arc::clone(&upgrade)),
+                            dial_context: Some(Arc::new(NetDialerFunc::new(self.dialer_dial_fn_stream()))),
+                        },
+                    )
+                    .await
+                {
+                    Ok(conn) => c = Some(conn),
+                    Err(_) => self.reset_http_mask_client().await,
                 }
             }
             if c.is_none() {

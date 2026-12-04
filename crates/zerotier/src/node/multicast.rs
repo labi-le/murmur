@@ -13,10 +13,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 use std::time::{Duration, SystemTime};
 
-use crate::address::{controller, Address};
-use crate::bonding::{frame_flow_id, NO_FLOW_ID};
-use crate::frame::{Frame, MulticastGroup, ETHER_TYPE_ARP, ETHER_TYPE_IPV4};
-use crate::mac::{mac_for_address, Mac, ETHERNET_MAC_SIZE};
+use crate::address::{Address, controller};
+use crate::bonding::{NO_FLOW_ID, frame_flow_id};
+use crate::frame::{ETHER_TYPE_ARP, ETHER_TYPE_IPV4, Frame, MulticastGroup};
+use crate::mac::{ETHERNET_MAC_SIZE, Mac, mac_for_address};
 use crate::membership::CertificateOfMembership;
 use crate::network_config::{
     MAX_NETWORK_MTU, NETWORK_CONFIG_FLAG_ENABLE_BROADCAST, SPECIALIST_TYPE_ACTIVE_BRIDGE,
@@ -27,11 +27,11 @@ use crate::node::handshake::PacketOutcome;
 use crate::node::network::{NetworkStatus, PendingMulticastFrame};
 use crate::node::peer::path_latency;
 use crate::node::{
-    ad_hoc_network_hub, elapsed, Node, NodeError, PathKey, PendingRequest, MAX_MULTICAST_GROUPS,
-    MAX_MULTICAST_GROUP_MEMBERS, MAX_PENDING_FRAMES, MAX_PENDING_MULTICAST_GROUP, MULTICAST_EXPLICIT_GATHER,
-    MULTICAST_LIKE_PERIOD, MULTICAST_MEMBER_EXPIRATION, MULTICAST_TRANSMIT_TIMEOUT, TRUST_EXPIRATION,
+    MAX_MULTICAST_GROUP_MEMBERS, MAX_MULTICAST_GROUPS, MAX_PENDING_FRAMES, MAX_PENDING_MULTICAST_GROUP,
+    MULTICAST_EXPLICIT_GATHER, MULTICAST_LIKE_PERIOD, MULTICAST_MEMBER_EXPIRATION, MULTICAST_TRANSMIT_TIMEOUT, Node,
+    NodeError, PathKey, PendingRequest, TRUST_EXPIRATION, ad_hoc_network_hub, elapsed,
 };
-use crate::packet::{Packet, Verb, MAX_PACKET_SIZE, MIN_PACKET_SIZE};
+use crate::packet::{MAX_PACKET_SIZE, MIN_PACKET_SIZE, Packet, Verb};
 use crate::rules::RuleResult;
 
 /// Derives the group a frame addresses, including the ADI an ARP request uses
@@ -89,12 +89,11 @@ impl Node {
         let local = self.identity.address();
         let is_replicator = network.config.is_specialist(local, SPECIALIST_TYPE_ACTIVE_BRIDGE)
             || network.config.is_specialist(local, SPECIALIST_TYPE_MULTICAST_REPLICATOR);
-        if !is_replicator {
-            if let Some(replicator) = self.best_multicast_replicator_locked(network_id, now) {
-                if self.send_multicast_frame_locked(network_id, replicator, group, frame, 0, true, now).is_ok() {
-                    return Ok(());
-                }
-            }
+        if !is_replicator
+            && let Some(replicator) = self.best_multicast_replicator_locked(network_id, now)
+            && self.send_multicast_frame_locked(network_id, replicator, group, frame, 0, true, now).is_ok()
+        {
+            return Ok(());
         }
         self.send_multicast_sender_locked(network_id, Address::default(), group, frame, now)
     }
@@ -183,18 +182,17 @@ impl Node {
         if !complete
             && queued.is_some_and(|count| count < MAX_PENDING_MULTICAST_GROUP)
             && self.total_pending_multicast_locked() < MAX_PENDING_FRAMES
+            && let Some(network) = self.networks.get_mut(&network_id)
         {
-            if let Some(network) = self.networks.get_mut(&network_id) {
-                network.pending_multicast.entry(group).or_default().push(PendingMulticastFrame {
-                    frame: frame.clone(),
-                    origin,
-                    sent: sent_to,
-                    targets: fixed_targets,
-                    gather_limit,
-                    bridges_outside_limit,
-                    created_at: now,
-                });
-            }
+            network.pending_multicast.entry(group).or_default().push(PendingMulticastFrame {
+                frame: frame.clone(),
+                origin,
+                sent: sent_to,
+                targets: fixed_targets,
+                gather_limit,
+                bridges_outside_limit,
+                created_at: now,
+            });
         }
         if bridges_outside_limit {
             return Ok(());
@@ -327,10 +325,10 @@ impl Node {
         let mut addresses: Vec<Address> = Vec::with_capacity(18);
         let primary = ad_hoc_network_hub(network_id).unwrap_or_else(|| controller(network_id));
         addresses.push(primary);
-        if let Some(root) = self.best_root_peer_path(now).0 {
-            if root != primary {
-                addresses.push(root);
-            }
+        if let Some(root) = self.best_root_peer_path(now).0
+            && root != primary
+        {
+            addresses.push(root);
         }
         let mut specialists =
             network.config.specialist_addresses(SPECIALIST_TYPE_NETWORK_RELAY | SPECIALIST_TYPE_MULTICAST_REPLICATOR);
@@ -471,10 +469,9 @@ impl Node {
             }
             if let Some(members) =
                 self.networks.get_mut(&network_id).and_then(|network| network.multicast.get_mut(&group))
+                && (members.contains_key(&address) || members.len() < MAX_MULTICAST_GROUP_MEMBERS)
             {
-                if members.contains_key(&address) || members.len() < MAX_MULTICAST_GROUP_MEMBERS {
-                    members.insert(address, now);
-                }
+                members.insert(address, now);
             }
             if !self.peers.contains_key(&address) {
                 self.request_whois_locked(address, now);
@@ -518,10 +515,9 @@ impl Node {
             }
             if let Some(members) =
                 self.networks.get_mut(&network_id).and_then(|network| network.multicast.get_mut(&group))
+                && (members.contains_key(&address) || members.len() < MAX_MULTICAST_GROUP_MEMBERS)
             {
-                if members.contains_key(&address) || members.len() < MAX_MULTICAST_GROUP_MEMBERS {
-                    members.insert(address, now);
-                }
+                members.insert(address, now);
             }
             self.flush_pending_multicast_locked(network_id, group, now);
         }
@@ -549,10 +545,10 @@ impl Node {
             return Err(unusable(NodeError::InvalidPacket));
         };
         let limit = be_u32(payload, 19).map_err(unusable)?;
-        if flags & 0x01 != 0 {
-            if let Ok((certificate, _)) = CertificateOfMembership::parse(rest(payload, 23).map_err(unusable)?) {
-                let _ = self.add_membership_locked(network_id, &certificate);
-            }
+        if flags & 0x01 != 0
+            && let Ok((certificate, _)) = CertificateOfMembership::parse(rest(payload, 23).map_err(unusable)?)
+        {
+            let _ = self.add_membership_locked(network_id, &certificate);
         }
         if !self.network_allows_peer_locked(network_id, address) {
             return Ok(());
@@ -838,10 +834,10 @@ impl Node {
                 kept.push(item);
             }
         }
-        if !kept.is_empty() {
-            if let Some(network) = self.networks.get_mut(&network_id) {
-                network.pending_multicast.insert(group, kept);
-            }
+        if !kept.is_empty()
+            && let Some(network) = self.networks.get_mut(&network_id)
+        {
+            network.pending_multicast.insert(group, kept);
         }
     }
 
@@ -1263,7 +1259,7 @@ fn group_from_payload(raw: &[u8]) -> Option<MulticastGroup> {
 mod tests {
     use super::*;
     use crate::identity::Identity;
-    use crate::network_config::{NetworkType, DEFAULT_NETWORK_MTU, NETWORK_CONFIG_FLAG_ENABLE_BROADCAST};
+    use crate::network_config::{DEFAULT_NETWORK_MTU, NETWORK_CONFIG_FLAG_ENABLE_BROADCAST, NetworkType};
     use crate::node::peer::PeerPathState;
     use crate::node::store::MemoryStore;
     use crate::node::{Network, NodeHost, WHOIS_RETRY_PERIOD};

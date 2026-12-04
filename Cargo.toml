@@ -191,13 +191,18 @@ zstd = "0.14.3"
 
 [workspace.package]
 version = "1.19.15"
-edition = "2021"
+edition = "2024"
 rust-version = "1.97"
 license = "GPL-3.0-only"
 publish = false
 [workspace.lints.rust]
 unsafe_code = "deny"
 unused_must_use = "deny"
+# edition 2024: the compatibility families that guard the remaining 2021 semantics choices.
+rust_2024_compatibility = { level = "deny", priority = -1 }
+keyword_idents_2024 = "deny"
+deprecated_safe_2024 = "deny"
+edition_2024_expr_fragment_specifier = "deny"
 unused_qualifications = "warn"
 non_ascii_idents = "deny"
 noop_method_call = "deny"

@@ -3,13 +3,13 @@
 
 use std::fmt;
 
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use subtle::ConstantTimeEq;
 
 use super::config::normalize_auth;
-use super::data::{new_data_channel_auth, AuthHash};
+use super::data::{AuthHash, new_data_channel_auth};
 use super::packet::ControlCryptor;
-use super::tlscrypt::{be_u32, clone_bytes, KEY_SLOT_SIZE, STATIC_KEY_SIZE, TLS_CRYPT_HEADER_SIZE};
+use super::tlscrypt::{KEY_SLOT_SIZE, STATIC_KEY_SIZE, TLS_CRYPT_HEADER_SIZE, be_u32, clone_bytes};
 
 pub const TLS_AUTH_PID_SIZE: usize = 4 + 4;
 

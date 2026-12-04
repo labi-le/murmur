@@ -57,7 +57,7 @@ mod x509;
 pub use client::client_handshake;
 pub use error::{ServerHandshakeError, TlsError};
 pub use jls::JlsUser;
-pub use keys::{quic_initial_secrets, quic_keys, resumption_psk, QuicKeys, QuicVersion};
+pub use keys::{QuicKeys, QuicVersion, quic_initial_secrets, quic_keys, resumption_psk};
 pub use messages::{MAX_EARLY_DATA_SIZE_QUIC, MAX_SESSION_TICKET_LIFETIME_SECS};
 pub use quic::{
     ClientSessionTicket, EncryptionLevel, QuicClient, QuicClientConfig, QuicEvent, QuicServer, QuicServerOptions,

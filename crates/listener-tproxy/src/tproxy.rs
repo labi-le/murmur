@@ -1,16 +1,16 @@
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Result;
 use tokio::net::TcpListener as TokioTcpListener;
 
-use murmur_adapter_inbound::addition::{with_in_addr, with_in_name, with_special_rules, Addition};
+use murmur_adapter_inbound::addition::{Addition, with_in_addr, with_in_name, with_special_rules};
 use murmur_adapter_inbound::socket::new_socket;
 use murmur_component::keepalive::tcp_keepalive::tcp_keep_alive;
 use murmur_constant::listener::Listener as ConstListener;
 use murmur_constant::metadata::Type;
 use murmur_constant::tunnel::Tunnel;
-use murmur_log::{tracing, Instrument};
+use murmur_log::{Instrument, tracing};
 use murmur_transport::socks5::socks5;
 
 #[cfg(target_os = "linux")]

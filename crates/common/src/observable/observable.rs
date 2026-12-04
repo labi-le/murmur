@@ -1,12 +1,12 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::{Mutex, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use super::iterable::Iterable;
-use super::subscriber::{new_subscriber, Subscriber, Subscription};
+use super::subscriber::{Subscriber, Subscription, new_subscriber};
 
 ///
 /// One mutex guards `listener`, `done` and the close signal; the listener map carries that

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use murmur_compat::sing_buf::new_size;
 
-use super::protocol::{build_padding_ip, parse16_bytes_ip, BodyCursor, HttpConn};
+use super::protocol::{BodyCursor, HttpConn, build_padding_ip, parse16_bytes_ip};
 
 pub struct IcmpConn {
     pub(crate) inner: Arc<HttpConn>,

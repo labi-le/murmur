@@ -4,7 +4,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 
-use crate::inbound::base::{config_equal, option_to_string, upcast_config, Base, BaseOption};
+use crate::inbound::base::{Base, BaseOption, config_equal, option_to_string, upcast_config};
 use murmur_constant::listener::{InboundConfig, InboundListener, Listener as ConstListener};
 use murmur_constant::tunnel::Tunnel;
 use murmur_listener_tproxy::tproxy as tproxy_tcp;

@@ -2,8 +2,8 @@ use std::future::Future;
 use std::io;
 use std::net::IpAddr;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
@@ -380,7 +380,7 @@ pub fn new_mux(conn: Box<dyn NetConn>, option: MuxOption) -> Mux {
 mod tests {
     use std::net::Ipv4Addr;
 
-    use tokio::io::{split, AsyncReadExt, AsyncWriteExt};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, split};
 
     use super::*;
     use murmur_std_compat::net::TcpAddr;

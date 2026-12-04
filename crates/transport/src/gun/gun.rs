@@ -24,19 +24,19 @@ use portable_atomic::AtomicI64;
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::task::{Context, Poll};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use bytes::Bytes;
-use futures::future::BoxFuture;
 use futures::StreamExt as _;
+use futures::future::BoxFuture;
 use http_body_util::{BodyExt, StreamBody};
 use hyper::body::Frame;
 use hyper::client::conn::http2;
-use hyper::header::{HeaderValue, CONTENT_TYPE, USER_AGENT};
+use hyper::header::{CONTENT_TYPE, HeaderValue, USER_AGENT};
 use hyper::{HeaderMap, Method, Request, Uri, Version};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use parking_lot::Mutex as SyncMutex;
@@ -45,14 +45,14 @@ use tokio::sync::Mutex as AsyncMutex;
 use tokio_util::io::{ReaderStream, StreamReader};
 use tokio_util::sync::CancellationToken;
 
-use murmur_common_httputils::addr::{new_addr_context, GotConnInfo, NetAddr};
+use murmur_common_httputils::addr::{GotConnInfo, NetAddr, new_addr_context};
 use murmur_common_httputils::force_close;
 use murmur_common_net::sing::{ExtendedWriter, UpstreamNode};
 use murmur_common_pool as pool;
 use murmur_compat::sing_buf::Buffer;
 use murmur_constant::adapters::DEFAULT_TLS_TIMEOUT;
 use murmur_std_compat::net::{Addr, Conn as NetConn};
-use murmur_transport_vmess::tls::{stream_tls_conn, TlsConfig};
+use murmur_transport_vmess::tls::{TlsConfig, stream_tls_conn};
 
 use super::utils::{read_u_variant, u_varint_len};
 
@@ -320,21 +320,17 @@ impl Shared {
 
         let mut messages = Vec::new();
         let conn_closer = self.closer.lock().take();
-        if let Some(conn) = conn_closer {
-            if let Err(err) = conn.close() {
-                messages.push(err.to_string());
-            }
+        if let Some(conn) = conn_closer
+            && let Err(err) = conn.close()
+        {
+            messages.push(err.to_string());
         }
         let on_close = self.on_close.lock().take();
         if let Some(callback) = on_close {
             callback();
         }
 
-        if messages.is_empty() {
-            Ok(())
-        } else {
-            Err(io::Error::other(messages.join("\n")))
-        }
+        if messages.is_empty() { Ok(()) } else { Err(io::Error::other(messages.join("\n"))) }
     }
 }
 
@@ -629,10 +625,10 @@ impl Transport {
     /// dial plus the `hyper` HTTP/2 handshake this build drives directly.
     async fn ensure_connected(&self) -> Result<http2::SendRequest<ReqBody>> {
         let mut guard = self.send_request.lock().await;
-        if let Some(send_request) = &*guard {
-            if !send_request.is_closed() {
-                return Ok(send_request.clone());
-            }
+        if let Some(send_request) = &*guard
+            && !send_request.is_closed()
+        {
+            return Ok(send_request.clone());
         }
 
         let conn = self.dial_and_wrap_tls().await?;
@@ -669,10 +665,10 @@ impl Transport {
         let body = StreamBody::new(body_stream);
 
         let mut header = default_header();
-        if !self.cfg.user_agent.is_empty() {
-            if let Ok(value) = HeaderValue::from_str(&self.cfg.user_agent) {
-                header.insert(USER_AGENT, value);
-            }
+        if !self.cfg.user_agent.is_empty()
+            && let Ok(value) = HeaderValue::from_str(&self.cfg.user_agent)
+        {
+            header.insert(USER_AGENT, value);
         }
 
         let uri: Uri = format!("https://{}{}", self.cfg.host, path).parse()?;
@@ -858,11 +854,7 @@ impl Client {
                 messages.push(err.to_string());
             }
         }
-        if messages.is_empty() {
-            Ok(())
-        } else {
-            Err(anyhow!(messages.join("\n")))
-        }
+        if messages.is_empty() { Ok(()) } else { Err(anyhow!(messages.join("\n"))) }
     }
 
     fn get_transport(&self) -> Arc<Transport> {
@@ -1021,7 +1013,7 @@ mod tests {
         use std::collections::HashSet;
 
         use murmur_reality::{
-            reality_server_accept, BoxedStream, DialDest, RealityClientConfig, RealityServerConfig, MAX_SHORT_ID_LEN,
+            BoxedStream, DialDest, MAX_SHORT_ID_LEN, RealityClientConfig, RealityServerConfig, reality_server_accept,
         };
         use murmur_transport_vmess::tls::TlsConfig;
 

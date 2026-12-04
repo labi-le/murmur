@@ -11,8 +11,8 @@
 //! failing immediately. Closing the connection on the parse-failure path is replaced by simply
 //! dropping it, which closes the socket deterministically through Rust's `Drop`.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Result;
 use tokio::net::TcpStream;

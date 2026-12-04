@@ -26,11 +26,7 @@ pub const HOUR: TimeDuration = 60 * MINUTE;
 
 #[must_use]
 pub const fn duration_from_nanos(nanos: TimeDuration) -> Duration {
-    if nanos <= 0 {
-        Duration::ZERO
-    } else {
-        Duration::from_nanos(nanos.cast_unsigned())
-    }
+    if nanos <= 0 { Duration::ZERO } else { Duration::from_nanos(nanos.cast_unsigned()) }
 }
 
 #[must_use]

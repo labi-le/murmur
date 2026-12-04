@@ -21,8 +21,8 @@ pub mod store;
 
 pub use frames::PendingOutboundFrame;
 pub use network::{
-    ad_hoc_network_hub, authentication_from_config, network_state_name, strconv_hex16, uint64_rule_value, BridgeRoute,
-    ConfigAssembly, Network, NetworkAuthenticationInfo, NetworkStatus, PendingMulticastFrame,
+    BridgeRoute, ConfigAssembly, Network, NetworkAuthenticationInfo, NetworkStatus, PendingMulticastFrame,
+    ad_hoc_network_hub, authentication_from_config, network_state_name, strconv_hex16, uint64_rule_value,
 };
 pub use peer::{PathKey, Peer, PeerPath, PeerRole, PeerRoute, PeerStatus};
 pub use store::{FileStore, MemoryStore, StateStore, StoreError};
@@ -33,16 +33,16 @@ use std::time::{Duration, SystemTime};
 
 use ipnet::IpNet;
 
-use crate::address::{controller, is_ad_hoc_network_id, Address};
-use crate::bonding::{default_bonding_options, BondingOptions, BondingOptionsInput, BondingPolicy};
+use crate::address::{Address, controller, is_ad_hoc_network_id};
+use crate::bonding::{BondingOptions, BondingOptionsInput, BondingPolicy, default_bonding_options};
 use crate::frame::Frame;
 use crate::identity::{Identity, SIGNATURE_SIZE};
 use crate::managed_ip::six_plane_address;
 use crate::network_config::{
-    build_network_config_metadata, parse_network_config, NetworkConfigData, NetworkType, DEFAULT_NETWORK_MTU,
-    MAX_NETWORK_CONFIG_SIZE, NETWORK_CONFIG_FLAG_ENABLE_IPV6_NDP_EMULATION, NETWORK_CONFIG_VERSION,
+    DEFAULT_NETWORK_MTU, MAX_NETWORK_CONFIG_SIZE, NETWORK_CONFIG_FLAG_ENABLE_IPV6_NDP_EMULATION,
+    NETWORK_CONFIG_VERSION, NetworkConfigData, NetworkType, build_network_config_metadata, parse_network_config,
 };
-use crate::packet::{Packet, Verb, DEFAULT_PHYSICAL_MTU};
+use crate::packet::{DEFAULT_PHYSICAL_MTU, Packet, Verb};
 use crate::rules::{
     NetworkRule, RULE_ACTION_ACCEPT, RULE_ACTION_DROP, RULE_FLAG_NOT, RULE_FLAG_OR, RULE_MATCH_CHARACTERISTICS,
     RULE_MATCH_ETHER_TYPE, RULE_MATCH_IP_DEST_PORT, RULE_MATCH_IP_PROTOCOL,
@@ -587,12 +587,12 @@ impl PendingRequests {
             self.cursor = 0;
         }
         let slot = self.slots.get(slot_index).copied().unwrap_or_default();
-        if slot.generation != 0 {
-            if let Some(existing) = self.entries.get(&slot.packet_id) {
-                if existing.slot == slot_index && existing.generation == slot.generation {
-                    self.entries.remove(&slot.packet_id);
-                }
-            }
+        if slot.generation != 0
+            && let Some(existing) = self.entries.get(&slot.packet_id)
+            && existing.slot == slot_index
+            && existing.generation == slot.generation
+        {
+            self.entries.remove(&slot.packet_id);
         }
         self.generation += 1;
         if self.generation == 0 {
@@ -752,14 +752,13 @@ impl Node {
     pub fn open(mut store: Box<dyn StateStore>, host: Box<dyn NodeHost>) -> Result<Self, NodeError> {
         let identity = load_or_create_identity(store.as_mut())?;
         let mut node = Self::new(identity, store, host);
-        if let Some(cached) = load_stored_world(node.store.as_ref(), &planet_state_name()) {
-            if cached.world_type == WorldType::Planet
-                && cached.id == node.planet.id
-                && cached.timestamp >= node.planet.timestamp
-                && cached.validate_roots().is_ok()
-            {
-                node.planet = cached;
-            }
+        if let Some(cached) = load_stored_world(node.store.as_ref(), &planet_state_name())
+            && cached.world_type == WorldType::Planet
+            && cached.id == node.planet.id
+            && cached.timestamp >= node.planet.timestamp
+            && cached.validate_roots().is_ok()
+        {
+            node.planet = cached;
         }
         node.refresh_topology_roots_locked();
         node.emit(Event::new(EventType::NodeUp));
@@ -807,10 +806,12 @@ impl Node {
         if self.moons.contains_key(&world_id) {
             return Ok(());
         }
-        if let Some(cached) = load_stored_world(self.store.as_ref(), &moon_state_name(world_id)) {
-            if cached.world_type == WorldType::Moon && cached.id == world_id && cached.validate_roots().is_ok() {
-                return self.add_world_locked(cached, true);
-            }
+        if let Some(cached) = load_stored_world(self.store.as_ref(), &moon_state_name(world_id))
+            && cached.world_type == WorldType::Moon
+            && cached.id == world_id
+            && cached.validate_roots().is_ok()
+        {
+            return self.add_world_locked(cached, true);
         }
         if !seed.is_zero() {
             self.moon_seeds.insert(world_id, seed);
@@ -1013,10 +1014,11 @@ impl Node {
             self.emit(Event::new(EventType::NetworkConfigPending).with_network(network_id));
         }
         let result = self.request_network_config_locked(network_id, now);
-        if result.is_err() && retrying_failure {
-            if let Some(network) = self.networks.get_mut(&network_id) {
-                network.report_next_failure = false;
-            }
+        if result.is_err()
+            && retrying_failure
+            && let Some(network) = self.networks.get_mut(&network_id)
+        {
+            network.report_next_failure = false;
         }
         result
     }
@@ -1711,17 +1713,18 @@ pub fn moon_state_name(world_id: u64) -> String {
 
 /// Restores a valid secret identity or persists a new one.
 pub fn load_or_create_identity(store: &mut dyn StateStore) -> Result<Identity, NodeError> {
-    if let Some(data) = store.get(IDENTITY_SECRET_STATE_NAME) {
-        if !data.is_empty() {
-            let identity = Identity::parse(&String::from_utf8_lossy(&data)).map_err(|_| NodeError::InvalidIdentity)?;
-            identity.validate().map_err(|_| NodeError::InvalidIdentity)?;
-            if let Some(public) = store.get(IDENTITY_PUBLIC_STATE_NAME) {
-                if !public.is_empty() && public != identity.public_string().as_bytes() {
-                    // The public half is a cache of the secret; the secret wins.
-                }
-            }
-            return Ok(identity);
+    if let Some(data) = store.get(IDENTITY_SECRET_STATE_NAME)
+        && !data.is_empty()
+    {
+        let identity = Identity::parse(&String::from_utf8_lossy(&data)).map_err(|_| NodeError::InvalidIdentity)?;
+        identity.validate().map_err(|_| NodeError::InvalidIdentity)?;
+        if let Some(public) = store.get(IDENTITY_PUBLIC_STATE_NAME)
+            && !public.is_empty()
+            && public != identity.public_string().as_bytes()
+        {
+            // The public half is a cache of the secret; the secret wins.
         }
+        return Ok(identity);
     }
     let identity = Identity::generate();
     let _ = store.put(IDENTITY_SECRET_STATE_NAME, identity.secret_string().as_bytes());
@@ -2061,10 +2064,10 @@ impl Node {
         if self.physical_paths.iter().any(|path| path.blacklist && path.network.contains(&unmapped)) {
             return false;
         }
-        if let Some(configured) = self.peer_paths.get(&address) {
-            if configured.blacklist.iter().any(|network| network.contains(&unmapped)) {
-                return false;
-            }
+        if let Some(configured) = self.peer_paths.get(&address)
+            && configured.blacklist.iter().any(|network| network.contains(&unmapped))
+        {
+            return false;
         }
         for network in self.networks.values() {
             for assigned in &network.config.assigned {
@@ -2273,10 +2276,8 @@ impl Node {
                 .get(&address)
                 .and_then(|peer| peer.last_full_hello)
                 .is_none_or(|helloed| elapsed(now, helloed) >= PEER_FULL_HELLO_PERIOD);
-        if send_full_hello {
-            if let Some(peer) = self.peers.get_mut(&address) {
-                peer.last_full_hello = Some(now);
-            }
+        if send_full_hello && let Some(peer) = self.peers.get_mut(&address) {
+            peer.last_full_hello = Some(now);
         }
         self.expire_leaf_paths_locked(address, now);
         if run_heartbeat {
@@ -2401,12 +2402,12 @@ impl Node {
         }
         for flow_id in stale_flows {
             let path = self.peers.get(&address).and_then(|peer| peer.bond_flows.get(&flow_id)).map(|flow| flow.path);
-            if let Some(path) = path {
-                if let Some(peer) = self.peers.get_mut(&address) {
-                    peer.bond_flows.remove(&flow_id);
-                    if let Some(state) = peer.paths.get_mut(&path) {
-                        state.bond_assigned_flows = state.bond_assigned_flows.saturating_sub(1);
-                    }
+            if let Some(path) = path
+                && let Some(peer) = self.peers.get_mut(&address)
+            {
+                peer.bond_flows.remove(&flow_id);
+                if let Some(state) = peer.paths.get_mut(&path) {
+                    state.bond_assigned_flows = state.bond_assigned_flows.saturating_sub(1);
                 }
             }
         }

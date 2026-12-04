@@ -2,13 +2,13 @@ use portable_atomic::AtomicU64;
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -16,11 +16,11 @@ use tokio_util::sync::CancellationToken;
 
 use murmur_common_net::io::Stream;
 
-use super::tunnel_api::{apply_tunnel_headers, TunnelDialOptions, TunnelMode};
+use super::tunnel_api::{TunnelDialOptions, TunnelMode, apply_tunnel_headers};
 use super::tunnel_conn_queue::QueuedConn;
 use super::tunnel_dial::{
-    dial_session, dial_session_with_client, send_session_control, session_preconnect_count, HttpClientTarget,
-    SessionDialInfo, TunnelHttpTransport, TUNNEL_STREAM_EOF_HEADER,
+    HttpClientTarget, SessionDialInfo, TUNNEL_STREAM_EOF_HEADER, TunnelHttpTransport, dial_session,
+    dial_session_with_client, send_session_control, session_preconnect_count,
 };
 use super::tunnel_retry::{
     close_idle_connections, is_dial_error, is_retryable_http_transport_error, is_retryable_status_code, next_backoff,
@@ -151,18 +151,17 @@ async fn new_poll_conn(info: SessionDialInfo, opts: TunnelDialOptions) -> anyhow
 
     let mut out_conn: Box<dyn Stream> = Box::new(PollConn { shared: Arc::clone(&shared) });
 
-    if let Some(early_handshake) = &opts.early_handshake {
-        if let Some(wrap_conn) = &early_handshake.wrap_conn {
-            if early_handshake.ready.as_ref().is_none_or(|ready| ready()) {
-                return match wrap_conn(out_conn).await {
-                    Ok(wrapped) => Ok(wrapped),
-                    Err(err) => {
-                        shared.close_with_error(Some(anyhow::Error::from(io::Error::from(io::ErrorKind::BrokenPipe))));
-                        Err(err)
-                    }
-                };
+    if let Some(early_handshake) = &opts.early_handshake
+        && let Some(wrap_conn) = &early_handshake.wrap_conn
+        && early_handshake.ready.as_ref().is_none_or(|ready| ready())
+    {
+        return match wrap_conn(out_conn).await {
+            Ok(wrapped) => Ok(wrapped),
+            Err(err) => {
+                shared.close_with_error(Some(anyhow::Error::from(io::Error::from(io::ErrorKind::BrokenPipe))));
+                Err(err)
             }
-        }
+        };
     }
     if let Some(upgrade) = &opts.upgrade {
         out_conn = match upgrade(out_conn).await {
@@ -309,10 +308,10 @@ where
         };
 
         if frame.is_trailers() {
-            if let Ok(trailers) = frame.into_trailers() {
-                if trailers.get(TUNNEL_STREAM_EOF_HEADER).and_then(|v| v.to_str().ok()) == Some("1") {
-                    trailer_eof = true;
-                }
+            if let Ok(trailers) = frame.into_trailers()
+                && trailers.get(TUNNEL_STREAM_EOF_HEADER).and_then(|v| v.to_str().ok()) == Some("1")
+            {
+                trailer_eof = true;
             }
             continue;
         }

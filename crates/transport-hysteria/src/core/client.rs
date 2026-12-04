@@ -4,8 +4,8 @@ use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -14,16 +14,16 @@ use async_trait::async_trait;
 use parking_lot::{Mutex as SyncMutex, RwLock};
 use rand::Rng;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
-use tokio::sync::{mpsc, Mutex as TokioMutex};
+use tokio::sync::{Mutex as TokioMutex, mpsc};
 
 use crate::obfs::obfs::Obfuscator;
 use crate::pmtud_fix::DISABLE_PATH_MTU_DISCOVERY;
 use crate::transport::client::ClientTransport;
 use crate::transport::quic::{Config, TlsConfig};
 use crate::utils::misc::{self, PacketDialer};
-use murmur_common_net::io::{old_addr_to_socket_addr, Stream, StreamAsOldConn};
-use murmur_quic::hysteria::Conn as RawQuicConn;
+use murmur_common_net::io::{Stream, StreamAsOldConn, old_addr_to_socket_addr};
 use murmur_quic::DatagramTooLargeError;
+use murmur_quic::hysteria::Conn as RawQuicConn;
 use murmur_std_compat::net::{Addr, Conn as NetConn};
 
 use super::frag::{self, Defragger};
@@ -94,11 +94,7 @@ impl Addr for SharedAddr {
 }
 
 fn join_host_port(host: &str, port: u16) -> String {
-    if host.contains(':') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
-    }
+    if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") }
 }
 
 struct ClientState {
@@ -253,10 +249,10 @@ impl Client {
         // Receive server hello.
         let sh = protocol::read_server_hello(stream).await?;
         // Set the congestion accordingly.
-        if sh.ok {
-            if let Some(factory) = &self.congestion_factory {
-                qs.set_congestion_control(factory(sh.recv_bps));
-            }
+        if sh.ok
+            && let Some(factory) = &self.congestion_factory
+        {
+            qs.set_congestion_control(factory(sh.recv_bps));
         }
         Ok((sh.ok, sh.message))
     }

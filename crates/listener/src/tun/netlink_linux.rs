@@ -51,11 +51,7 @@ const RTATTR_HDR_LEN: usize = 4;
 const RECV_BUFFER_LEN: usize = 8192;
 
 fn family_of(addr: &IpAddr) -> u8 {
-    if addr.is_ipv4() {
-        AF_INET
-    } else {
-        AF_INET6
-    }
+    if addr.is_ipv4() { AF_INET } else { AF_INET6 }
 }
 
 fn addr_octets(addr: &IpAddr) -> Vec<u8> {
@@ -344,11 +340,7 @@ mod tests {
     fn ip(args: &[&str]) -> serde_json::Value {
         let output = Command::new("ip").arg("-j").args(args).output().unwrap();
         assert!(output.status.success(), "ip {args:?}: {}", String::from_utf8_lossy(&output.stderr));
-        if output.stdout.is_empty() {
-            serde_json::Value::Null
-        } else {
-            serde_json::from_slice(&output.stdout).unwrap()
-        }
+        if output.stdout.is_empty() { serde_json::Value::Null } else { serde_json::from_slice(&output.stdout).unwrap() }
     }
 
     #[test]

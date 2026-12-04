@@ -6,7 +6,7 @@ use ipnet::IpNet;
 use murmur_constant::metadata::Metadata;
 use murmur_constant::rule::{Rule, RuleMatchHelper, RuleType};
 
-use super::base::{err_payload, Base};
+use super::base::{Base, err_payload};
 
 /// The function type accepts closures that capture state, so this is a boxed `Fn` rather than a
 /// bare `fn` pointer.
@@ -37,18 +37,15 @@ pub struct IPCIDR {
 
 impl Rule for IPCIDR {
     fn rule_type(&self) -> RuleType {
-        if self.is_source_ip {
-            RuleType::SRC_IPCIDR
-        } else {
-            RuleType::IPCIDR
-        }
+        if self.is_source_ip { RuleType::SRC_IPCIDR } else { RuleType::IPCIDR }
     }
 
     fn match_(&self, metadata: &mut Metadata, helper: &RuleMatchHelper) -> (bool, Cow<'_, str>) {
-        if !self.no_resolve_ip && !self.is_source_ip {
-            if let Some(f) = &helper.resolve_ip {
-                f(metadata);
-            }
+        if !self.no_resolve_ip
+            && !self.is_source_ip
+            && let Some(f) = &helper.resolve_ip
+        {
+            f(metadata);
         }
 
         let ip = if self.is_source_ip { metadata.src_ip } else { metadata.dst_ip };

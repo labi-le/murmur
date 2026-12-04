@@ -7,14 +7,14 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use parking_lot::Mutex;
 
 use crate::router::config_pb::{GeoIp, GeoIpList, GeoSite, GeoSiteList};
 use murmur_constant::path::PATH;
 use murmur_log::warnln;
 
-use super::decode::{decode, DecodeError};
+use super::decode::{DecodeError, decode};
 
 #[derive(Debug, Default)]
 pub struct GeoIpCache(Mutex<HashMap<String, Arc<GeoIp>>>);

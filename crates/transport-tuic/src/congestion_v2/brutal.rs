@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use murmur_quic::congestion::{
-    AckedPacketInfo, ByteCount, CongestionControl, CongestionControlEx, LostPacketInfo, PacketNumber, RttStatsProvider,
-    INITIAL_PACKET_SIZE,
+    AckedPacketInfo, ByteCount, CongestionControl, CongestionControlEx, INITIAL_PACKET_SIZE, LostPacketInfo,
+    PacketNumber, RttStatsProvider,
 };
 use murmur_quic::monotime;
 

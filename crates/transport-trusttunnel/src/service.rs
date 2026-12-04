@@ -1,6 +1,6 @@
 use std::io;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -11,21 +11,21 @@ use hyper_util::rt::{TokioExecutor, TokioIo};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use murmur_common_httputils::addr::{set_addr_from_request, RemoteAddr};
+use murmur_common_httputils::addr::{RemoteAddr, set_addr_from_request};
 use murmur_common_net::io::{OldConnAsStream, Stream};
 use murmur_common_net::new_deadline_conn;
 use murmur_common_net::sing::{ExtendedConn as SingExtendedConn, UpstreamNode};
 use murmur_compat::sing_buf::Buffer;
 use murmur_component_tls::utls as tls_c;
-use murmur_sing::metadata::{parse_socksaddr, Socksaddr};
+use murmur_sing::metadata::{Socksaddr, parse_socksaddr};
 use murmur_sing::network::PacketConn as SingPacketConn;
 use murmur_std_compat::net::{Addr, Conn as NetConn, Listener, PacketConn as StdPacketConn};
 
 use super::icmp::IcmpConn;
 use super::packet::ServerPacketConn;
 use super::protocol::{
-    parse_basic_auth, BodyWriter, DeferredBodyWriter, HttpConn, HEALTH_CHECK_MAGIC_ADDRESS, ICMP_MAGIC_ADDRESS,
-    UDP_MAGIC_ADDRESS,
+    BodyWriter, DeferredBodyWriter, HEALTH_CHECK_MAGIC_ADDRESS, HttpConn, ICMP_MAGIC_ADDRESS, UDP_MAGIC_ADDRESS,
+    parse_basic_auth,
 };
 use super::quic;
 
@@ -598,7 +598,7 @@ mod tests {
     use murmur_component_ca::keypair::new_tls_key_pair_loader;
     use murmur_component_tls::utls as tls_c;
     use murmur_std_compat::net::Listener as NetListener;
-    use murmur_testsupport::{tls_certificate, tls_private_key, TestDialer};
+    use murmur_testsupport::{TestDialer, tls_certificate, tls_private_key};
     use murmur_testsupport_probe::ensure_test_crypto_provider;
     use murmur_transport_vmess::tls::TlsConfig;
 

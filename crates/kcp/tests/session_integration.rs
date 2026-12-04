@@ -21,8 +21,8 @@
 use portable_atomic::AtomicU64;
 use std::io;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -32,7 +32,7 @@ use tokio::net::UdpSocket;
 
 use murmur_common_net::io::Datagram;
 use murmur_kcp::crypt::SimpleXorCrypt;
-use murmur_kcp::{new_conn4, serve_conn, BlockCrypt};
+use murmur_kcp::{BlockCrypt, new_conn4, serve_conn};
 
 async fn bound_socket() -> UdpSocket {
     UdpSocket::bind("127.0.0.1:0").await.expect("bind loopback udp socket")

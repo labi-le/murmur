@@ -11,7 +11,7 @@
 //! support. There is no way to recover the concrete conn chain at this boundary, so `loaded`
 //! is always `false` here and the shadow-tls in-user addition is never applied.
 
-use std::future::{poll_fn, Future};
+use std::future::{Future, poll_fn};
 use std::io;
 use std::net::IpAddr;
 use std::pin::Pin;
@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as SyncMutex};
 use std::task::{Context, Poll};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::sync::Mutex as AsyncMutex;
@@ -27,7 +27,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::jls::listener as jls;
 use crate::shadowtls;
-use murmur_adapter_inbound::addition::{apply_additions, with_in_addr, with_in_user, with_src_addr, Addition};
+use murmur_adapter_inbound::addition::{Addition, apply_additions, with_in_addr, with_in_user, with_src_addr};
 use murmur_common::shared_conn::SharedConn;
 use murmur_common::utils::uuid::new_uuid_v4;
 use murmur_common_net::io::{Acceptor, Stream as NetStream, StreamAsOldConn};
@@ -745,7 +745,7 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
     use std::time::Duration;
 
-    use tokio::io::{duplex, DuplexStream};
+    use tokio::io::{DuplexStream, duplex};
 
     use super::*;
     use murmur_transport_snell::snell::{VERSION1, VERSION4};

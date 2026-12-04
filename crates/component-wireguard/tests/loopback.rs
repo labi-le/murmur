@@ -28,11 +28,11 @@ use std::time::Duration;
 
 use murmur_common::net::Datagram;
 use murmur_component_wireguard::bind::Bind;
-use murmur_component_wireguard::cookie::{address_bytes, CookieChecker, CookieGenerator, MessageCookieReply};
+use murmur_component_wireguard::cookie::{CookieChecker, CookieGenerator, MessageCookieReply, address_bytes};
 use murmur_component_wireguard::device::{Device, DeviceConfig, PeerConfig, QUEUE_HANDSHAKE_SIZE};
 use murmur_component_wireguard::handshake::Initiator;
 use murmur_component_wireguard::keys::{PresharedKey, StaticKey};
-use murmur_component_wireguard::stack::{Events, Stack, StackConfig, PACKET_QUEUE_SIZE, UDP_SOCKET_PACKETS};
+use murmur_component_wireguard::stack::{Events, PACKET_QUEUE_SIZE, Stack, StackConfig, UDP_SOCKET_PACKETS};
 use smoltcp::phy::{self, DeviceCapabilities, Medium};
 use smoltcp::time::Instant as SmolInstant;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -309,11 +309,12 @@ async fn a_device_pair_carries_traffic_both_ways() {
 
     let mut seen = Vec::new();
     for _ in 0..2_000 {
-        if let Some(packet) = responder_tun.try_receive() {
-            if packet.len() >= 28 && &packet[28..] == b"outbound" {
-                seen = packet;
-                break;
-            }
+        if let Some(packet) = responder_tun.try_receive()
+            && packet.len() >= 28
+            && &packet[28..] == b"outbound"
+        {
+            seen = packet;
+            break;
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
@@ -324,11 +325,12 @@ async fn a_device_pair_carries_traffic_both_ways() {
     responder_tun.write(udp_packet(destination, Ipv4Addr::new(10, 0, 0, 1), b"inbound"));
     let mut seen = Vec::new();
     for _ in 0..2_000 {
-        if let Some(packet) = initiator_tun.try_receive() {
-            if packet.len() >= 28 && &packet[28..] == b"inbound" {
-                seen = packet;
-                break;
-            }
+        if let Some(packet) = initiator_tun.try_receive()
+            && packet.len() >= 28
+            && &packet[28..] == b"inbound"
+        {
+            seen = packet;
+            break;
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
     }

@@ -3,7 +3,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Weak};
 use std::task::{Context as TaskContext, Poll};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -11,22 +11,22 @@ use tokio_util::sync::CancellationToken;
 
 use murmur_common::utils::mbps::string_to_bps;
 use murmur_component_proxydialer::proxydialer::new as new_proxy_dialer;
-use murmur_component_proxydialer::sing::{new_sing_dialer, SingDialer};
+use murmur_component_proxydialer::sing::{SingDialer, new_sing_dialer};
 use murmur_constant::adapters::{
     AdapterType, Conn as CConn, PacketConn as CPacketConn, Proxy, ProxyAdapter as CProxyAdapter, ProxyInfo,
 };
 use murmur_constant::metadata::Metadata;
-use murmur_sing::metadata::{parse_socksaddr_host_port, Socksaddr};
+use murmur_sing::metadata::{Socksaddr, parse_socksaddr_host_port};
 use murmur_sing_mux::brutal::raw_socket;
 use murmur_sing_mux::client::{
-    new_client, BrutalOptions as MuxBrutalOptions, Client, Dialed as MuxDialed, Dialer as MuxDialer,
-    Options as MuxOptions,
+    BrutalOptions as MuxBrutalOptions, Client, Dialed as MuxDialed, Dialer as MuxDialer, Options as MuxOptions,
+    new_client,
 };
 use murmur_sing_mux::protocol::{PROTOCOL_H2MUX, PROTOCOL_SMUX, PROTOCOL_YAMUX};
 use murmur_sing_mux::session::MuxConn;
 use murmur_std_compat::net::Conn as NetConn;
 
-use super::base::{new_conn, new_packet_conn, ProxyAdapter};
+use super::base::{ProxyAdapter, new_conn, new_packet_conn};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[expect(

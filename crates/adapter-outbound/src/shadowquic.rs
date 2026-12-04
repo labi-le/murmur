@@ -11,7 +11,7 @@
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -19,8 +19,8 @@ use tokio_util::sync::CancellationToken;
 use murmur_common::utils::mbps::string_to_bps;
 use murmur_component::dialer::bind::join_host_port;
 use murmur_component::dialer::options::{
-    with_interface, with_only_single_stack, with_prefer_ipv4, with_prefer_ipv6, with_routing_mark,
-    Option as DialerOption,
+    Option as DialerOption, with_interface, with_only_single_stack, with_prefer_ipv4, with_prefer_ipv6,
+    with_routing_mark,
 };
 use murmur_component_ca::config::get_cert_pool;
 use murmur_constant::adapters::{
@@ -32,9 +32,9 @@ use murmur_jls_tls::JlsUser;
 use murmur_ntp::time::now as ntp_now;
 use murmur_quic::jls::TransportFactory;
 use murmur_quic::{Config, TlsConfig};
-use murmur_transport_shadowquic::client::{new_client, Client, ClientOption, DialFunc};
-use murmur_transport_shadowquic::dial::{dial_quic, DialQuicOption, PacketDialer as ShadowQuicPacketDialer};
-use murmur_transport_shadowquic::quic::{transport_factory, CongestionOption};
+use murmur_transport_shadowquic::client::{Client, ClientOption, DialFunc, new_client};
+use murmur_transport_shadowquic::dial::{DialQuicOption, PacketDialer as ShadowQuicPacketDialer, dial_quic};
+use murmur_transport_shadowquic::quic::{CongestionOption, transport_factory};
 use murmur_transport_shadowquic::quic_version::{default_quic_versions, parse_quic_versions};
 
 /// The dial options, rebuilt from plain fields so the dial closure below can reconstruct them
@@ -62,7 +62,7 @@ fn shadowquic_dial_options(
     opts
 }
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
 
 pub struct ShadowQuic {
     self_weak: Weak<Self>,

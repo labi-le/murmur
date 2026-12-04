@@ -34,11 +34,11 @@ use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use tokio::time::Instant;
 
-use murmur_common_net::io::{close_stream, Stream as NetStream};
+use murmur_common_net::io::{Stream as NetStream, close_stream};
 
 use session::SessionInner;
 pub use stream::SmuxStream;

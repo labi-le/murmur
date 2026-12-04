@@ -30,6 +30,6 @@ mod frame;
 mod session;
 mod stream;
 
-pub use config::{default_config, verify_config, Config};
-pub use session::{client, server, Session};
+pub use config::{Config, default_config, verify_config};
+pub use session::{Session, client, server};
 pub use stream::Stream;

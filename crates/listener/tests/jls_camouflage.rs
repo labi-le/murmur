@@ -38,7 +38,7 @@ use murmur_component_nat::table::Table;
 use murmur_constant::adapters::{NatTable, UDPPacket};
 use murmur_constant::metadata::{Metadata, Type};
 use murmur_constant::tunnel::Tunnel;
-use murmur_listener::sing_vless::server::{new as new_vless_listener, Listener};
+use murmur_listener::sing_vless::server::{Listener, new as new_vless_listener};
 use murmur_listener_config::jls::{JLSConfig, JLSUser};
 use murmur_listener_config::vless::{VlessServer, VlessUser};
 use murmur_std_compat::net::Conn as NetConn;

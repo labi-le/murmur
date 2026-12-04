@@ -100,21 +100,13 @@ impl Tun {
     /// The configured MTU, or the default when unset.
     #[must_use]
     pub fn tun_mtu(&self) -> u32 {
-        if self.mtu == 0 {
-            murmur_constant::tun::DEFAULT_MTU
-        } else {
-            self.mtu
-        }
+        if self.mtu == 0 { murmur_constant::tun::DEFAULT_MTU } else { self.mtu }
     }
 
     /// The configured GSO maximum size, or the default when unset.
     #[must_use]
     pub fn gso_max_size(&self) -> u32 {
-        if self.gso_max_size == 0 {
-            murmur_constant::tun::DEFAULT_GSO_MAX_SIZE
-        } else {
-            self.gso_max_size
-        }
+        if self.gso_max_size == 0 { murmur_constant::tun::DEFAULT_GSO_MAX_SIZE } else { self.gso_max_size }
     }
 
     /// `route-address` followed by the family-specific lists, split by family. Appending rather

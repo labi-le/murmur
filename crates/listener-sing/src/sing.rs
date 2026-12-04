@@ -7,12 +7,12 @@ use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use uuid::Uuid;
 
-use murmur_adapter_inbound::addition::{apply_additions, with_dst_addr, with_in_addr, with_src_addr, Addition};
+use murmur_adapter_inbound::addition::{Addition, apply_additions, with_dst_addr, with_in_addr, with_src_addr};
 use murmur_common::utils::uuid::new_uuid_v4;
 use murmur_common_net::io::{Stream, StreamAsOldConn};
 use murmur_common_net::new_deadline_conn;
@@ -23,19 +23,19 @@ use murmur_constant::metadata::{Metadata, NetWork, Type};
 use murmur_constant::tunnel::Tunnel;
 use murmur_log::warnln;
 use murmur_sing::bufio::new_net_packet_writer;
-use murmur_sing::metadata::{parse_socksaddr_host_port, socksaddr_from, Socksaddr};
+use murmur_sing::metadata::{Socksaddr, parse_socksaddr_host_port, socksaddr_from};
 use murmur_sing::network::{self, NetPacketWriter, PacketWriter, ReadWaitOptions};
 use murmur_sing::uot;
 use murmur_sing_mux::brutal::raw_socket;
 use murmur_sing_mux::client::BrutalOptions as MuxBrutalOptions;
 use murmur_sing_mux::server::{
-    new_service as new_mux_service, Metadata as MuxMetadata, Service as MuxServiceImpl,
-    ServiceHandler as MuxServiceHandler, ServiceOptions as MuxServiceOptions,
+    Metadata as MuxMetadata, Service as MuxServiceImpl, ServiceHandler as MuxServiceHandler,
+    ServiceOptions as MuxServiceOptions, new_service as new_mux_service,
 };
 use murmur_sing_mux::session::MuxConn;
 use murmur_std_compat::net::{Addr, TcpAddr};
 
-use super::context::{get_additions, get_in_addr, SingContext};
+use super::context::{SingContext, get_additions, get_in_addr};
 
 pub const UDP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 pub const ICMP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);

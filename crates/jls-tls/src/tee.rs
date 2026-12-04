@@ -35,12 +35,11 @@ impl<R: AsyncRead + Unpin> AsyncRead for TeeReader<R> {
     fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
         let before = buf.filled().len();
         let poll = Pin::new(&mut self.inner).poll_read(cx, buf);
-        if poll.is_ready() {
-            if let Some(capture) = self.capture.as_mut() {
-                if let Some(read) = buf.filled().get(before..) {
-                    capture.extend_from_slice(read);
-                }
-            }
+        if poll.is_ready()
+            && let Some(capture) = self.capture.as_mut()
+            && let Some(read) = buf.filled().get(before..)
+        {
+            capture.extend_from_slice(read);
         }
         poll
     }

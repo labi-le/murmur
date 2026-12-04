@@ -9,9 +9,9 @@
 
 use std::fmt::Write as _;
 
-use anyhow::{anyhow, bail, Result};
-use base64::engine::general_purpose::STANDARD;
+use anyhow::{Result, anyhow, bail};
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 
 /// The bytes accepted raw in a host: `unreserved` and `sub-delims` per RFC 3986 §3.2.2, plus
 /// `:[]` (a host carries its own port and, for IPv6, its own brackets) and, beyond the RFC

@@ -16,23 +16,23 @@ use std::collections::BTreeSet;
 use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, SystemTime};
 
-use crate::address::{Address, ADDRESS_SIZE};
-use crate::bonding::{packet_flow_id, packet_network_id, BondingPolicy, NO_FLOW_ID};
+use crate::address::{ADDRESS_SIZE, Address};
+use crate::bonding::{BondingPolicy, NO_FLOW_ID, packet_flow_id, packet_network_id};
 use crate::frame::MulticastGroup;
 use crate::identity::Identity;
 use crate::mac::Mac;
 use crate::network_config::SPECIALIST_TYPE_ACTIVE_BRIDGE;
 use crate::node::network::{NetworkAuthenticationInfo, NetworkStatus};
-use crate::node::peer::{path_scope, peer_has_active_endpoint, unmap, PathKey, PeerPathState};
+use crate::node::peer::{PathKey, PeerPathState, path_scope, peer_has_active_endpoint, unmap};
 use crate::node::{
-    elapsed, Event, EventType, Node, NodeError, ANY_LOCAL_SOCKET, MAX_FRAGMENT_ASSEMBLIES, MAX_PEER_PATHS,
-    MAX_PENDING_INCOMING_PACKETS, MAX_PENDING_TRANSMITS, MAX_PUSHED_PATHS_PER_SCOPE_AND_FAMILY, MAX_SURFACE_ENTRIES,
-    MEMORIZED_PATH_RETRY_PERIOD, NODE_VERSION_MAJOR, NODE_VERSION_MINOR, NODE_VERSION_REVISION,
-    PEER_GENERAL_RATE_LIMIT, PEER_PATH_PROBE_WINDOW, PEER_ROUTE_REPORT_INTERVAL, PEER_WHOIS_RATE_LIMIT,
-    PENDING_INCOMING_EXPIRATION, PENDING_TRANSMIT_EXPIRATION, PROTOCOL_VERSION, PROTOCOL_VERSION_MIN,
-    PUSH_DIRECT_PATHS_CUTOFF_LIMIT, PUSH_DIRECT_PATHS_CUTOFF_TIME, TRUST_EXPIRATION, WHOIS_RETRY_PERIOD,
+    ANY_LOCAL_SOCKET, Event, EventType, MAX_FRAGMENT_ASSEMBLIES, MAX_PEER_PATHS, MAX_PENDING_INCOMING_PACKETS,
+    MAX_PENDING_TRANSMITS, MAX_PUSHED_PATHS_PER_SCOPE_AND_FAMILY, MAX_SURFACE_ENTRIES, MEMORIZED_PATH_RETRY_PERIOD,
+    NODE_VERSION_MAJOR, NODE_VERSION_MINOR, NODE_VERSION_REVISION, Node, NodeError, PEER_GENERAL_RATE_LIMIT,
+    PEER_PATH_PROBE_WINDOW, PEER_ROUTE_REPORT_INTERVAL, PEER_WHOIS_RATE_LIMIT, PENDING_INCOMING_EXPIRATION,
+    PENDING_TRANSMIT_EXPIRATION, PROTOCOL_VERSION, PROTOCOL_VERSION_MIN, PUSH_DIRECT_PATHS_CUTOFF_LIMIT,
+    PUSH_DIRECT_PATHS_CUTOFF_TIME, TRUST_EXPIRATION, WHOIS_RETRY_PERIOD, elapsed,
 };
-use crate::packet::{Packet, Verb, FLAG_FRAGMENTED, MAX_PACKET_SIZE, MIN_PACKET_SIZE, PAYLOAD_OFFSET};
+use crate::packet::{FLAG_FRAGMENTED, MAX_PACKET_SIZE, MIN_PACKET_SIZE, PAYLOAD_OFFSET, Packet, Verb};
 use crate::world::{World, WorldType};
 
 /// The size of a non-head ZeroTier packet fragment.
@@ -461,12 +461,12 @@ impl Node {
     ) -> Result<(), PacketOutcome> {
         let payload = packet.payload();
         *record_receive = false;
-        if let Some(in_reply_to) = payload.first().copied() {
-            if let Some(request_id) = read_be::<8>(payload, 1).map(u64::from_be_bytes) {
-                *record_receive = self.pending.get(request_id).is_some_and(|request| {
-                    request.verb.bits() == in_reply_to && (request.peer.is_zero() || request.peer == source)
-                });
-            }
+        if let Some(in_reply_to) = payload.first().copied()
+            && let Some(request_id) = read_be::<8>(payload, 1).map(u64::from_be_bytes)
+        {
+            *record_receive = self.pending.get(request_id).is_some_and(|request| {
+                request.verb.bits() == in_reply_to && (request.peer.is_zero() || request.peer == source)
+            });
         }
         self.handle_ok_locked(key.local_socket, key.endpoint, source, packet, now)
     }
@@ -755,12 +755,11 @@ impl Node {
 
     /// Deactivates and clears `packet_id` when it is still current.
     fn remove_fragment_assembly_locked(&mut self, packet_id: u64) {
-        if let Some(assembly) = self.fragments.remove(&packet_id) {
-            if self.fragment_slots.get(assembly.slot) == Some(&Some(packet_id)) {
-                if let Some(slot) = self.fragment_slots.get_mut(assembly.slot) {
-                    *slot = None;
-                }
-            }
+        if let Some(assembly) = self.fragments.remove(&packet_id)
+            && self.fragment_slots.get(assembly.slot) == Some(&Some(packet_id))
+            && let Some(slot) = self.fragment_slots.get_mut(assembly.slot)
+        {
+            *slot = None;
         }
     }
 
@@ -840,12 +839,12 @@ impl Node {
         mut packet: ReceivedWirePacket,
         now: SystemTime,
     ) -> bool {
-        if let Some(packet_id) = read_be::<8>(&packet.data, 0).map(u64::from_be_bytes) {
-            if self.pending_incoming.get(&address).is_some_and(|packets| {
+        if let Some(packet_id) = read_be::<8>(&packet.data, 0).map(u64::from_be_bytes)
+            && self.pending_incoming.get(&address).is_some_and(|packets| {
                 packets.iter().any(|pending| read_be::<8>(&pending.data, 0).map(u64::from_be_bytes) == Some(packet_id))
-            }) {
-                return false;
-            }
+            })
+        {
+            return false;
         }
         if self.pending_incoming_count_locked() >= MAX_PENDING_INCOMING_PACKETS {
             return false;
@@ -1015,10 +1014,10 @@ impl Node {
         };
         let extensions = parse_hello_extensions(packet, &key, identity_offset + identity_length)?;
         let worlds = self.collect_hello_worlds_locked(&extensions)?;
-        if packet.hops() == 0 {
-            if let Some(surface) = extensions.external_surface {
-                self.observe_surface_locked(address, local_socket, remote, surface, now);
-            }
+        if packet.hops() == 0
+            && let Some(surface) = extensions.external_surface
+        {
+            self.observe_surface_locked(address, local_socket, remote, surface, now);
         }
         self.send_hello_ok_locked(
             address,
@@ -1187,18 +1186,18 @@ impl Node {
     /// Serializes the planet and moon bookmarks the peer is behind on.
     fn collect_hello_worlds_locked(&self, extensions: &HelloExtensions) -> Result<Vec<u8>, PacketOutcome> {
         let mut worlds: Vec<u8> = Vec::new();
-        if extensions.planet_id == self.planet.id && extensions.planet_timestamp < self.planet.timestamp {
-            if let Ok(serialized) = self.planet.serialize() {
-                worlds.extend_from_slice(&serialized);
-            }
+        if extensions.planet_id == self.planet.id
+            && extensions.planet_timestamp < self.planet.timestamp
+            && let Ok(serialized) = self.planet.serialize()
+        {
+            worlds.extend_from_slice(&serialized);
         }
         for (world_id, remote_timestamp) in &extensions.moons {
-            if let Some(moon) = self.moons.get(world_id) {
-                if *remote_timestamp < moon.timestamp {
-                    if let Ok(serialized) = moon.serialize() {
-                        worlds.extend_from_slice(&serialized);
-                    }
-                }
+            if let Some(moon) = self.moons.get(world_id)
+                && *remote_timestamp < moon.timestamp
+                && let Ok(serialized) = moon.serialize()
+            {
+                worlds.extend_from_slice(&serialized);
             }
         }
         if worlds.len() > usize::from(u16::MAX) {
@@ -1375,12 +1374,12 @@ impl Node {
                 pending.network_id,
                 now,
             );
-            if let Some(path) = self.peers.get_mut(&address).and_then(|peer| peer.paths.get_mut(&key)) {
-                if pending.priority > path.priority {
-                    path.priority = pending.priority;
-                    if pending.priority > 1 {
-                        self.prune_lower_priority_paths_locked(address, key, pending.priority);
-                    }
+            if let Some(path) = self.peers.get_mut(&address).and_then(|peer| peer.paths.get_mut(&key))
+                && pending.priority > path.priority
+            {
+                path.priority = pending.priority;
+                if pending.priority > 1 {
+                    self.prune_lower_priority_paths_locked(address, key, pending.priority);
                 }
             }
         }
@@ -1426,10 +1425,10 @@ impl Node {
             peer.minor = *minor;
             peer.revision = u16::from_be_bytes([*revision_high, *revision_low]);
         }
-        if packet.hops() == 0 {
-            if let Some(surface) = external_surface {
-                self.observe_surface_locked(address, local_socket, remote, surface, now);
-            }
+        if packet.hops() == 0
+            && let Some(surface) = external_surface
+        {
+            self.observe_surface_locked(address, local_socket, remote, surface, now);
         }
         Ok(())
     }
@@ -1527,12 +1526,11 @@ impl Node {
         if let Err(error) = self.handle_network_config_chunk_locked(packet, 9, now) {
             return Err(unusable(error));
         }
-        if let Some(network_id) = network_id {
-            if let Some(network) = self.networks.get(&network_id) {
-                if Some(network.config_update_serial) != previous_serial {
-                    *consume_pending = true;
-                }
-            }
+        if let Some(network_id) = network_id
+            && let Some(network) = self.networks.get(&network_id)
+            && Some(network.config_update_serial) != previous_serial
+        {
+            *consume_pending = true;
         }
         Ok(())
     }
@@ -2073,10 +2071,10 @@ impl Node {
             };
             self.observe_peer_user_route_locked(address, direct_route, endpoint, sent_paths.len(), now);
         }
-        if sent_paths.is_empty() {
-            if let Some(error) = send_error {
-                return Err(error);
-            }
+        if sent_paths.is_empty()
+            && let Some(error) = send_error
+        {
+            return Err(error);
         }
         Ok(())
     }
@@ -2135,10 +2133,10 @@ impl Node {
                     Err(error)
                 }
             };
-            if let Err(error) = result {
-                if send_error.is_none() {
-                    send_error = Some(error);
-                }
+            if let Err(error) = result
+                && send_error.is_none()
+            {
+                send_error = Some(error);
             }
         }
         if let Some(request) = pending {
@@ -2646,11 +2644,7 @@ impl Node {
         }
         let interval = if have_path {
             let base = crate::node::DIRECT_PATH_PUSH_HAVE_PATH_INTERVAL;
-            if self.low_bandwidth {
-                base * 16
-            } else {
-                base
-            }
+            if self.low_bandwidth { base * 16 } else { base }
         } else {
             crate::node::DIRECT_PATH_PUSH_INTERVAL
         };
@@ -2753,10 +2747,11 @@ impl Node {
         let role = reporter.role;
         let key = SurfaceKey { reporter: address, path: PathKey::new(local_socket, remote), scope };
         let previous = self.surfaces.get(&key).copied();
-        if previous.is_none() && self.surfaces.len() >= MAX_SURFACE_ENTRIES {
-            if let Some(oldest) = self.surfaces.iter().min_by_key(|(_, state)| state.updated).map(|(key, _)| *key) {
-                self.surfaces.remove(&oldest);
-            }
+        if previous.is_none()
+            && self.surfaces.len() >= MAX_SURFACE_ENTRIES
+            && let Some(oldest) = self.surfaces.iter().min_by_key(|(_, state)| state.updated).map(|(key, _)| *key)
+        {
+            self.surfaces.remove(&oldest);
         }
         self.surfaces.insert(key, SurfaceState { endpoint: external, updated: now, trusted });
         let Some(previous) = previous else {
@@ -2835,11 +2830,11 @@ impl Node {
         now: SystemTime,
     ) {
         let key = PathKey::new(local_socket, remote);
-        if let Some(peer) = self.peers.get_mut(&address) {
-            if let Some(path) = peer.paths.get_mut(&key) {
-                path.last_receive = Some(now);
-                peer.path_probe.remove(&key);
-            }
+        if let Some(peer) = self.peers.get_mut(&address)
+            && let Some(path) = peer.paths.get_mut(&key)
+        {
+            path.last_receive = Some(now);
+            peer.path_probe.remove(&key);
         }
         if self.peers.get(&address).is_some_and(|peer| peer.paths.contains_key(&key)) {
             self.maybe_push_direct_paths_locked(address, key, now, true);
@@ -3027,7 +3022,7 @@ mod tests {
     use super::*;
     use crate::dictionary::append_dictionary_uint;
     use crate::identity::SIGNATURE_SIZE;
-    use crate::network_config::{NetworkType, DEFAULT_NETWORK_MTU, NETWORK_CONFIG_VERSION};
+    use crate::network_config::{DEFAULT_NETWORK_MTU, NETWORK_CONFIG_VERSION, NetworkType};
     use crate::node::{MemoryStore, NodeHost, PendingRequest};
     use std::sync::{Arc, Mutex};
 
@@ -3276,10 +3271,12 @@ mod tests {
         topology.pump(now);
         let before: BTreeSet<u64> = topology.a.pending().iter().map(|(packet_id, _)| packet_id).collect();
         let later = now + Duration::from_secs(20);
-        assert!(topology
-            .a
-            .send_path_probe_locked(topology.b_identity.address(), TEST_SOCKET, topology.b_addr, later, None,)
-            .expect("probe sent"));
+        assert!(
+            topology
+                .a
+                .send_path_probe_locked(topology.b_identity.address(), TEST_SOCKET, topology.b_addr, later, None,)
+                .expect("probe sent")
+        );
         let after: BTreeSet<u64> = topology.a.pending().iter().map(|(packet_id, _)| packet_id).collect();
         let probe_ids: Vec<u64> = after.difference(&before).copied().collect();
         assert_eq!(probe_ids.len(), 1, "one ECHO expectation was recorded");

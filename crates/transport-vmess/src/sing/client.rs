@@ -12,15 +12,15 @@
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::task::{Context, Poll};
 
-use aes::cipher::KeyIvInit as _;
 use aes::Aes128;
+use aes::cipher::KeyIvInit as _;
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes128Gcm, Nonce};
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use cfb_mode::{Decryptor, Encryptor};
 use chrono::{DateTime, Utc};
 use parking_lot::Mutex as SyncMutex;
@@ -32,14 +32,14 @@ use uuid::Uuid;
 
 use super::addr;
 use super::chunk::{
-    auth_len_key, new_shake, AeadBodyReader, AeadBodyWriter, AeadChunkReader, AeadChunkWriter, Cipher, SharedShake,
-    StreamChunkReader, StreamChunkWriter,
+    AeadBodyReader, AeadBodyWriter, AeadChunkReader, AeadChunkWriter, Cipher, SharedShake, StreamChunkReader,
+    StreamChunkWriter, auth_len_key, new_shake,
 };
 use crate::header::{
-    kdf, KDF_SALT_CONST_AEAD_RESP_HEADER_LEN_IV, KDF_SALT_CONST_AEAD_RESP_HEADER_LEN_KEY,
+    KDF_SALT_CONST_AEAD_RESP_HEADER_LEN_IV, KDF_SALT_CONST_AEAD_RESP_HEADER_LEN_KEY,
     KDF_SALT_CONST_AEAD_RESP_HEADER_PAYLOAD_IV, KDF_SALT_CONST_AEAD_RESP_HEADER_PAYLOAD_KEY,
     KDF_SALT_CONST_VMESS_HEADER_PAYLOAD_AEAD_IV, KDF_SALT_CONST_VMESS_HEADER_PAYLOAD_AEAD_KEY,
-    KDF_SALT_CONST_VMESS_HEADER_PAYLOAD_LENGTH_AEAD_IV, KDF_SALT_CONST_VMESS_HEADER_PAYLOAD_LENGTH_AEAD_KEY,
+    KDF_SALT_CONST_VMESS_HEADER_PAYLOAD_LENGTH_AEAD_IV, KDF_SALT_CONST_VMESS_HEADER_PAYLOAD_LENGTH_AEAD_KEY, kdf,
 };
 use murmur_sing::metadata::Socksaddr;
 use murmur_std_compat::net::{Addr, Conn as NetConn};
@@ -741,7 +741,7 @@ impl ReadState {
         let chunk = match result? {
             Some(chunk) => chunk,
             None if self.command == COMMAND_UDP => {
-                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "vmess: udp session ended"))
+                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "vmess: udp session ended"));
             }
             None => return Ok(0),
         };

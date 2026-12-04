@@ -3,20 +3,20 @@ use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use parking_lot::RwLock;
-use tokio::sync::{mpsc, Mutex as TokioMutex};
+use tokio::sync::{Mutex as TokioMutex, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use murmur_common_net::io::Stream;
 use murmur_component::dialer::bind::unmap_addr;
 use murmur_constant::adapters::{PacketAdapter, PacketConn, PacketSender, UDPPacket, WriteBack, WriteBackProxy};
 use murmur_constant::metadata::Metadata;
-use murmur_log::{debugln, tracing, warnln, Instrument};
+use murmur_log::{Instrument, debugln, tracing, warnln};
 use murmur_std_compat::net::UdpAddr;
 
-use super::tunnel::{nat_table, pre_handle_metadata, SENDER_CAPACITY, UDP_TIMEOUT};
+use super::tunnel::{SENDER_CAPACITY, UDP_TIMEOUT, nat_table, pre_handle_metadata};
 
 #[derive(Eq, Hash, PartialEq)]
 enum Destination<'a> {
@@ -26,11 +26,7 @@ enum Destination<'a> {
 
 impl<'a> Destination<'a> {
     fn from_metadata(metadata: &'a Metadata) -> Self {
-        if metadata.host.is_empty() {
-            Self::Ip(metadata.dst_ip)
-        } else {
-            Self::Host(Cow::Borrowed(&metadata.host))
-        }
+        if metadata.host.is_empty() { Self::Ip(metadata.dst_ip) } else { Self::Host(Cow::Borrowed(&metadata.host)) }
     }
 
     fn into_owned(self) -> Destination<'static> {
@@ -80,11 +76,11 @@ impl PacketSenderImpl {
 
             let _ = pre_handle_metadata(&mut metadata).await;
             let mut metadata = metadata.pure();
-            if !metadata.host.is_empty() {
-                if let Err(err) = pc.resolve_udp(&self.cancel, &mut metadata).await {
-                    warnln!("[UDP] Resolve Ip error: {err}");
-                    return;
-                }
+            if !metadata.host.is_empty()
+                && let Err(err) = pc.resolve_udp(&self.cancel, &mut metadata).await
+            {
+                warnln!("[UDP] Resolve Ip error: {err}");
+                return;
             }
 
             if metadata.dst_ip.is_none() {
@@ -158,10 +154,10 @@ impl PacketSender for PacketSenderImpl {
         }
         if let Some(target_addr) = target_addr {
             let mut target_to_origin = self.target_to_origin.write();
-            if let std::collections::hash_map::Entry::Vacant(e) = target_to_origin.entry(target_addr) {
-                if let Some(origin_addr) = origin_addr {
-                    e.insert(origin_addr);
-                }
+            if let std::collections::hash_map::Entry::Vacant(e) = target_to_origin.entry(target_addr)
+                && let Some(origin_addr) = origin_addr
+            {
+                e.insert(origin_addr);
             }
         }
     }

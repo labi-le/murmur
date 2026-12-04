@@ -2,11 +2,11 @@
 //! this module or `cases.rs`.
 
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use murmur_common_net::io::ExtendedStream;
-use murmur_component_fakeip::pool::{new as new_fakeip_pool, Options as FakeIpOptions, Pool as FakeIpPool};
+use murmur_component_fakeip::pool::{Options as FakeIpOptions, Pool as FakeIpPool, new as new_fakeip_pool};
 use murmur_component_trie::domain_map::{DomainMap, DomainMapBuilder};
 use murmur_component_trie::ipcidr_trie::IpCidrTrie;
 use murmur_constant::metadata::Metadata;
@@ -17,7 +17,7 @@ use murmur_rules_common::domain_suffix::DomainSuffix;
 use murmur_rules_common::ipcidr::IPCIDR;
 use murmur_rules_common::port::Port;
 use murmur_std_compat::net::Conn as OldConn;
-use murmur_transport_vless::vless::{DstAddr, ATYP_DOMAIN_NAME, ATYP_IPV4};
+use murmur_transport_vless::vless::{ATYP_DOMAIN_NAME, ATYP_IPV4, DstAddr};
 
 use super::fixture::vision_new_conn;
 

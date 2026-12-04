@@ -13,10 +13,10 @@
 //! way an explicit `close()` would, so no separate `close()` call is made after those calls.
 
 use std::convert::Infallible;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures::future::BoxFuture;
@@ -29,7 +29,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::jls::listener as jls;
 use crate::shadowtls::listener as shadowtls_listener;
-use murmur_adapter_inbound::addition::{with_in_name, with_special_rules, Addition};
+use murmur_adapter_inbound::addition::{Addition, with_in_name, with_special_rules};
 use murmur_common_net::io::{Acceptor, OldConnAsStream, Stream, StreamAsOldConn};
 use murmur_common_net::sing::ExtendedConn;
 use murmur_common_net::{get_websocket_sec_accept, new_cached_conn};
@@ -37,14 +37,14 @@ use murmur_component_ca::auth::client_auth_type_from_string;
 use murmur_component_ca::keypair::{load_certificates, new_tls_key_pair_loader};
 use murmur_component_ech::load_ech_key;
 use murmur_component_tls::utls::{
-    new_listener as tls_new_listener, ClientAuthType, ClientHelloInfo, Config as TlsConfig,
+    ClientAuthType, ClientHelloInfo, Config as TlsConfig, new_listener as tls_new_listener,
 };
 use murmur_constant::listener::InboundListenConfig;
 use murmur_constant::metadata::Type;
 use murmur_constant::tunnel::Tunnel;
 use murmur_listener_config::vless::VlessServer;
-use murmur_listener_sing::context::{with_additions, SingContext};
-use murmur_listener_sing::sing::{new_listener_handler, ListenerConfig as SingListenerConfig, SingMetadata};
+use murmur_listener_sing::context::{SingContext, with_additions};
+use murmur_listener_sing::sing::{ListenerConfig as SingListenerConfig, SingMetadata, new_listener_handler};
 use murmur_log::warnln;
 use murmur_ntp as ntp;
 use murmur_reality::RealityServerConfig;
@@ -196,10 +196,10 @@ fn switching_protocols_response(sec_key: Option<&str>) -> Response<ResponseBody>
     let headers = response.headers_mut();
     headers.insert(hyper::header::UPGRADE, hyper::header::HeaderValue::from_static("websocket"));
     headers.insert(hyper::header::CONNECTION, hyper::header::HeaderValue::from_static("Upgrade"));
-    if let Some(sec_key) = sec_key {
-        if let Ok(accept) = hyper::header::HeaderValue::from_str(&get_websocket_sec_accept(sec_key)) {
-            headers.insert("Sec-WebSocket-Accept", accept);
-        }
+    if let Some(sec_key) = sec_key
+        && let Ok(accept) = hyper::header::HeaderValue::from_str(&get_websocket_sec_accept(sec_key))
+    {
+        headers.insert("Sec-WebSocket-Accept", accept);
     }
     response
 }

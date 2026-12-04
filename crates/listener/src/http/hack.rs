@@ -13,7 +13,7 @@
 //! or streams it straight to the backend via `pump_body` (the plain forward path, `client.rs`), so
 //! the body stays unread until a handler chooses to consume it.
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use bytes::Bytes;
 use http::{HeaderMap, HeaderName, HeaderValue, Method};
 use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -80,11 +80,7 @@ pub(crate) fn split_host_port(s: &str) -> Option<(&str, &str)> {
 }
 
 pub(crate) fn join_host_port(host: &str, port: &str) -> String {
-    if host.contains(':') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
-    }
+    if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") }
 }
 
 /// The request reader. Every failure (including a clean EOF at the start of a request) collapses to
@@ -151,11 +147,11 @@ pub(crate) async fn read_request(conn: &mut BufferedConn) -> Result<Request> {
     }
     let host = if host_header.is_empty() { authority.clone() } else { host_header };
 
-    if let Some((username, password)) = userinfo {
-        if !header.contains_key(http::header::AUTHORIZATION) {
-            let value = connect_authority::basic_auth_header(&username, &password);
-            header.insert(http::header::AUTHORIZATION, HeaderValue::from_str(&value).map_err(|err| anyhow!("{err}"))?);
-        }
+    if let Some((username, password)) = userinfo
+        && !header.contains_key(http::header::AUTHORIZATION)
+    {
+        let value = connect_authority::basic_auth_header(&username, &password);
+        header.insert(http::header::AUTHORIZATION, HeaderValue::from_str(&value).map_err(|err| anyhow!("{err}"))?);
     }
 
     let chunked = transfer::parse_transfer_encoding(&mut header, version)?;

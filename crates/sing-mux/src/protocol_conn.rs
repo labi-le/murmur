@@ -11,7 +11,7 @@ use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use crate::protocol::{encode_request, Request};
+use crate::protocol::{Request, encode_request};
 use crate::session::MuxConn;
 
 struct ProtocolConn {

@@ -10,7 +10,7 @@ use murmur_common_net::io::Stream;
 use murmur_common_pool as pool;
 
 use super::base::Base;
-use super::obfs::{register, Obfs, ObfsList};
+use super::obfs::{Obfs, ObfsList, register};
 
 /// `init()`, called from the registry's initializer instead of at package load.
 pub(crate) fn init(list: &mut ObfsList) {
@@ -267,11 +267,7 @@ fn pack_url_encoded_head_data(buf: &mut BytesMut, data: &[u8]) {
 
 /// One lowercase hex digit.
 fn hex_digit(nibble: u8) -> u8 {
-    if nibble < 10 {
-        b'0' + nibble
-    } else {
-        b'a' + nibble - 10
-    }
+    if nibble < 10 { b'0' + nibble } else { b'a' + nibble - 10 }
 }
 
 fn pack_boundary(buf: &mut BytesMut) {

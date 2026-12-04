@@ -3,7 +3,7 @@ use std::ops::{Deref, DerefMut};
 
 use thiserror::Error;
 
-use super::range::{new_int_range, parse_signed, parse_unsigned, Integer, Range, Signed, Unsigned};
+use super::range::{Integer, Range, Signed, Unsigned, new_int_range, parse_signed, parse_unsigned};
 
 #[derive(Debug, Clone, Copy, Error)]
 pub enum IntRangesError {
@@ -156,10 +156,10 @@ impl<T: Integer> IntRanges<T> {
             if end.wrapping_inc() > end && r.start() > end.wrapping_inc() {
                 // integer overflow
                 merged.push(*r);
-            } else if r.end() > end {
-                if let Some(last) = merged.last_mut() {
-                    last.end = r.end();
-                }
+            } else if r.end() > end
+                && let Some(last) = merged.last_mut()
+            {
+                last.end = r.end();
             }
         }
         Self(merged)

@@ -10,9 +10,9 @@ use murmur_common_net::io::Stream as NetConn;
 
 use super::encode::encode_sudoku_payload;
 use super::padding_prob::pick_padding_threshold;
-use super::pending::{append_decoded_byte, drain_pending, new_pending_buffer, PendingBuffer};
-use super::rand::{new_seeded_rand, SudokuRand};
-use super::table::{pack_hint_bytes, SudokuError, Table};
+use super::pending::{PendingBuffer, append_decoded_byte, drain_pending, new_pending_buffer};
+use super::rand::{SudokuRand, new_seeded_rand};
+use super::table::{SudokuError, Table, pack_hint_bytes};
 
 pub const IO_BUFFER_SIZE: usize = 32 * 1024;
 
@@ -418,10 +418,10 @@ impl AsyncRead for Conn {
                 let Some(chunk) = this.raw_buf.get(..nr) else {
                     return Poll::Ready(Err(err_closed_pipe()));
                 };
-                if this.recording {
-                    if let Some(recorder) = this.recorder.as_mut() {
-                        recorder.extend_from_slice(chunk);
-                    }
+                if this.recording
+                    && let Some(recorder) = this.recorder.as_mut()
+                {
+                    recorder.extend_from_slice(chunk);
                 }
 
                 match decode_chunk(
@@ -476,22 +476,24 @@ fn decode_chunk(
     let mut rest = chunk;
     while !rest.is_empty() {
         let fast = *hint_count == 0 && out_n < target.len();
-        if fast {
-            if let [a, b, c, d, tail @ ..] = rest {
-                if is_hint(*a) && is_hint(*b) && is_hint(*c) && is_hint(*d) {
-                    let key = pack_hint_bytes(*a, *b, *c, *d);
-                    let Some(value) = table.decode_map.get(&key) else {
-                        return Err(map_miss());
-                    };
-                    let Some(slot) = target.get_mut(out_n) else {
-                        break;
-                    };
-                    *slot = *value;
-                    out_n += 1;
-                    rest = tail;
-                    continue;
-                }
-            }
+        if fast
+            && let [a, b, c, d, tail @ ..] = rest
+            && is_hint(*a)
+            && is_hint(*b)
+            && is_hint(*c)
+            && is_hint(*d)
+        {
+            let key = pack_hint_bytes(*a, *b, *c, *d);
+            let Some(value) = table.decode_map.get(&key) else {
+                return Err(map_miss());
+            };
+            let Some(slot) = target.get_mut(out_n) else {
+                break;
+            };
+            *slot = *value;
+            out_n += 1;
+            rest = tail;
+            continue;
         }
 
         let Some((&b, tail)) = rest.split_first() else {

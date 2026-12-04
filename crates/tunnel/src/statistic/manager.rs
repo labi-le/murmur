@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use murmur_common::atomic::type_::{new_int64, Int64};
+use murmur_common::atomic::type_::{Int64, new_int64};
 use murmur_common::xsync::map::Map;
 use murmur_component_memory::memory::get_memory_info;
 

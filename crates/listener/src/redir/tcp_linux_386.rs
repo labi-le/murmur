@@ -18,9 +18,5 @@ pub(crate) fn socketcall(
     // Safety: `SYS_socketcall`'s second argument is a pointer to the real syscall's own six-word
     // argument array; `args` outlives the syscall and is laid out exactly as the kernel expects.
     let rc = unsafe { libc::syscall(libc::SYS_socketcall, call as libc::c_long, args.as_ptr()) };
-    if rc == -1 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
+    if rc == -1 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }

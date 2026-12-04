@@ -9,13 +9,13 @@
 
 use portable_atomic::AtomicU64;
 use std::path::Path;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use arc_swap::ArcSwapOption;
 
-use murmur_constant::path::{join_ui_path, PATH};
+use murmur_constant::path::{PATH, join_ui_path};
 use murmur_log::{debugln, errorln, infoln, warnln};
 
 use super::utils::{copy_unpacked_file, download_for_bytes, in_dest, open_write_mode};
@@ -158,11 +158,11 @@ fn install_ui(data: &[u8], ui_path: &str) -> Result<()> {
     }
 
     debugln!("cleanupFolder: {ui_path}");
-    if let Err(err) = cleanup(Path::new(ui_path)) {
-        if err.kind() != std::io::ErrorKind::NotFound {
-            let _ = std::fs::remove_dir_all(&tmp_dir);
-            return Err(anyhow!("cleanup exist file error: {err}"));
-        }
+    if let Err(err) = cleanup(Path::new(ui_path))
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        return Err(anyhow!("cleanup exist file error: {err}"));
     }
 
     prepare_ui_path(ui_path);
@@ -288,11 +288,7 @@ fn move_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
     let mut entries: Vec<_> = std::fs::read_dir(src)?.collect::<std::io::Result<_>>()?;
 
     let single_root = if let [entry] = entries.as_slice() {
-        if entry.file_type()?.is_dir() {
-            Some(entry.file_name())
-        } else {
-            None
-        }
+        if entry.file_type()?.is_dir() { Some(entry.file_name()) } else { None }
     } else {
         None
     };

@@ -13,7 +13,7 @@ use murmur_listener_inner::tcp::handle_tcp;
 use murmur_log::{errorln, warnln};
 use murmur_std_compat::net::{Conn as NetConn, Listener as NetListener};
 use murmur_transport_tlsmirror::config::{
-    decode_primary_key, ConnectionEnrolment, ServerConfig, TimeSpec, TransportLayerPadding,
+    ConnectionEnrolment, ServerConfig, TimeSpec, TransportLayerPadding, decode_primary_key,
 };
 use murmur_transport_tlsmirror::enrollment::serve_enrollment_control_connection;
 use murmur_transport_tlsmirror::enrollment::server_identifier_host;

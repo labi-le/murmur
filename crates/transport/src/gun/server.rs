@@ -20,21 +20,21 @@ use std::task::{Context, Poll};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use futures::future::BoxFuture;
 use futures::StreamExt as _;
+use futures::future::BoxFuture;
 use http_body_util::BodyExt;
 use hyper::body::Incoming;
-use hyper::header::{HeaderName, HeaderValue, CONTENT_TYPE};
+use hyper::header::{CONTENT_TYPE, HeaderName, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_util::io::StreamReader;
 
-use murmur_common_httputils::addr::{set_addr_from_request, NetAddr};
-use murmur_common_net::sing::{new_deadline_conn, ExtendedConn, UpstreamNode};
+use murmur_common_httputils::addr::{NetAddr, set_addr_from_request};
+use murmur_common_net::sing::{ExtendedConn, UpstreamNode, new_deadline_conn};
 use murmur_compat::sing_buf::Buffer;
 use murmur_std_compat::net::Conn as NetConn;
 
-use super::gun::{service_name_to_path, Conn as GunConn, InitFn};
+use super::gun::{Conn as GunConn, InitFn, service_name_to_path};
 
 /// The response body channel's buffer, in frames: a response writer has no equivalent bound
 /// (every write is flushed immediately), so this is a generous, arbitrary backpressure limit,

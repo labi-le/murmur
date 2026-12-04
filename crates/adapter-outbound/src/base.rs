@@ -5,7 +5,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Once};
 use std::task::{Context as TaskContext, Poll};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -16,17 +16,17 @@ use uuid::Uuid;
 use murmur_common::utils::uuid::new_uuid_v4;
 use murmur_common_net::io::{CancellableStream, Datagram, ExtendedStream, Stream};
 use murmur_common_net::tcpip::split_host_port;
-use murmur_common_net::{new_deadline_enhance_packet_conn, new_enhance_datagram, EnhancePacketConn, WaitReadFrom};
+use murmur_common_net::{EnhancePacketConn, WaitReadFrom, new_deadline_enhance_packet_conn, new_enhance_datagram};
 use murmur_component::dialer::dialer::new_dialer;
 use murmur_component::dialer::options::{
-    with_interface, with_mptcp, with_only_single_stack, with_prefer_ipv4, with_prefer_ipv6, with_routing_mark,
-    with_tfo, Option as DialerOption,
+    Option as DialerOption, with_interface, with_mptcp, with_only_single_stack, with_prefer_ipv4, with_prefer_ipv6,
+    with_routing_mark, with_tfo,
 };
 use murmur_component::resolver::resolver::default_resolver;
 use murmur_component_proxydialer::byname::new_by_name;
 use murmur_constant::adapters::{
-    err_not_support, AdapterType, Chain, Conn as CConn, Connection, Dialer as CDialer, PacketConn as CPacketConn,
-    Proxy, ProxyAdapter as CProxyAdapter, ProxyInfo,
+    AdapterType, Chain, Conn as CConn, Connection, Dialer as CDialer, PacketConn as CPacketConn, Proxy,
+    ProxyAdapter as CProxyAdapter, ProxyInfo, err_not_support,
 };
 use murmur_constant::dns::DNSPrefer;
 use murmur_constant::metadata::Metadata;
@@ -376,8 +376,8 @@ impl RealityOpts {
     /// `support_x25519mlkem768` is passed through to the ClientHello: `true` offers the
     /// X25519MLKEM768 hybrid key share alongside X25519, `false` keeps the classic-only hello.
     pub fn parse(&self) -> Result<Option<murmur_reality::RealityClientConfig>> {
-        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
         use base64::Engine as _;
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
         if self.public_key.is_empty() {
             return Ok(None);

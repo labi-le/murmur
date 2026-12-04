@@ -8,7 +8,7 @@ use std::net::IpAddr;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
@@ -24,7 +24,7 @@ use murmur_constant::provider::interface::ProxyProvider;
 
 use super::groupbase::{GroupBase, GroupBaseOption};
 use super::parser::GroupCommonOption;
-use super::util::{need_handshake, ProxyGroup};
+use super::util::{ProxyGroup, need_handshake};
 
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct LoadBalanceOption {
@@ -153,10 +153,10 @@ fn strategy_consistent_hashing(url: String, empty_fallback: Arc<dyn Proxy>) -> S
         let buckets = i32::try_from(proxies.len()).unwrap_or(i32::MAX);
         for _ in 0..MAX_RETRY {
             let idx = usize::try_from(jump_hash(key, buckets)).unwrap_or_default();
-            if let Some(proxy) = proxies.get(idx) {
-                if proxy.alive_for_test_url(&url) {
-                    return Arc::clone(proxy);
-                }
+            if let Some(proxy) = proxies.get(idx)
+                && proxy.alive_for_test_url(&url)
+            {
+                return Arc::clone(proxy);
             }
             key = key.wrapping_add(1);
         }
@@ -188,13 +188,13 @@ fn strategy_sticky_sessions(url: String, empty_fallback: Arc<dyn Proxy>) -> Stra
         let mut now_idx = idx;
         for _ in 1..MAX_RETRY {
             let candidate = usize::try_from(now_idx).unwrap_or_default();
-            if let Some(proxy) = proxies.get(candidate) {
-                if proxy.alive_for_test_url(&url) {
-                    if !has || now_idx != original_idx {
-                        lru_cache.set(key, now_idx);
-                    }
-                    return Arc::clone(proxy);
+            if let Some(proxy) = proxies.get(candidate)
+                && proxy.alive_for_test_url(&url)
+            {
+                if !has || now_idx != original_idx {
+                    lru_cache.set(key, now_idx);
                 }
+                return Arc::clone(proxy);
             }
             now_idx = jump_hash(key.wrapping_add(now_unix_nano().cast_unsigned()), length);
         }

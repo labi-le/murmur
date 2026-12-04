@@ -1,7 +1,7 @@
 use std::fmt;
 use std::sync::LazyLock;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use parking_lot::RwLock;
 
 use murmur_common::utils::hash::make_hash;
@@ -30,10 +30,10 @@ pub static PATH: LazyLock<Path> = LazyLock::new(|| {
     let unsafe_path_allowed = parse_bool(&std::env::var("SKIP_SAFE_PATH_CHECK").unwrap_or_default());
     home_dir = join_path(&[&home_dir, ".config", NAME]);
 
-    if std::fs::metadata(&home_dir).is_err() {
-        if let Ok(config_home) = std::env::var("XDG_CONFIG_HOME") {
-            home_dir = join_path(&[&normalize_separators(&config_home), NAME]);
-        }
+    if std::fs::metadata(&home_dir).is_err()
+        && let Ok(config_home) = std::env::var("XDG_CONFIG_HOME")
+    {
+        home_dir = join_path(&[&normalize_separators(&config_home), NAME]);
     }
 
     let mut safe_paths = Vec::new();
@@ -110,10 +110,10 @@ impl Path {
         }
         let path = self.resolve(path);
         for safe_path in self.safe_paths() {
-            if let Ok(rel) = rel_path(&safe_path, &path) {
-                if is_local_path(&rel) {
-                    return true;
-                }
+            if let Ok(rel) = rel_path(&safe_path, &path)
+                && is_local_path(&rel)
+            {
+                return true;
             }
         }
         false
@@ -239,10 +239,10 @@ fn user_home_dir() -> std::result::Result<String, String> {
 
 fn user_home_dir_with(getenv: impl Fn(&str) -> Option<String>) -> std::result::Result<String, String> {
     let (env, enverr) = if cfg!(windows) { ("USERPROFILE", "%userprofile%") } else { ("HOME", "$HOME") };
-    if let Some(value) = getenv(env) {
-        if !value.is_empty() {
-            return Ok(value);
-        }
+    if let Some(value) = getenv(env)
+        && !value.is_empty()
+    {
+        return Ok(value);
     }
     if cfg!(target_os = "android") {
         return Ok("/sdcard".to_owned());

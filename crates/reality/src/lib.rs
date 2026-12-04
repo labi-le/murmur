@@ -36,9 +36,9 @@ mod stream;
 mod suite;
 mod wire;
 
-pub use client::{connect_reality_client, RealityClientConfig, MAX_SHORT_ID_LEN};
+pub use client::{MAX_SHORT_ID_LEN, RealityClientConfig, connect_reality_client};
 pub use server::{
-    reality_server_accept, AsyncReadWriteUnpinSend, BoxedStream, DialDest, FallbackLimit, RealityServerConfig,
+    AsyncReadWriteUnpinSend, BoxedStream, DialDest, FallbackLimit, RealityServerConfig, reality_server_accept,
 };
 pub use stream::{RealityCloser, RealityConnAddrs, RealityStream};
 

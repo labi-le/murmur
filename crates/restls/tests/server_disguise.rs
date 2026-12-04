@@ -20,7 +20,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use murmur_restls::{restls_server, ServerConfig};
+use murmur_restls::{ServerConfig, restls_server};
 use murmur_std_compat::net::Conn as NetConn;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};

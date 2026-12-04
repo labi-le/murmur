@@ -1,11 +1,11 @@
 //! A pool of half-closed Snell connections reused across requests.
 
 use std::fmt;
-use std::future::{poll_fn, Future};
+use std::future::{Future, poll_fn};
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::task::{Context, Poll};
 
 use parking_lot::Mutex;
@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 use murmur_component::pool::pool;
 use murmur_std_compat::net::{Addr, Conn as NetConn};
 
-use super::snell::{half_close, is_zero_chunk, Snell, END_SIGNAL};
+use super::snell::{END_SIGNAL, Snell, half_close, is_zero_chunk};
 
 const POOL_CONN_NEW: i32 = 0;
 const POOL_CONN_REUSABLE: i32 = 1;
@@ -365,7 +365,7 @@ mod tests {
 
     use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
 
-    use crate::snell::{Snell, SnellConn, COMMAND_CONNECT_V2, COMMAND_TUNNEL, VERSION};
+    use crate::snell::{COMMAND_CONNECT_V2, COMMAND_TUNNEL, Snell, SnellConn, VERSION};
     use murmur_common_net::io::OldConnAsStream;
     use murmur_transport_shadowsocks::shadowaead::stream::ErrZeroChunk;
 

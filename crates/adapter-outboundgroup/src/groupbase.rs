@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use chrono::{DateTime, Utc};
 use fancy_regex::Regex;
 use parking_lot::Mutex;
@@ -16,7 +16,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use murmur_adapter_outbound::base::{Base, BaseOption};
-use murmur_common::atomic::type_::{new_bool, Bool};
+use murmur_common::atomic::type_::{Bool, new_bool};
 use murmur_common::errors::error_is;
 use murmur_common::utils::ranges::IntRanges;
 use murmur_constant::adapters::{AdapterType, ErrNotSupport, Proxy};
@@ -306,11 +306,7 @@ impl GroupBase {
             }
         }
 
-        if mp.is_empty() {
-            Err(anyhow!("get delay: all proxies timeout"))
-        } else {
-            Ok(mp)
-        }
+        if mp.is_empty() { Err(anyhow!("get delay: all proxies timeout")) } else { Ok(mp) }
     }
 
     pub(crate) fn on_dial_failed(
@@ -398,8 +394,8 @@ impl GroupBase {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use anyhow::anyhow;
     use async_trait::async_trait;
@@ -408,12 +404,12 @@ mod tests {
     use super::{GroupBase, GroupBaseOption};
     use crate::parser::GroupCommonOption;
     use crate::selector::{Selector, SelectorOption};
-    use crate::util::{as_proxy_group, as_select_able, SelectAble};
+    use crate::util::{SelectAble, as_proxy_group, as_select_able};
     use murmur_adapter::adapter::Proxy;
-    use murmur_adapter_outbound::direct::{new_direct, Direct, DirectOption};
+    use murmur_adapter_outbound::direct::{Direct, DirectOption, new_direct};
     use murmur_adapter_outbound::reject::new_reject;
     use murmur_common::utils::ranges::IntRanges;
-    use murmur_constant::adapters::{err_not_support, AdapterType, Proxy as CProxy, ProxyAdapter as CProxyAdapter};
+    use murmur_constant::adapters::{AdapterType, Proxy as CProxy, ProxyAdapter as CProxyAdapter, err_not_support};
     use murmur_constant::metadata::Metadata;
     use murmur_constant::provider::interface::{Provider, ProviderType, ProxyProvider, VehicleType};
 

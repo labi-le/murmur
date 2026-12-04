@@ -4,7 +4,7 @@
 
 use std::net::IpAddr;
 
-use crate::address::{controller, Address, ADDRESS_SIZE};
+use crate::address::{ADDRESS_SIZE, Address, controller};
 use crate::identity::{Identity, SIGNATURE_SIZE};
 use crate::mac::Mac;
 

@@ -18,16 +18,16 @@ use std::future::Future;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use anyhow::{anyhow, ensure, Context as _, Result};
+use anyhow::{Context as _, Result, anyhow, ensure};
 use parking_lot::Mutex;
 use serde::Serialize;
 use tokio::sync::Mutex as TokioMutex;
-use tokio::sync::{mpsc, oneshot, watch, Notify};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use wasmtime::{Engine as WasmEngine, Linker, Module, Store};
 
@@ -37,7 +37,7 @@ use murmur_component_easytier::platform::platform::{EnvironmentSnapshot, Service
 use crate::artifact;
 pub use crate::core_abi::State;
 use crate::core_abi::{
-    Completion, Core, DataPlaneError, ErrorKind, OperationKind, OperationResult, RpcResponse, MAX_DATA_PLANE_TRANSFER,
+    Completion, Core, DataPlaneError, ErrorKind, MAX_DATA_PLANE_TRANSFER, OperationKind, OperationResult, RpcResponse,
 };
 use crate::host_abi;
 use crate::reactor::Reactor;
@@ -332,10 +332,10 @@ impl Actor {
                 self.closing = true;
                 let mut first = Ok(());
                 for key in self.live_keys() {
-                    if let Err(err) = self.close_instance(key) {
-                        if first.is_ok() {
-                            first = Err(err);
-                        }
+                    if let Err(err) = self.close_instance(key)
+                        && first.is_ok()
+                    {
+                        first = Err(err);
                     }
                 }
                 let _ = reply.send(first);

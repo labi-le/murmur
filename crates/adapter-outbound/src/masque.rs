@@ -13,10 +13,10 @@ use std::sync::{Arc, Weak};
 use std::task::{Context as TaskContext, Poll};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
-use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use futures::future::BoxFuture;
 use ipnet::IpNet;
 use parking_lot::Mutex;
@@ -24,28 +24,28 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_util::sync::CancellationToken;
 
-use crate::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter};
-use crate::util::ip_stack::{new_ip_stack, IpStack, IpStackNetDialer, IpStackOption};
+use crate::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
+use crate::util::ip_stack::{IpStack, IpStackNetDialer, IpStackOption, new_ip_stack};
 use crate::util::{resolve_ip_with_resolver, resolve_udp_addr};
-use murmur_common::atomic::type_::{new_bool, Bool};
+use murmur_common::atomic::type_::{Bool, new_bool};
 use murmur_common::contextutils::after_func;
 use murmur_common_pool as pool;
 use murmur_component::dialer::dialer::new_dialer;
-use murmur_component::dialer::options::{with_net_dialer, with_resolver, NetDialer, Option as DialerOption};
-use murmur_component::resolver::resolver::{default_resolver, SharedResolver};
+use murmur_component::dialer::options::{NetDialer, Option as DialerOption, with_net_dialer, with_resolver};
+use murmur_component::resolver::resolver::{SharedResolver, default_resolver};
 use murmur_constant::adapters::AdapterType;
 use murmur_constant::adapters::{
     Conn as CConn, Dialer as CDialer, PacketConn as CPacketConn, Proxy, ProxyAdapter as CProxyAdapter, ProxyInfo,
 };
 use murmur_constant::metadata::Metadata;
-use murmur_dns::resolver::{Config as DnsResolverConfig, Resolvers, PARSE_NAME_SERVER};
+use murmur_dns::resolver::{Config as DnsResolverConfig, PARSE_NAME_SERVER, Resolvers};
 use murmur_log::{errorln, warnln};
 use murmur_std_compat::net::{Addr, Conn, PacketConn, UdpAddr};
 use murmur_transport_masque::client_h2::{self, DialTlsFn, H2Transport, Http2Config};
-use murmur_transport_masque::l4proxy::{DialQuicFn, L4Client, L4_CONNECT_SNI};
+use murmur_transport_masque::l4proxy::{DialQuicFn, L4_CONNECT_SNI, L4Client};
 use murmur_transport_masque::masque::{
-    self as masque_transport, context_canceled, prepare_tls_config, EcdsaPrivateKey, EcdsaPublicKey, IpConn, TlsConfig,
-    CONNECT_SNI, CONNECT_URI,
+    self as masque_transport, CONNECT_SNI, CONNECT_URI, EcdsaPrivateKey, EcdsaPublicKey, IpConn, TlsConfig,
+    context_canceled, prepare_tls_config,
 };
 
 /// The congestion senders take a connection type this file no longer dials, and quinn only accepts
@@ -992,7 +992,7 @@ mod tests {
     use tokio::net::{TcpListener, TcpStream};
 
     use super::*;
-    use murmur_component_ca::keypair::{new_random_tls_key_pair, KeyPairType};
+    use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair};
     use murmur_testsupport_probe::ensure_test_crypto_provider;
 
     /// The controller is left untouched for an empty/unrecognized `congestion-controller`, which
@@ -1205,7 +1205,7 @@ mod tests {
     #[test]
     fn masque_new_constructs_with_a_valid_config() {
         use murmur_component_ca::keypair::{
-            concat, der_bit_string, der_oid, der_sequence, OID_EC_PUBLIC_KEY, OID_PRIME256V1,
+            OID_EC_PUBLIC_KEY, OID_PRIME256V1, concat, der_bit_string, der_oid, der_sequence,
         };
 
         let mut seed = [0u8; 32];

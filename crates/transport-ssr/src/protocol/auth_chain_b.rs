@@ -4,12 +4,12 @@ use anyhow::Result;
 use bytes::BytesMut;
 
 use crate::tools::random::XorShift128Plus;
-use murmur_common_net::io::Stream;
 use murmur_common_net::EnhancePacketConn;
+use murmur_common_net::io::Stream;
 
-use super::auth_chain_a::{new_auth_chain_a_inner, new_auth_chain_a_literal, AuthChainA};
+use super::auth_chain_a::{AuthChainA, new_auth_chain_a_inner, new_auth_chain_a_literal};
 use super::base::{AuthData, Base};
-use super::protocol::{register, Protocol, ProtocolList};
+use super::protocol::{Protocol, ProtocolList, register};
 use super::stream::Conn as ProtocolConn;
 
 /// the `init` registering `auth_chain_b`.

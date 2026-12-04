@@ -9,7 +9,7 @@
 #[cfg(feature = "extra-protocols")]
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 #[cfg(feature = "extra-protocols")]
 use async_trait::async_trait;
 #[cfg(feature = "extra-protocols")]

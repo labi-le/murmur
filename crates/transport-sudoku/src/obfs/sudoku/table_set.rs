@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use std::sync::Arc;
 
-use super::table::{new_table_with_custom, Table};
+use super::table::{Table, new_table_with_custom};
 
 /// Manages multiple Sudoku tables (e.g. for per-connection rotation).
 /// Intentionally decoupled from the tunnel/app layers.

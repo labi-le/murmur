@@ -20,18 +20,18 @@ use bytes::Bytes;
 use http_body_util::combinators::BoxBody;
 use http_body_util::{BodyExt, Empty, Full, Limited};
 use hyper::body::{Body, Frame};
-use hyper::{header, Request, Response, StatusCode};
+use hyper::{Request, Response, StatusCode, header};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use super::debugf;
-use super::session::{PunchResponsePayload, RegisterOutcome, Server, Session, SessionEvent, SESSION_TTL};
+use super::session::{PunchResponsePayload, RegisterOutcome, SESSION_TTL, Server, Session, SessionEvent};
 use super::validate::{
-    bearer, client_ip, error_body, validate_addresses, validate_hex_field, ERR_ATTEMPT_NOT_FOUND, ERR_BAD_REQUEST,
-    ERR_INVALID_TOKEN, ERR_IP_LIMIT, ERR_NOT_FOUND, ERR_RATE_LIMITED, ERR_REALM_LIMIT, ERR_REALM_NOT_FOUND,
-    ERR_REALM_TAKEN, NONCE_HEX_LENGTH, OBFS_HEX_LENGTH,
+    ERR_ATTEMPT_NOT_FOUND, ERR_BAD_REQUEST, ERR_INVALID_TOKEN, ERR_IP_LIMIT, ERR_NOT_FOUND, ERR_RATE_LIMITED,
+    ERR_REALM_LIMIT, ERR_REALM_NOT_FOUND, ERR_REALM_TAKEN, NONCE_HEX_LENGTH, OBFS_HEX_LENGTH, bearer, client_ip,
+    error_body, validate_addresses, validate_hex_field,
 };
 
 pub const MAX_REQUEST_BODY_BYTES: usize = 4 << 10;
@@ -178,7 +178,7 @@ where
         JsonBody::Value(req) => req.addresses.unwrap_or_default(),
         JsonBody::Null => Vec::new(),
         JsonBody::Empty | JsonBody::Invalid => {
-            return write_err(StatusCode::BAD_REQUEST, ERR_BAD_REQUEST, "invalid json")
+            return write_err(StatusCode::BAD_REQUEST, ERR_BAD_REQUEST, "invalid json");
         }
     };
     if let Err(err) = validate_addresses(&addresses) {
@@ -234,10 +234,10 @@ where
         JsonBody::Null | JsonBody::Empty => None,
         JsonBody::Invalid => return write_err(StatusCode::BAD_REQUEST, ERR_BAD_REQUEST, "invalid json"),
     };
-    if let Some(addresses) = &addresses {
-        if let Err(err) = validate_addresses(addresses) {
-            return write_err(StatusCode::BAD_REQUEST, ERR_BAD_REQUEST, &err.to_string());
-        }
+    if let Some(addresses) = &addresses
+        && let Err(err) = validate_addresses(addresses)
+    {
+        return write_err(StatusCode::BAD_REQUEST, ERR_BAD_REQUEST, &err.to_string());
     }
     if sess.is_closed() {
         debugf(format!("heartbeat closed realm={id} session={} remote={remote}", sess.id));
@@ -322,7 +322,7 @@ where
         JsonBody::Value(req) => req,
         JsonBody::Null => ConnectReq::default(),
         JsonBody::Empty | JsonBody::Invalid => {
-            return write_err(StatusCode::BAD_REQUEST, ERR_BAD_REQUEST, "invalid json")
+            return write_err(StatusCode::BAD_REQUEST, ERR_BAD_REQUEST, "invalid json");
         }
     };
     let client_addresses = body.addresses.unwrap_or_default();
@@ -414,7 +414,7 @@ where
         JsonBody::Value(req) => req.addresses.unwrap_or_default(),
         JsonBody::Null => Vec::new(),
         JsonBody::Empty | JsonBody::Invalid => {
-            return write_err(StatusCode::BAD_REQUEST, ERR_BAD_REQUEST, "invalid json")
+            return write_err(StatusCode::BAD_REQUEST, ERR_BAD_REQUEST, "invalid json");
         }
     };
     if let Err(err) = validate_addresses(&addresses) {
@@ -533,7 +533,7 @@ fn channel_body(buffer: usize) -> (mpsc::Sender<Bytes>, RespBody) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hysteria2_realm::session::{new_server, ServerConfig, EVENTS_BUFFER_SIZE, MAX_PENDING_ATTEMPTS};
+    use crate::hysteria2_realm::session::{EVENTS_BUFFER_SIZE, MAX_PENDING_ATTEMPTS, ServerConfig, new_server};
     use hyper::Method;
 
     const PEER: &str = "192.0.2.100:5555";

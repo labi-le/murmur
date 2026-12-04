@@ -4,8 +4,8 @@ use anyhow::Result;
 
 use super::domain::{COMPLEX_WILDCARD, DOMAIN_STEP_CHAR, WILDCARD};
 use super::domain_set::{
-    bitmap, build_domain_set, byte_reverse, get_bit, index_of, rev_lower_at, select_ith_one, DomainSet,
-    DomainSetBuilder, COMPLEX_WILDCARD_BYTE, DOMAIN_STEP_BYTE, WILDCARD_BYTE,
+    COMPLEX_WILDCARD_BYTE, DOMAIN_STEP_BYTE, DomainSet, DomainSetBuilder, WILDCARD_BYTE, bitmap, build_domain_set,
+    byte_reverse, get_bit, index_of, rev_lower_at, select_ith_one,
 };
 use murmur_common::utils::strings::reverse;
 

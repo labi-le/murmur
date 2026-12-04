@@ -2,11 +2,11 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 use murmur_constant::metadata::Metadata;
 use murmur_constant::rule::{Rule, RuleMatchHelper, RuleType};
-use murmur_rules_common::base::{parse_rule_payload, ParseRuleFunc};
+use murmur_rules_common::base::{ParseRuleFunc, parse_rule_payload};
 
 pub struct Logic {
     initial_payload: String,
@@ -221,11 +221,7 @@ impl Rule for Logic {
                     return (false, Cow::Borrowed(""));
                 };
                 let (m, _) = rule.match_(metadata, helper);
-                if m {
-                    (false, Cow::Borrowed(""))
-                } else {
-                    (true, Cow::Borrowed(self.adapter.as_str()))
-                }
+                if m { (false, Cow::Borrowed("")) } else { (true, Cow::Borrowed(self.adapter.as_str())) }
             }
             RuleType::OR => {
                 for rule in &self.rules {

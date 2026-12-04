@@ -1,8 +1,8 @@
 use std::borrow::Cow;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
-use murmur_constant::metadata::{parse_type, Metadata, Type};
+use murmur_constant::metadata::{Metadata, Type, parse_type};
 use murmur_constant::rule::{Rule, RuleMatchHelper, RuleType};
 
 use super::base::Base;

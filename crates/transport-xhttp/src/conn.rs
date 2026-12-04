@@ -9,7 +9,7 @@ use parking_lot::Mutex;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use murmur_common_httputils::addr::NetAddr;
-use murmur_common_net::io::{old_addr_to_socket_addr, Stream};
+use murmur_common_net::io::{Stream, old_addr_to_socket_addr};
 use murmur_std_compat::net::{Addr, Conn as GoConn};
 
 /// A write-closer, narrowed to what this crate's writers need: a poll-based

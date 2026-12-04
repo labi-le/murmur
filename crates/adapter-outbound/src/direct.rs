@@ -1,6 +1,6 @@
 use std::sync::{Arc, Weak};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -15,7 +15,7 @@ use murmur_constant::adapters::{
 };
 use murmur_constant::metadata::Metadata;
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
 use super::util::resolve_ip_with_resolver;
 
 /// `self_weak` upgrades to the `Arc<Direct>` the `d` receiver already is.

@@ -10,7 +10,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use crate::socks5;
 use murmur_common::shared_conn::SharedConn;
 use murmur_common_net::io::{
-    old_addr_to_socket_addr, socket_addr_from_udp_addr, udp_addr_from_socket_addr, Datagram, Stream as NetStream,
+    Datagram, Stream as NetStream, old_addr_to_socket_addr, socket_addr_from_udp_addr, udp_addr_from_socket_addr,
 };
 use murmur_common_net::packet::datagram::WaitReadFromDatagram;
 use murmur_common_pool as pool;

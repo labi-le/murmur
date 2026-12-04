@@ -551,13 +551,13 @@ impl WriteBack for TunPacket {
     async fn write_back(&self, b: &[u8], addr: Option<std::net::SocketAddr>) -> Result<usize> {
         let (source, source_port) = addr.map_or((self.flow.dst, self.flow.dst_port), |addr| (addr.ip(), addr.port()));
         let reply = udp_reply(&Flow { dst: source, dst_port: source_port, ..self.flow }, b);
-        if self.flow.src.is_ipv6() {
-            if let Some(fragments) = ipv6_reply_fragments(&reply, self.mtu) {
-                for fragment in fragments {
-                    self.writer.write_packet(&fragment).await?;
-                }
-                return Ok(b.len());
+        if self.flow.src.is_ipv6()
+            && let Some(fragments) = ipv6_reply_fragments(&reply, self.mtu)
+        {
+            for fragment in fragments {
+                self.writer.write_packet(&fragment).await?;
             }
+            return Ok(b.len());
         }
         self.writer.write_packet(&reply).await?;
         Ok(b.len())

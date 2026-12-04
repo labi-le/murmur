@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::iface::iface;
 
 use super::bind::{is_global_unicast, parse_addr_port, unicast_if_network_order_bytes, unmap_addr};
-use super::control::{add_control_to_dialer, add_control_to_listen_config, ControlFn, StdDialer, StdListenConfig};
+use super::control::{ControlFn, StdDialer, StdListenConfig, add_control_to_dialer, add_control_to_listen_config};
 
 pub const IP_UNICAST_IF: i32 = 31;
 pub const IPV6_UNICAST_IF: i32 = 31;

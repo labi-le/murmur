@@ -34,16 +34,16 @@ fn unsupported_key_message<K>() -> String {
 pub(crate) mod tests {
     use std::fmt::Debug;
 
-    use serde::de::DeserializeOwned;
     use serde::Serialize;
+    use serde::de::DeserializeOwned;
     use serde_json::json;
 
     use crate::orderedmap::json::tests::{
-        assert_ordered_maps_equal, assert_test_fuzz_struct_equal, Marshallable, MyInt, MyString, NestedMaps,
-        TestFuzzStruct, SPECIAL_CHARACTERS,
+        Marshallable, MyInt, MyString, NestedMaps, SPECIAL_CHARACTERS, TestFuzzStruct, assert_ordered_maps_equal,
+        assert_test_fuzz_struct_equal,
     };
-    use crate::orderedmap::orderedmap::tests::{assert_len_equal, assert_ordered_pairs_equal, key_strings};
     use crate::orderedmap::orderedmap::OrderedMap;
+    use crate::orderedmap::orderedmap::tests::{assert_len_equal, assert_ordered_pairs_equal, key_strings};
 
     pub(crate) const YAML_CORPUS: &[&str] = &[
         "{}\n",

@@ -15,8 +15,8 @@ use chacha20poly1305::ChaCha20Poly1305;
 use hmac::{Hmac, Mac as _};
 use md5::Md5;
 use parking_lot::Mutex;
-use rand::rngs::OsRng;
 use rand::TryRngCore as _;
+use rand::rngs::OsRng;
 use sha1::Sha1;
 use sha2::{Sha256, Sha384, Sha512};
 use subtle::ConstantTimeEq as _;
@@ -27,7 +27,7 @@ use crate::config::{
     CIPHER_CHACHA20_POLY1305,
 };
 use crate::keymethod::KeyMaterial;
-use crate::packet::{opcode_key_id, parse_opcode_key_id, KEY_ID_MASK, P_DATA_V1, P_DATA_V2};
+use crate::packet::{KEY_ID_MASK, P_DATA_V1, P_DATA_V2, opcode_key_id, parse_opcode_key_id};
 use crate::push::split_push_options;
 use crate::tlscrypt::be_u32;
 
@@ -799,10 +799,10 @@ fn pkcs7_unpad(mut padded: Vec<u8>, block_size: usize) -> anyhow::Result<Vec<u8>
 pub fn parse_peer_id(options: &str) -> u32 {
     const PREFIX: &str = "peer-id ";
     for field in split_push_options(options) {
-        if let Some(id) = field.strip_prefix(PREFIX).and_then(parse_scan_uint) {
-            if id <= PEER_ID_UNSET {
-                return id;
-            }
+        if let Some(id) = field.strip_prefix(PREFIX).and_then(parse_scan_uint)
+            && id <= PEER_ID_UNSET
+        {
+            return id;
         }
     }
     PEER_ID_UNSET

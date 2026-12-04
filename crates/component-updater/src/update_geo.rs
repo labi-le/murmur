@@ -13,13 +13,13 @@
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use chrono::{DateTime, Utc};
 use thiserror::Error;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-use murmur_common::atomic::type_::{new_bool, Bool};
+use murmur_common::atomic::type_::{Bool, new_bool};
 use murmur_common::utils::hash::make_hash;
 use murmur_component_geodata::geodata::get_geo_data_loader;
 use murmur_component_geodata::init as geodata_init;
@@ -222,10 +222,10 @@ async fn update_geo_databases() -> Result<()> {
     let mut first_error = None;
     while let Some(result) = tasks.join_next().await {
         let result = result.map_err(|err| anyhow!("task join error: {err}"))?;
-        if let Err(err) = result {
-            if first_error.is_none() {
-                first_error = Some(err);
-            }
+        if let Err(err) = result
+            && first_error.is_none()
+        {
+            first_error = Some(err);
         }
     }
 

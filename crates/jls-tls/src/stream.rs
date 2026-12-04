@@ -15,8 +15,8 @@ use std::task::{Context, Poll};
 use socket2::SockRef;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf, ReadHalf, WriteHalf};
 
-use crate::record::{self, DirectionKeys, MAX_PLAINTEXT_RECORD};
 use crate::JlsConnectionState;
+use crate::record::{self, DirectionKeys, MAX_PLAINTEXT_RECORD};
 
 /// RFC 8446 §6.1: the only alert a peer may send outside of an error
 /// condition. It is surfaced as an EOF on the next read, which is
@@ -179,7 +179,7 @@ impl<S: AsyncWrite + Unpin> WriteState<S> {
             let pending = self.out.get(self.out_pos..).unwrap_or_default();
             match Pin::new(&mut self.write_half).poll_write(cx, pending) {
                 Poll::Ready(Ok(0)) => {
-                    return Poll::Ready(Err(io::Error::new(io::ErrorKind::WriteZero, "jls: write returned zero")))
+                    return Poll::Ready(Err(io::Error::new(io::ErrorKind::WriteZero, "jls: write returned zero")));
                 }
                 Poll::Ready(Ok(n)) => self.out_pos += n,
                 Poll::Ready(Err(err)) => return Poll::Ready(Err(err)),

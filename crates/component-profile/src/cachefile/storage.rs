@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use murmur_common::time::zero_time;
 use murmur_log::{infoln, warnln};
 
-use super::cache::{CacheFile, BUCKET_STORAGE};
+use super::cache::{BUCKET_STORAGE, CacheFile};
 use super::msgpack;
 
 pub(crate) const STORAGE_SIZE_LIMIT: usize = 1024 * 1024;

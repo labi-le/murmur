@@ -12,7 +12,7 @@ use murmur_constant::adapters::{
 };
 use murmur_constant::metadata::Metadata;
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter as BaseProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter as BaseProxyAdapter, new_conn, new_packet_conn};
 
 pub struct Reject {
     base: Base,

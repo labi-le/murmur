@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use murmur_common::utils::uuid::new_uuid_v4;
 use murmur_common_net::io::Stream;
-use murmur_common_net::{new_buffered_conn, new_extended_conn, BufferedConn};
+use murmur_common_net::{BufferedConn, new_buffered_conn, new_extended_conn};
 use murmur_constant::context::PlainContext;
 use murmur_constant::metadata::Metadata;
 

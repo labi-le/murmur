@@ -2,11 +2,11 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use yaml_serde::Mapping;
 
 use murmur_adapter_outboundgroup::parser::GroupCommonOption;
-use murmur_common::structure::structure::{new_decoder, Option as StructureOption};
+use murmur_common::structure::structure::{Option as StructureOption, new_decoder};
 use murmur_constant::adapters::Proxy as CProxy;
 
 /// Local to the proxy-group DAG sort.
@@ -210,20 +210,20 @@ fn validate_dialer_proxies_has_cycle(
     visited.insert(current.to_owned(), true);
     path.push(current.to_owned());
 
-    if let Some(dialer_proxy) = graph.get(current) {
-        if validate_dialer_proxies_has_cycle(dialer_proxy, graph, visited, path) {
-            return true;
-        }
+    if let Some(dialer_proxy) = graph.get(current)
+        && validate_dialer_proxies_has_cycle(dialer_proxy, graph, visited, path)
+    {
+        return true;
     }
 
     false
 }
 
 pub(crate) fn verify_ip6() -> bool {
-    if let Ok(value) = std::env::var("SKIP_SYSTEM_IPV6_CHECK") {
-        if value.parse::<bool>() == Ok(true) {
-            return true;
-        }
+    if let Ok(value) = std::env::var("SKIP_SYSTEM_IPV6_CHECK")
+        && value.parse::<bool>() == Ok(true)
+    {
+        return true;
     }
 
     match if_addrs::get_if_addrs() {
@@ -243,7 +243,7 @@ const fn is_global_unicast_v6(ip: std::net::Ipv6Addr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{parse_proxies, RawConfig};
+    use crate::config::{RawConfig, parse_proxies};
 
     fn mapping(pairs: &[(&str, yaml_serde::Value)]) -> Mapping {
         let mut m = Mapping::new();

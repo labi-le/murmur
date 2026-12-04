@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use murmur_common_net::io::Stream;
 use murmur_component::dialer::options::NetDialer;
-use murmur_component_tls::utls::{client as tls_client, Config as TlsConfig, VERSION_TLS12};
+use murmur_component_tls::utls::{Config as TlsConfig, VERSION_TLS12, client as tls_client};
 
 pub(crate) const PRECONNECTED_CONN_TTL: Duration = Duration::from_secs(4);
 pub(crate) const MAX_PRECONNECTED_CONNS: usize = 64;
@@ -471,10 +471,10 @@ impl PreconnectDialer {
         network: &str,
         addr: &str,
     ) -> anyhow::Result<Box<dyn Stream>> {
-        if addr == self.url_host {
-            if let Some(conn) = self.pool.take(ctx).await? {
-                return Ok(conn);
-            }
+        if addr == self.url_host
+            && let Some(conn) = self.pool.take(ctx).await?
+        {
+            return Ok(conn);
         }
         self.dial_fresh(ctx, network, addr).await
     }
@@ -485,10 +485,10 @@ impl PreconnectDialer {
         network: &str,
         addr: &str,
     ) -> anyhow::Result<Box<dyn Stream>> {
-        if addr == self.url_host {
-            if let Some(conn) = self.pool.take(ctx).await? {
-                return Ok(conn);
-            }
+        if addr == self.url_host
+            && let Some(conn) = self.pool.take(ctx).await?
+        {
+            return Ok(conn);
         }
         self.dial_tls_fresh(ctx, network, addr).await
     }

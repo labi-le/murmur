@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use fancy_regex::Regex;
@@ -17,14 +17,14 @@ use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use yaml_serde::{Mapping, Value};
 
-use murmur_adapter::parser::{parse_proxy, with_provider_name, with_tunnel_for_api, FeatureGated};
+use murmur_adapter::parser::{FeatureGated, parse_proxy, with_provider_name, with_tunnel_for_api};
 use murmur_common::time::zero_time;
 use murmur_common::utils::ranges::IntRanges;
 use murmur_common::yaml::yaml::{marshal as yaml_marshal, unmarshal as yaml_unmarshal};
 use murmur_common_convert::converter::converts_v2ray;
 use murmur_component::age::age::{decrypt_bytes, verity_secret_keys};
 use murmur_component_profile::cachefile::cache::cache;
-use murmur_component_resource::fetcher::{new_fetcher, Fetcher, Parser as ResourceParser};
+use murmur_component_resource::fetcher::{Fetcher, Parser as ResourceParser, new_fetcher};
 use murmur_constant::adapters::Proxy;
 use murmur_constant::provider::interface::{Provider, ProviderType, ProxyProvider, Vehicle, VehicleType};
 use murmur_constant::tunnel::Tunnel;

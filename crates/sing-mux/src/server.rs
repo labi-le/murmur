@@ -9,18 +9,18 @@
 //! for exactly the lifetime of [`Service::new_connection`]'s own call, and every accepted stream's
 //! processing still overlaps the others' I/O waits.
 
-use futures::stream::FuturesUnordered;
 use futures::StreamExt;
+use futures::stream::FuturesUnordered;
 use tokio::io::AsyncWriteExt;
 
 use crate::brutal::{
-    read_brutal_request, set_brutal_options, write_brutal_response, RawSocket, BRUTAL_AVAILABLE, BRUTAL_EXCHANGE_DOMAIN,
+    BRUTAL_AVAILABLE, BRUTAL_EXCHANGE_DOMAIN, RawSocket, read_brutal_request, set_brutal_options, write_brutal_response,
 };
 use crate::client::BrutalOptions;
 use crate::padding::new_padding_conn;
-use crate::protocol::{read_request, read_stream_request, StreamNetwork};
+use crate::protocol::{StreamNetwork, read_request, read_stream_request};
 use crate::server_conn::{new_server_conn, new_server_packet_conn};
-use crate::session::{new_server_session, MuxConn, MuxStream};
+use crate::session::{MuxConn, MuxStream, new_server_session};
 use murmur_log::warnln;
 pub use murmur_sing::metadata::Metadata;
 use murmur_sing::metadata::Socksaddr;

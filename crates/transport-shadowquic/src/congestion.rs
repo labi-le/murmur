@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use murmur_quic::congestion as oldcongestion;
+use murmur_quic::jls::Conn as JlsConn;
 use murmur_quic::jls::congestion as jcongestion;
 use murmur_quic::jls::monotime as jmonotime;
-use murmur_quic::jls::Conn as JlsConn;
 use murmur_transport_tuic::congestion;
 use murmur_transport_tuic::congestion_v2 as congestionv2;
 

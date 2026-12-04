@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-use super::multiplex_file::{start_multiplex_client, MultiplexClient};
+use super::multiplex_file::{MultiplexClient, start_multiplex_client};
 use murmur_common::contextutils::after_func;
 use murmur_common_net::io::Stream;
 
@@ -166,10 +166,10 @@ impl MultiplexDialer {
                 if state.closed {
                     return Err(anyhow!("use of closed network connection"));
                 }
-                if let Some(client) = &state.client {
-                    if !client.is_closed() {
-                        return Ok(Arc::clone(client));
-                    }
+                if let Some(client) = &state.client
+                    && !client.is_closed()
+                {
+                    return Ok(Arc::clone(client));
                 }
                 if state.creating {
                     state.create_done.clone()
@@ -268,10 +268,10 @@ impl MultiplexDialer {
 
     fn discard_client(&self, client: &Arc<MultiplexClient>) {
         let mut state = self.state.lock();
-        if let Some(current) = &state.client {
-            if Arc::ptr_eq(current, client) {
-                state.client = None;
-            }
+        if let Some(current) = &state.client
+            && Arc::ptr_eq(current, client)
+        {
+            state.client = None;
         }
     }
 }
@@ -302,7 +302,7 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
-    use crate::kip::{read_kip_message, KIP_TYPE_START_MUX};
+    use crate::kip::{KIP_TYPE_START_MUX, read_kip_message};
     use crate::multiplex::session::Session;
 
     /// In-memory pipe stand-in: a bidirectional in-memory conn.

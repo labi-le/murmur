@@ -15,9 +15,5 @@ pub(crate) fn now() -> SystemTime {
         return SystemTime::now();
     };
     let offset = Duration::from_nanos(nanos.unsigned_abs());
-    if nanos >= 0 {
-        UNIX_EPOCH + offset
-    } else {
-        UNIX_EPOCH - offset
-    }
+    if nanos >= 0 { UNIX_EPOCH + offset } else { UNIX_EPOCH - offset }
 }

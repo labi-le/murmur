@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use bytes::BytesMut;
 
-use murmur_common_net::io::Stream;
 use murmur_common_net::EnhancePacketConn;
+use murmur_common_net::io::Stream;
 
 use super::base::Base;
 pub(crate) fn err_auth_sha1_v4_crc32_error() -> anyhow::Error {

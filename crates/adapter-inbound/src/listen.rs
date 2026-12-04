@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
 
-use murmur_common::atomic::type_::{new_bool, Bool};
+use murmur_common::atomic::type_::{Bool, new_bool};
 use murmur_common::sockopt::mark_common::raw_conn_mark;
 use murmur_component::dialer::bind::join_host_port;
-use murmur_component::dialer::control::{add_control_to_listen_config, StdListenConfig};
+use murmur_component::dialer::control::{StdListenConfig, add_control_to_listen_config};
 use murmur_component::keepalive::tcp_keepalive::set_net_listen_config as set_keepalive_listen_config;
 use murmur_component::mptcp::set_net_listen_config as set_mptcp_listen_config;
 use murmur_component::resolver::host::parse_addr;

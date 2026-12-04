@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use futures_util::StreamExt;
 use http_body_util::BodyExt;
 
@@ -21,7 +21,7 @@ use murmur_constant::version::VERSION;
 use murmur_constant_features::{AMD64_LEVEL, ARM_VERSION, MIPS_FLOAT};
 use murmur_log::{debugln, errorln, infoln, warnln};
 
-use crate::utils::{copy_unpacked_file, in_dest, open_write_mode, BoundedReader, MAX_UNPACKED_FILE_SIZE};
+use crate::utils::{BoundedReader, MAX_UNPACKED_FILE_SIZE, copy_unpacked_file, in_dest, open_write_mode};
 
 const BASE_RELEASE_URL: &str = "https://github.com/labi-le/murmur/releases/latest/download/";
 const VERSION_RELEASE_URL: &str = "https://github.com/labi-le/murmur/releases/latest/download/version.txt";
@@ -155,11 +155,7 @@ impl CoreUpdater {
             _ => format!("murmur-{os}-{arch}"),
         };
         // The reduced release asset is published only for non-Android Linux ARM64 musl.
-        if cfg!(feature = "extra-protocols") {
-            base
-        } else {
-            format!("{base}-vvt")
-        }
+        if cfg!(feature = "extra-protocols") { base } else { format!("{base}-vvt") }
     }
 
     // NOT cancel-safe: a cancelled update drops `CleanupGuard`, which removes the update directory
@@ -426,7 +422,7 @@ mod tests {
     use std::net::TcpListener;
     use std::path::PathBuf;
 
-    use super::{unpack, MAX_PACKAGE_FILE_SIZE, MAX_UNPACKED_FILE_SIZE};
+    use super::{MAX_PACKAGE_FILE_SIZE, MAX_UNPACKED_FILE_SIZE, unpack};
 
     fn test_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("murmur-{name}-{}", std::process::id()));

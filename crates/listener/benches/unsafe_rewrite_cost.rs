@@ -24,7 +24,7 @@ use std::hint::black_box;
 #[cfg(target_os = "linux")]
 use std::mem::{size_of, size_of_val};
 
-use criterion::{criterion_group, criterion_main, Criterion, Throughput};
+use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use socket2::{Domain, Socket, Type};
 
 #[cfg(target_os = "linux")]

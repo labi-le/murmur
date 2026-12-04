@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 /// Not supported on this platform, so the socket fd is not a parameter.
 pub fn setsockopt(_addr: &str) -> Result<()> {

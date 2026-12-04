@@ -10,7 +10,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use bytes::{Bytes, BytesMut};
 use parking_lot::Mutex;
 use quinn::VarInt;
@@ -24,7 +24,7 @@ use crate::obfs::Obfs;
 use crate::packet::{QuicDatagrams, UdpPacketConn};
 use crate::protocol::{self, AuthResponse, UdpMessage};
 use crate::quic::{
-    poll_write_header, transport_config, CongestionOption, PacketConnSocket, QuicConfig, QuicConn, QuicStream,
+    CongestionOption, PacketConnSocket, QuicConfig, QuicConn, QuicStream, poll_write_header, transport_config,
 };
 
 /// The admitted incoming-stream ceiling. quinn's `StreamsState::new` materializes one stream-table
@@ -97,11 +97,7 @@ impl ServiceOptions {
     /// The UDP MTU with a zero value filled in, defaulting to `1200 - 3`.
     #[must_use]
     pub fn resolved_udp_mtu(&self) -> usize {
-        if self.udp_mtu == 0 {
-            crate::client::ClientOptions::DEFAULT_UDP_MTU
-        } else {
-            self.udp_mtu
-        }
+        if self.udp_mtu == 0 { crate::client::ClientOptions::DEFAULT_UDP_MTU } else { self.udp_mtu }
     }
 }
 
@@ -334,11 +330,11 @@ impl Session {
             murmur_log::debugln!("hysteria2: send auth response: {err}");
             return;
         }
-        if !body.is_empty() {
-            if let Err(err) = stream.send_data(body).await {
-                murmur_log::debugln!("hysteria2: send response body: {err}");
-                return;
-            }
+        if !body.is_empty()
+            && let Err(err) = stream.send_data(body).await
+        {
+            murmur_log::debugln!("hysteria2: send response body: {err}");
+            return;
         }
         if let Err(err) = stream.finish().await {
             murmur_log::debugln!("hysteria2: finish auth response: {err}");
@@ -622,7 +618,7 @@ mod tests {
     use std::time::Duration;
 
     use base64::Engine as _;
-    use murmur_component_ca::keypair::{new_random_tls_key_pair, KeyPairType};
+    use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair};
     use murmur_std_compat::net::UdpAddr;
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
     use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};

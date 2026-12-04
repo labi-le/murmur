@@ -11,7 +11,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Weak};
 use std::task::{Context as TaskContext, Poll};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -23,15 +23,15 @@ use crate::feature_gated::FeatureGated;
 use murmur_common::shared_conn::SharedConn;
 use murmur_common::structure::structure as structure_mod;
 use murmur_common_net::{
-    new_bind_packet_conn, new_enhance_packet_conn, new_thread_safe_packet_conn, setup_context_for_conn,
-    EnhancePacketConn,
+    EnhancePacketConn, new_bind_packet_conn, new_enhance_packet_conn, new_thread_safe_packet_conn,
+    setup_context_for_conn,
 };
 use murmur_constant::adapters::AdapterType;
 use murmur_constant::adapters::{
     Conn as CConn, PacketConn as CPacketConn, Proxy, ProxyAdapter as CProxyAdapter, ProxyInfo,
 };
 use murmur_constant::metadata::{Metadata, NetWork};
-use murmur_sing::metadata::{parse_socksaddr_host_port, socksaddr_from_net, Socksaddr};
+use murmur_sing::metadata::{Socksaddr, parse_socksaddr_host_port, socksaddr_from_net};
 use murmur_sing::uot;
 use murmur_std_compat::net::{Addr, Conn as NetConn, PacketConn};
 use murmur_transport::gost::websocket as gost;
@@ -41,13 +41,13 @@ use murmur_transport_jls::client as jls;
 use murmur_transport_kcptun::client as kcptun;
 #[cfg(feature = "extra-protocols")]
 use murmur_transport_kcptun::common as kcptun_common;
-use murmur_transport_shadowsocks::core::cipher::{pick_cipher, Cipher};
+use murmur_transport_shadowsocks::core::cipher::{Cipher, pick_cipher};
 use murmur_transport_shadowsocks::shadowaead_2022::client as ss2022_client;
 use murmur_transport_shadowtls::client as shadowtls;
 #[cfg(feature = "extra-protocols")]
 use murmur_transport_simple_obfs::{http as simple_obfs_http, tls as simple_obfs_tls};
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
 use super::util::{resolve_udp_addr, safe_conn_close};
 
 const ATYP_IPV4: u8 = murmur_transport::socks5::socks5::ATYP_IPV4;
@@ -1207,12 +1207,12 @@ mod restls_tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
     use tokio::sync::mpsc;
-    use tokio::time::{timeout, Duration};
+    use tokio::time::{Duration, timeout};
 
     use super::*;
     use murmur_component_ca::config::pem_sections;
-    use murmur_component_ca::keypair::{new_random_tls_key_pair, KeyPairType};
-    use murmur_restls::{restls_server, DialFn, ServerConfig};
+    use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair};
+    use murmur_restls::{DialFn, ServerConfig, restls_server};
     use murmur_testsupport_probe::ensure_test_crypto_provider;
 
     const DEADLINE: Duration = Duration::from_secs(15);

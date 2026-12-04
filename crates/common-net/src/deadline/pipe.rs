@@ -227,9 +227,9 @@ pub fn make_filled_chan() -> CloseSignal {
 
 #[cfg(test)]
 mod tests {
-    use std::future::{poll_fn, Future};
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::future::{Future, poll_fn};
     use std::sync::Weak;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::task::{Poll, Wake, Waker};
     use std::time::Instant;
 

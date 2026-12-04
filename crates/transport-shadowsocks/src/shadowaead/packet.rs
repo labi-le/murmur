@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use async_trait::async_trait;
-use rand::rngs::OsRng;
 use rand::TryRngCore;
+use rand::rngs::OsRng;
 
 use murmur_common_net::{EnhancePacketConn, WaitReadFrom};
 use murmur_common_pool as pool;

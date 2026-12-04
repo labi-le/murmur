@@ -18,11 +18,11 @@ use parking_lot::Mutex;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf, ReadHalf, WriteHalf};
 
 use crate::protocol::{
-    encode_stream_request, read_addr_port, read_stream_response, StreamNetwork, StreamRequest, STATUS_ERROR,
+    STATUS_ERROR, StreamNetwork, StreamRequest, encode_stream_request, read_addr_port, read_stream_response,
 };
 use crate::session::MuxStream;
 use murmur_compat::sing_buf::Buffer;
-use murmur_sing::metadata::{Socksaddr, SOCKSADDR_SERIALIZER};
+use murmur_sing::metadata::{SOCKSADDR_SERIALIZER, Socksaddr};
 use murmur_sing::network::{PacketConn as SingPacketConn, PacketReader, PacketWriter};
 use murmur_std_compat::net::Addr;
 

@@ -130,11 +130,13 @@ impl<T> Picker<T> {
 mod tests {
     use super::*;
 
+    // `use<T>`: the returned future owns the cloned token and borrows nothing, so it must not
+    // capture `ctx`'s lifetime the way edition 2024's default RPIT capture would.
     fn sleep_and_send<T: Send + 'static>(
         ctx: &CancellationToken,
         delay: u64,
         input: T,
-    ) -> impl Future<Output = Result<T>> + Send {
+    ) -> impl Future<Output = Result<T>> + Send + use<T> {
         let ctx = ctx.clone();
         async move {
             tokio::select! {

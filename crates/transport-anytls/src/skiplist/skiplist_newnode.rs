@@ -1,6 +1,6 @@
 //! Node construction for the skip list; the level is clamped to the list's level range.
 
-use super::skiplist::{SkipListNode, SKIP_LIST_MAX_LEVEL};
+use super::skiplist::{SKIP_LIST_MAX_LEVEL, SkipListNode};
 
 /// Creates a node holding the given key and value, with a `next` slot at every level up to the
 /// node's own level.

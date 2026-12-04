@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 use murmur_component_trie::domain_set::{DomainSet, DomainSetBuilder};
 use murmur_component_trie::domain_set_bin::read_domain_set_bin;

@@ -8,11 +8,11 @@
 //! [`RecordWriter`] halves for the application-data phase, where [`crate::stream::RealityStream`]
 //! needs `AsyncRead` and `AsyncWrite` pollable concurrently.
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
 
 use crate::handshake::{CONTENT_TYPE_APPLICATION_DATA, CONTENT_TYPE_HANDSHAKE};
-use crate::suite::{record_nonce, CipherSuite};
+use crate::suite::{CipherSuite, record_nonce};
 
 const MAX_FRAGMENT: usize = 16384;
 const RECORD_HEADER_LEN: usize = 5;
@@ -206,7 +206,7 @@ impl<S: AsyncRead + Unpin> RecordLayer<S> {
                 CONTENT_TYPE_HANDSHAKE => self.handshake_read_buf.extend_from_slice(&payload),
                 crate::handshake::CONTENT_TYPE_CHANGE_CIPHER_SPEC => {} // RFC 8446 §5's middlebox-compat no-op
                 crate::handshake::CONTENT_TYPE_ALERT => {
-                    return Err(anyhow!("REALITY handshake: peer sent a TLS alert"))
+                    return Err(anyhow!("REALITY handshake: peer sent a TLS alert"));
                 }
                 other => return Err(anyhow!("REALITY handshake: unexpected record content type {other}")),
             }

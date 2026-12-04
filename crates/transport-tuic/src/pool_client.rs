@@ -10,7 +10,7 @@ use crate::types::type_::{DialFunc, Error as ClientError};
 use murmur_constant::metadata::Metadata;
 use murmur_std_compat::net::Conn;
 
-use super::tuic::{new_client_v4, new_client_v5, Client, ClientOptionV4, ClientOptionV5};
+use super::tuic::{Client, ClientOptionV4, ClientOptionV5, new_client_v4, new_client_v5};
 
 /// The idle-eviction window for a pooled client.
 const IDLE_EVICTION: chrono::Duration = chrono::Duration::minutes(30);

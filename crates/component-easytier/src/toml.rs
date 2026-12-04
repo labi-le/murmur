@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use url::Url;
 
 use murmur_common::utils::path_unescape::path_unescape;
@@ -266,10 +266,10 @@ pub fn apply_required_flags(config_toml: &str) -> String {
     }
     flush_flags(&flags, &section, &mut out, &mut seen, &mut wrote_flags);
     if !wrote_flags {
-        if let Some(last) = out.last() {
-            if !last.trim().is_empty() {
-                out.push(String::new());
-            }
+        if let Some(last) = out.last()
+            && !last.trim().is_empty()
+        {
+            out.push(String::new());
         }
         out.push("[flags]".to_owned());
         for flag in &flags {
@@ -545,7 +545,7 @@ mod tests {
             network_name: "example".to_owned(),
             network_secret: "secret".to_owned(),
             peers: vec![
-                "tcp://relay.example.com:11010?peer-public-key=CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=".to_owned()
+                "tcp://relay.example.com:11010?peer-public-key=CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=".to_owned(),
             ],
             ..Config::default()
         };
@@ -564,7 +564,7 @@ mod tests {
             network_secret: "secret".to_owned(),
             secure_mode: bool_ptr(false),
             peers: vec![
-                "tcp://relay.example.com:11010?peer-public-key=CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=".to_owned()
+                "tcp://relay.example.com:11010?peer-public-key=CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=".to_owned(),
             ],
             ..Config::default()
         };

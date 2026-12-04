@@ -1,7 +1,7 @@
 //! Minimal TLS 1.3 handshake message wire format: only the fields a Restls client/relay ever
 //! needs to build or inspect (RFC 8446 §4).
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 
 use crate::consts::{
     EXT_ALPN, EXT_KEY_SHARE, EXT_PRE_SHARED_KEY, EXT_PSK_KEY_EXCHANGE_MODES, EXT_SERVER_NAME, EXT_SIGNATURE_ALGORITHMS,

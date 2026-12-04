@@ -11,7 +11,7 @@ use std::future::Future;
 use std::net::IpAddr;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 use murmur_component_geodata::router::condition::IPMatcher;
 use murmur_component_geodata::{init, utils};
@@ -51,18 +51,15 @@ pub struct GEOIP {
 
 impl Rule for GEOIP {
     fn rule_type(&self) -> RuleType {
-        if self.is_source_ip {
-            RuleType::SRC_GEOIP
-        } else {
-            RuleType::GEOIP
-        }
+        if self.is_source_ip { RuleType::SRC_GEOIP } else { RuleType::GEOIP }
     }
 
     fn match_(&self, metadata: &mut Metadata, helper: &RuleMatchHelper) -> (bool, Cow<'_, str>) {
-        if !self.no_resolve_ip && !self.is_source_ip {
-            if let Some(f) = &helper.resolve_ip {
-                f(metadata);
-            }
+        if !self.no_resolve_ip
+            && !self.is_source_ip
+            && let Some(f) = &helper.resolve_ip
+        {
+            f(metadata);
         }
 
         let ip = if self.is_source_ip { metadata.src_ip } else { metadata.dst_ip };
@@ -203,11 +200,7 @@ impl GEOIP {
     }
 
     pub fn get_ip_matcher(&self) -> Result<Arc<dyn IPMatcher>> {
-        if utils::geodata_mode() {
-            self.load_ip_matcher()
-        } else {
-            Err(anyhow!("not geodata mode"))
-        }
+        if utils::geodata_mode() { self.load_ip_matcher() } else { Err(anyhow!("not geodata mode")) }
     }
 
     /// Renamed to avoid colliding with the public `get_ip_matcher` once the case-only distinction

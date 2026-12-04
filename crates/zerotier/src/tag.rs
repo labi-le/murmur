@@ -1,7 +1,7 @@
 //! Network tags: controller-signed integer attributes scoped to a network, used
 //! by rules to grant a member capabilities.
 
-use crate::address::{controller, Address, ADDRESS_SIZE};
+use crate::address::{ADDRESS_SIZE, Address, controller};
 use crate::identity::{Identity, SIGNATURE_SIZE};
 
 /// The protocol limit for tags in one network configuration.

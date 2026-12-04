@@ -5,7 +5,7 @@
 use std::io;
 use std::net::IpAddr;
 
-use murmur_sing::metadata::{write_socks_string, Socksaddr};
+use murmur_sing::metadata::{Socksaddr, write_socks_string};
 
 const FAMILY_IPV4: u8 = 0x01;
 const FAMILY_FQDN: u8 = 0x02;
@@ -24,11 +24,7 @@ fn address_len(addr: &Socksaddr) -> usize {
 }
 
 pub(crate) fn addr_port_len(dst: &Socksaddr) -> usize {
-    if dst.is_valid() {
-        address_len(dst) + 2
-    } else {
-        address_len(dst)
-    }
+    if dst.is_valid() { address_len(dst) + 2 } else { address_len(dst) }
 }
 
 fn write_address(buffer: &mut Vec<u8>, addr: &Socksaddr) -> io::Result<()> {

@@ -11,9 +11,9 @@ use uuid::Uuid;
 use murmur_common::shared_conn::SharedConn;
 use murmur_common_net::io::{ExtendedStream, Stream as NetStream};
 use murmur_common_net::sing::{
-    calculate_front_headroom, calculate_rear_headroom, EarlyConn, ExtendedConn as CommonExtendedConn, UpstreamNode,
+    EarlyConn, ExtendedConn as CommonExtendedConn, UpstreamNode, calculate_front_headroom, calculate_rear_headroom,
 };
-use murmur_compat::sing_buf::{as_, new_size, with, Buffer};
+use murmur_compat::sing_buf::{Buffer, as_, new_size, with};
 use murmur_component::dialer::tfo::NeedAdditionalReadDeadline;
 use murmur_component_tls::utls::TlsBufferedIncoming;
 use murmur_log::{debugln, errorln};
@@ -21,8 +21,8 @@ use murmur_std_compat::net::{Addr, Conn as NetConn, ExtendedConn as NetExtendedC
 
 use super::filter::TLS_APPLICATION_DATA_START;
 use super::padding::{
-    apply_padding, COMMAND_PADDING_CONTINUE, COMMAND_PADDING_DIRECT, COMMAND_PADDING_END, PADDING_HEADER_LEN,
-    UUID_SIZE, XRAY_BUF_SIZE,
+    COMMAND_PADDING_CONTINUE, COMMAND_PADDING_DIRECT, COMMAND_PADDING_END, PADDING_HEADER_LEN, UUID_SIZE,
+    XRAY_BUF_SIZE, apply_padding,
 };
 
 fn short_buffer() -> io::Error {
@@ -343,10 +343,10 @@ impl Conn {
     }
 
     pub fn close(&self) -> io::Result<()> {
-        if self.reader_replaceable() || self.writer_replaceable() {
-            if let Some(direct_net) = &self.direct_net {
-                return direct_net.close();
-            }
+        if (self.reader_replaceable() || self.writer_replaceable())
+            && let Some(direct_net) = &self.direct_net
+        {
+            return direct_net.close();
         }
         self.inner.close()
     }
@@ -429,10 +429,10 @@ impl Conn {
             Err(_) => 0,
         };
         buffer.truncate(buffer.len() + n);
-        if self.read_remaining_buffer.as_ref().is_some_and(Buffer::is_empty) {
-            if let Some(mut empty) = self.read_remaining_buffer.take() {
-                empty.release();
-            }
+        if self.read_remaining_buffer.as_ref().is_some_and(Buffer::is_empty)
+            && let Some(mut empty) = self.read_remaining_buffer.take()
+        {
+            empty.release();
         }
         let result = match result {
             Ok(_) => Ok(()),
@@ -526,10 +526,10 @@ impl Conn {
             Err(err) => Some(io::Error::new(err.kind(), err.to_string())),
         };
         let had_pending = pending.is_some();
-        if self.read_remaining_buffer.is_none() {
-            if let Some(remaining) = pending {
-                self.read_remaining_buffer = Some(remaining);
-            }
+        if self.read_remaining_buffer.is_none()
+            && let Some(remaining) = pending
+        {
+            self.read_remaining_buffer = Some(remaining);
         }
         if had_pending || self.read_remaining_buffer.is_some() {
             self.read_op = Some(ReadOp::RemainingBuffer { nested: true });
@@ -1204,7 +1204,7 @@ mod tests {
     use uuid::Uuid;
 
     use murmur_common::shared_conn::SharedConn;
-    use murmur_common_net::deadline::pipe_sing::{pipe, PipeConn};
+    use murmur_common_net::deadline::pipe_sing::{PipeConn, pipe};
     use murmur_component_tls::utls::{TlsBufferedIncoming, VERSION_TLS13};
     use murmur_std_compat::net::Conn as NetConn;
 
@@ -1212,7 +1212,7 @@ mod tests {
     use crate::vision::padding::{
         COMMAND_PADDING_CONTINUE, COMMAND_PADDING_DIRECT, COMMAND_PADDING_END, PADDING_HEADER_LEN, XRAY_BUF_SIZE,
     };
-    use crate::vision::vision::{new_conn, TlsConnCheck};
+    use crate::vision::vision::{TlsConnCheck, new_conn};
 
     const UUID: Uuid = Uuid::from_bytes([0x11; 16]);
     const CONTENT_AFTER_SPLIT: usize = XRAY_BUF_SIZE / 2;

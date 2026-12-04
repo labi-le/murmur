@@ -11,12 +11,12 @@ use tokio::runtime::Runtime;
 use uuid::Uuid;
 
 use murmur_common::shared_conn::SharedConn;
-use murmur_common_net::deadline::pipe_sing::{pipe, PipeAddr, PipeConn};
+use murmur_common_net::deadline::pipe_sing::{PipeAddr, PipeConn, pipe};
 use murmur_common_net::io::OldConnAsStream;
 use murmur_component_tls::utls::VERSION_TLS13;
 use murmur_std_compat::net::{Addr, Conn as OldConn};
 use murmur_transport_vless::vision::conn::Conn as VisionConn;
-use murmur_transport_vless::vision::vision::{new_conn as vision_conn, TlsConnCheck};
+use murmur_transport_vless::vision::vision::{TlsConnCheck, new_conn as vision_conn};
 use murmur_transport_vless::vless::{Client, DstAddr};
 
 pub const PADDING_HEADER_LEN: usize = 21;

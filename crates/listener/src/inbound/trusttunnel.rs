@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 
 use crate::inbound::auth::AuthUsers;
-use crate::inbound::base::{config_equal, option_to_string, upcast_config, Base, BaseOption};
+use crate::inbound::base::{Base, BaseOption, config_equal, option_to_string, upcast_config};
 use crate::trusttunnel::server as trusttunnel_server;
 use murmur_constant::listener::{InboundConfig, InboundListener, MultiAddrListener};
 use murmur_constant::tunnel::Tunnel;
@@ -134,8 +134,8 @@ mod tests {
     use murmur_constant::metadata::{Metadata, NetWork};
     use murmur_std_compat::net::{Addr, UdpAddr};
     use murmur_testsupport::{
-        ech_config_base64, ech_key_pem, tls_auth_certificate, tls_auth_private_key, tls_certificate, tls_fingerprint,
-        tls_private_key, HttpTestTunnel, USER_UUID,
+        HttpTestTunnel, USER_UUID, ech_config_base64, ech_key_pem, tls_auth_certificate, tls_auth_private_key,
+        tls_certificate, tls_fingerprint, tls_private_key,
     };
     use murmur_testsupport_probe::ensure_test_crypto_provider;
     use tokio_util::sync::CancellationToken;

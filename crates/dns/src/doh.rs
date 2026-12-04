@@ -2,9 +2,9 @@ use std::io;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, Result};
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use anyhow::{Result, anyhow};
 use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bytes::Bytes;
 use hickory_proto::op::Message;
 use http_body_util::{BodyExt, Empty};
@@ -119,12 +119,12 @@ impl DnsClient for DnsOverHttps {
             i += 1;
         }
 
-        if let Err(err) = &result {
-            if !is_context_error(err) {
-                let res_err = self.reset_client(ctx, Some(err)).await.err();
-                let res_err = res_err.map_or_else(String::new, |e| e.to_string());
-                return Err(anyhow!("{err} (resErr:{res_err})"));
-            }
+        if let Err(err) = &result
+            && !is_context_error(err)
+        {
+            let res_err = self.reset_client(ctx, Some(err)).await.err();
+            let res_err = res_err.map_or_else(String::new, |e| e.to_string());
+            return Err(anyhow!("{err} (resErr:{res_err})"));
         }
 
         result.map(|mut msg| {
@@ -543,11 +543,7 @@ impl DnsOverHttps {
     }
 
     fn supported_http_versions(&self) -> Vec<HTTPVersion> {
-        if self.http_versions.is_empty() {
-            default_http_versions()
-        } else {
-            self.http_versions.clone()
-        }
+        if self.http_versions.is_empty() { default_http_versions() } else { self.http_versions.clone() }
     }
 }
 

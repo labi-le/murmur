@@ -3,7 +3,7 @@ use hyper::{Method, Response, StatusCode};
 use murmur_component_updater::{update_core::DEFAULT_CORE_UPDATER, update_ui};
 use murmur_log::{infoln, warnln};
 
-use super::common::{json_response, json_response_with_completion, status_only, Req, RespBody};
+use super::common::{Req, RespBody, json_response, json_response_with_completion, status_only};
 use super::errors::HttpError;
 use super::restart::restart_executable;
 use super::server::{embed_mode, query_param};
@@ -37,7 +37,7 @@ async fn upgrade_core(req: &Req) -> Response<RespBody> {
     let exec_path = match std::env::current_exe() {
         Ok(path) => path,
         Err(err) => {
-            return json_response(StatusCode::INTERNAL_SERVER_ERROR, &HttpError::new(format!("getting path: {err}")))
+            return json_response(StatusCode::INTERNAL_SERVER_ERROR, &HttpError::new(format!("getting path: {err}")));
         }
     };
 

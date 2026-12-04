@@ -3,7 +3,7 @@ use std::net::IpAddr;
 use anyhow::Result;
 use ipnet::IpNet;
 
-use super::ipcidr_node::{clean_child, IpCidrNode};
+use super::ipcidr_node::{IpCidrNode, clean_child};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Ipv6(pub bool);
@@ -138,10 +138,10 @@ fn add_ipv4_cidr(trie: &mut IpCidrTrie, ip: &[u8], group_size: usize) {
             return;
         };
         let group_value = u32::from(byte);
-        if !node.has_child(group_value) {
-            if let Err(err) = node.add_child(group_value) {
-                murmur_log::errorln!("{err}");
-            }
+        if !node.has_child(group_value)
+            && let Err(err) = node.add_child(group_value)
+        {
+            murmur_log::errorln!("{err}");
         }
 
         let Some(&previous_byte) = ip.get(i - 1) else {
@@ -193,10 +193,10 @@ fn add_ipv6_cidr(trie: &mut IpCidrTrie, ip: &[u8], group_size: usize) {
         }
 
         let group_value = get_ipv6_group_value(high, low);
-        if !node.has_child(group_value) {
-            if let Err(err) = node.add_child(group_value) {
-                murmur_log::errorln!("{err}");
-            }
+        if !node.has_child(group_value)
+            && let Err(err) = node.add_child(group_value)
+        {
+            murmur_log::errorln!("{err}");
         }
 
         let (Some(&previous_high), Some(&previous_low)) = (ip.get(i - 2), ip.get(i - 1)) else {

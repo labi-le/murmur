@@ -18,11 +18,11 @@ use murmur_common::lru::LruCache;
 use murmur_component::dialer::bind::{is_global_unicast, unmap_addr};
 use murmur_component::resolver::host::HostValue;
 use murmur_component::resolver::relay::set_rcode;
-use murmur_component::resolver::resolver::{default_hosts, SharedResolver};
+use murmur_component::resolver::resolver::{SharedResolver, default_hosts};
 use murmur_component_fakeip::pool::Pool;
 use murmur_component_fakeip::skipper::Skipper;
 use murmur_constant::dns::DNSMode;
-use murmur_context::dns::{DNSContext, DNS_TYPE_FAKE_IP, DNS_TYPE_HOST, DNS_TYPE_RAW};
+use murmur_context::dns::{DNS_TYPE_FAKE_IP, DNS_TYPE_HOST, DNS_TYPE_RAW, DNSContext};
 use murmur_log::{debugln, warnln};
 
 use super::enhancer::ResolverEnhancer;

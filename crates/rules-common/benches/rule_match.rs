@@ -56,11 +56,11 @@ use portable_atomic::{AtomicI64, AtomicU64};
 use std::borrow::Cow;
 use std::hint::black_box;
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use criterion::{criterion_group, criterion_main, Criterion, Throughput};
+use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use memchr::memmem::Finder;
 
 use murmur_constant::metadata::Metadata;

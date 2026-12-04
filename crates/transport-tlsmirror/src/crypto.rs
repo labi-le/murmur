@@ -7,9 +7,9 @@
 use aes_gcm::aead::consts::U12;
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes128Gcm, Nonce as GcmNonce};
-use anyhow::{anyhow, Result};
-use chacha20::cipher::KeyIvInit;
+use anyhow::{Result, anyhow};
 use chacha20::XChaCha20;
+use chacha20::cipher::KeyIvInit;
 use hkdf::Hkdf;
 use sha2::Sha256;
 

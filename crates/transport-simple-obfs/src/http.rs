@@ -3,8 +3,8 @@ use std::io;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-use base64::engine::general_purpose::URL_SAFE;
 use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE;
 use rand::Rng as _;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use url::Url;
@@ -214,11 +214,11 @@ pub(crate) fn new_request(method: &str, url: &str, body: Vec<u8>) -> anyhow::Res
 
 fn request_uri(url: &Url) -> String {
     let mut result = if url.path().is_empty() { "/" } else { url.path() }.to_owned();
-    if let Some(query) = url.query() {
-        if !query.is_empty() {
-            result.push('?');
-            result.push_str(query);
-        }
+    if let Some(query) = url.query()
+        && !query.is_empty()
+    {
+        result.push('?');
+        result.push_str(query);
     }
     result
 }

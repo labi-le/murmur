@@ -1,7 +1,7 @@
 //! Capabilities: a signed delegation chain that grants its final custodian a
 //! rule set beyond the network's own rules.
 
-use crate::address::{controller, Address, ADDRESS_SIZE};
+use crate::address::{ADDRESS_SIZE, Address, controller};
 use crate::identity::{Identity, SIGNATURE_SIZE};
 use crate::rules::NetworkRule;
 

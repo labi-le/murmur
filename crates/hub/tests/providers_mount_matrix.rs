@@ -28,7 +28,7 @@ use murmur_adapter_outbound::direct::new_direct;
 use murmur_common::utils::ranges::IntRanges;
 use murmur_constant::adapters::Proxy;
 use murmur_constant::provider::interface::{Provider, ProviderType, ProxyProvider, VehicleType};
-use murmur_hub::route::server::{re_create_server, Config};
+use murmur_hub::route::server::{Config, re_create_server};
 use murmur_tunnel::tunnel;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;

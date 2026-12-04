@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 pub(crate) const ASCII_MODE_TOKEN_ASCII: &str = "ascii";
 pub(crate) const ASCII_MODE_TOKEN_ENTROPY: &str = "entropy";
@@ -83,11 +83,7 @@ fn normalize_ascii_mode_token(token: &str) -> Option<&'static str> {
 }
 
 fn single_direction_preference(token: &str) -> String {
-    if token == ASCII_MODE_TOKEN_ASCII {
-        "prefer_ascii".to_owned()
-    } else {
-        "prefer_entropy".to_owned()
-    }
+    if token == ASCII_MODE_TOKEN_ASCII { "prefer_ascii".to_owned() } else { "prefer_entropy".to_owned() }
 }
 
 #[cfg(test)]

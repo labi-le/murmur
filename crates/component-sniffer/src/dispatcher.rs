@@ -12,7 +12,7 @@ use murmur_constant::adapters::{PacketAdapter, PacketSender};
 use murmur_constant::dns::DNSMode;
 use murmur_constant::matcher::{DomainMatcher, IpMatcher};
 use murmur_constant::metadata::{Metadata, NetWork};
-use murmur_constant::sniffer::sniffer::{ReplaceDomain, Sniffer, Type, LIST};
+use murmur_constant::sniffer::sniffer::{LIST, ReplaceDomain, Sniffer, Type};
 use murmur_log::{debugln, errorln};
 use murmur_std_compat::net::Conn as NetConn;
 
@@ -100,17 +100,17 @@ fn need_more_data(err: &anyhow::Error) -> Option<usize> {
 impl Dispatcher {
     fn should_override(&self, metadata: &Metadata) -> bool {
         for matcher in &self.skip_dst_address {
-            if let Some(ip) = metadata.dst_ip {
-                if matcher.match_ip(ip) {
-                    return false;
-                }
+            if let Some(ip) = metadata.dst_ip
+                && matcher.match_ip(ip)
+            {
+                return false;
             }
         }
         for matcher in &self.skip_src_address {
-            if let Some(ip) = metadata.src_ip {
-                if matcher.match_ip(ip) {
-                    return false;
-                }
+            if let Some(ip) = metadata.src_ip
+                && matcher.match_ip(ip)
+            {
+                return false;
             }
         }
         if metadata.host.is_empty() && self.parse_pure_ip {

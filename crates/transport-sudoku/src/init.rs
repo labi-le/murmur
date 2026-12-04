@@ -47,10 +47,10 @@ pub fn client_aead_seed(key: &str) -> String {
     // 32-byte hex is ambiguous: it can be either a compressed public key or a
     // master private scalar. Official Sudoku runtime accepts public keys directly,
     // so when the bytes already decode as a point, preserve that point verbatim.
-    if b.len() == 32 {
-        if let Some(p) = decode_edwards_point(&b) {
-            return hex::encode(p.compress().to_bytes());
-        }
+    if b.len() == 32
+        && let Some(p) = decode_edwards_point(&b)
+    {
+        return hex::encode(p.compress().to_bytes());
     }
     if b.len() != 64 && b.len() != 32 {
         return key.to_owned();
@@ -78,10 +78,10 @@ pub fn server_aead_seed(key: &str) -> String {
     };
 
     // Prefer interpreting 32-byte hex as a public key point, to avoid accidental scalar parsing.
-    if b.len() == 32 {
-        if let Some(p) = decode_edwards_point(&b) {
-            return hex::encode(p.compress().to_bytes());
-        }
+    if b.len() == 32
+        && let Some(p) = decode_edwards_point(&b)
+    {
+        return hex::encode(p.compress().to_bytes());
     }
 
     // Fall back to client-side rules for private key materials / other formats.
@@ -104,8 +104,8 @@ pub fn gen_key_pair() -> Result<(String, String)> {
 #[cfg(test)]
 mod tests {
     use curve25519_dalek::Scalar;
-    use rand::rngs::OsRng;
     use rand::TryRngCore;
+    use rand::rngs::OsRng;
 
     use super::*;
 

@@ -13,7 +13,7 @@ use crate::iface::anet;
 use crate::iface::anet::interface::{interface_addrs_by_interface, interfaces as anet_interfaces};
 #[cfg(target_os = "android")]
 use crate::iface::anet::interface_android::{interface_addrs_by_interface, interfaces as anet_interfaces};
-use murmur_common::singledo::singledo::{new_single, Single};
+use murmur_common::singledo::singledo::{Single, new_single};
 use murmur_std_compat::net::Addr;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -193,10 +193,10 @@ impl Interface {
                 }
             }
 
-            if let Some(destination) = destination {
-                if addr.contains(&destination) {
-                    return Ok(*addr);
-                }
+            if let Some(destination) = destination
+                && addr.contains(&destination)
+            {
+                return Ok(*addr);
             }
         }
 

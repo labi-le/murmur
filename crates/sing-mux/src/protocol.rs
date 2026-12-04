@@ -3,7 +3,7 @@ use std::io;
 use rand::Rng;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
-use murmur_sing::metadata::{parse_socksaddr_host_port, Socksaddr, SOCKSADDR_SERIALIZER};
+use murmur_sing::metadata::{SOCKSADDR_SERIALIZER, Socksaddr, parse_socksaddr_host_port};
 
 pub const PROTOCOL_SMUX: u8 = 0;
 pub const PROTOCOL_YAMUX: u8 = 1;

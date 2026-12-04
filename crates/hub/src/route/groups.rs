@@ -11,10 +11,10 @@ use murmur_constant::adapters::{AdapterType, Proxy as CProxy, ProxyAdapter as CP
 use murmur_tunnel::tunnel;
 
 use super::common::{
-    as_proxy_group, as_select_able, get_escape_param, json_response, marshal_json_response, proxy_json_response,
-    status_only, Req, RespBody,
+    Req, RespBody, as_proxy_group, as_select_able, get_escape_param, json_response, marshal_json_response,
+    proxy_json_response, status_only,
 };
-use super::errors::{err_bad_request, err_not_found, HttpError};
+use super::errors::{HttpError, err_bad_request, err_not_found};
 use super::server::query_param;
 
 /// The `/group` mount. As in `proxies.rs`, the shared name lookup runs before the route and its
@@ -105,11 +105,11 @@ async fn get_group_delay(req: &Req, proxy: &Arc<dyn CProxy>) -> Response<RespBod
         return json_response(StatusCode::NOT_FOUND, &err_not_found());
     };
 
-    if let Some(select_able) = as_select_able(&*adapter) {
-        if proxy.type_() != AdapterType::SELECTOR {
-            select_able.force_set("");
-            cachefile::cache::cache().set_selected(&proxy.name(), "");
-        }
+    if let Some(select_able) = as_select_able(&*adapter)
+        && proxy.type_() != AdapterType::SELECTOR
+    {
+        select_able.force_set("");
+        cachefile::cache::cache().set_selected(&proxy.name(), "");
     }
 
     let query = req.uri().query().unwrap_or("");

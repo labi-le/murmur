@@ -1,7 +1,7 @@
 use std::net::{IpAddr, SocketAddr};
 use std::str::FromStr;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 pub const MAX_ADDRESSES: usize = 8;
 pub const NONCE_HEX_LENGTH: usize = 32;

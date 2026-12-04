@@ -109,8 +109,8 @@ fn build_random_request_header(host: &str, path_root: &str) -> Vec<u8> {
             let mut key_bytes = [0u8; 16];
             r.fill(&mut key_bytes);
             let ws_key = {
-                use base64::engine::general_purpose::STANDARD;
                 use base64::Engine as _;
+                use base64::engine::general_purpose::STANDARD;
                 STANDARD.encode(key_bytes)
             };
 
@@ -234,7 +234,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use tokio::io::{duplex, DuplexStream};
+    use tokio::io::{DuplexStream, duplex};
 
     use super::*;
 

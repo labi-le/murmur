@@ -15,14 +15,14 @@
 //! over to close on their error paths; whichever call consumed the conn is responsible for its own
 //! cleanup on error, and this file simply returns.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
 
-use murmur_adapter_inbound::addition::{with_in_name, with_special_rules, Addition};
+use murmur_adapter_inbound::addition::{Addition, with_in_name, with_special_rules};
 use murmur_adapter_inbound::packet::new_packet;
 use murmur_common::shared_conn::SharedConn;
 use murmur_common_net::io::{Acceptor, CancellableStream, Datagram, OldConnAsStream, Stream};
@@ -33,23 +33,23 @@ use murmur_constant::metadata::Type;
 use murmur_constant::tunnel::Tunnel;
 use murmur_listener_config::sudoku::SudokuServer;
 use murmur_listener_inner::tcp::handle_tcp;
-use murmur_listener_sing::sing::{new_listener_handler, ListenerConfig as SingListenerConfig, ListenerHandler};
+use murmur_listener_sing::sing::{ListenerConfig as SingListenerConfig, ListenerHandler, new_listener_handler};
 use murmur_log::{debugln, warnln};
 use murmur_transport::socks5::socks5;
 use murmur_transport_sudoku::config::{
-    default_config as sudoku_default_config, deref_bool, deref_int, normalize_table_type, resolve_padding,
-    ProtocolConfig,
+    ProtocolConfig, default_config as sudoku_default_config, deref_bool, deref_int, normalize_table_type,
+    resolve_padding,
 };
 use murmur_transport_sudoku::handshake::{
-    read_server_session, server_handshake, BufferedRecorderConn, SessionType, SuspiciousError,
+    BufferedRecorderConn, SessionType, SuspiciousError, read_server_session, server_handshake,
 };
 use murmur_transport_sudoku::httpmask_tunnel::{
-    new_http_mask_tunnel_server, new_http_mask_tunnel_server_with_fallback, HttpMaskTunnelServer,
+    HttpMaskTunnelServer, new_http_mask_tunnel_server, new_http_mask_tunnel_server_with_fallback,
 };
 use murmur_transport_sudoku::init::server_aead_seed;
 use murmur_transport_sudoku::multiplex_file::accept_multiplex_server;
 use murmur_transport_sudoku::tables::new_server_tables_with_custom_patterns;
-use murmur_transport_sudoku::uot::{read_datagram, UoTPacketConn};
+use murmur_transport_sudoku::uot::{UoTPacketConn, read_datagram};
 
 fn is_eof(err: &anyhow::Error) -> bool {
     err.downcast_ref::<std::io::Error>().is_some_and(|err| err.kind() == std::io::ErrorKind::UnexpectedEof)
@@ -143,12 +143,12 @@ impl Listener {
                 match err.downcast::<SuspiciousError>() {
                     Ok(SuspiciousError { err, conn: Some(wrapper) }) => {
                         warnln!("[Sudoku] suspicious handshake from {remote_addr}: {err}");
-                        if !fallback_addr.is_empty() {
-                            if let Ok(fb) = handle_tcp(Some(Arc::clone(&tunnel)), &fallback_addr, "").await {
-                                let mut fb_stream = OldConnAsStream(fb);
-                                relay_to_fallback(wrapper, &mut fb_stream).await;
-                                return;
-                            }
+                        if !fallback_addr.is_empty()
+                            && let Ok(fb) = handle_tcp(Some(Arc::clone(&tunnel)), &fallback_addr, "").await
+                        {
+                            let mut fb_stream = OldConnAsStream(fb);
+                            relay_to_fallback(wrapper, &mut fb_stream).await;
+                            return;
                         }
                     }
                     Ok(susp) => {

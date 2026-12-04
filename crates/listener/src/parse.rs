@@ -10,9 +10,9 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use anyhow::{Result, anyhow};
 use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Deserialize;
 use yaml_serde::{Mapping, Value};
 
@@ -20,7 +20,7 @@ use yaml_serde::{Mapping, Value};
 use crate::inbound::anytls::{AnyTLS, AnyTLSOption};
 use crate::inbound::auth::AuthUser;
 use crate::inbound::base::BaseOption;
-use crate::inbound::http::{HTTPOption, HTTP};
+use crate::inbound::http::{HTTP, HTTPOption};
 #[cfg(feature = "extra-protocols")]
 use crate::inbound::hysteria2::{Hysteria2, Hysteria2Option, Hysteria2RealmOption};
 #[cfg(feature = "extra-protocols")]
@@ -59,7 +59,7 @@ use crate::inbound::tun::{Tun, TunOption};
 use crate::inbound::tunnel::{Tunnel as TunnelInbound, TunnelOption};
 use crate::inbound::vless::{Vless, VlessOption, VlessUser, XHTTPConfig};
 use crate::inbound::vmess::{Vmess, VmessOption, VmessUser};
-use murmur_common::structure::structure::{new_decoder, Decoder, Option as StructureOption, DEFAULT_KEY_REPLACER};
+use murmur_common::structure::structure::{DEFAULT_KEY_REPLACER, Decoder, Option as StructureOption, new_decoder};
 use murmur_constant::listener::InboundListener;
 use murmur_listener_config::reality::{RealityConfig, RealityLimitFallback};
 

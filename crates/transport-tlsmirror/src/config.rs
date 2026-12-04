@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use async_trait::async_trait;
-use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use futures::future::BoxFuture;
 use rand::Rng as _;
 
@@ -167,10 +167,10 @@ pub fn decode_primary_key(value: &str) -> Result<Vec<u8>> {
     if value.is_empty() {
         return Err(anyhow::anyhow!("missing tlsmirror primary key"));
     }
-    if let Ok(key) = STANDARD.decode(value) {
-        if key.len() == 32 {
-            return Ok(key);
-        }
+    if let Ok(key) = STANDARD.decode(value)
+        && key.len() == 32
+    {
+        return Ok(key);
     }
     Err(anyhow::anyhow!("tlsmirror primary key must be standard base64 and decode to 32 bytes"))
 }

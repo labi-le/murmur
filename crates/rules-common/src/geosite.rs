@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::future::Future;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 use murmur_component_geodata::router::condition::DomainMatcher as GeoDomainMatcher;
 use murmur_component_geodata::{init, utils};

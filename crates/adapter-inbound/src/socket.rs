@@ -5,7 +5,7 @@ use murmur_constant::metadata::{Metadata, NetWork, Type};
 use murmur_std_compat::net::{Addr, TcpAddr};
 use murmur_transport::socks5::socks5;
 
-use super::addition::{apply_additions, with_in_addr, with_src_addr, Addition};
+use super::addition::{Addition, apply_additions, with_in_addr, with_src_addr};
 use super::util::parse_socks_addr;
 
 fn boxed_addr(addr: SocketAddr) -> Box<dyn Addr> {

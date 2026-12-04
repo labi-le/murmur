@@ -6,7 +6,7 @@ use parking_lot::Mutex;
 use crate::quic::Conn as QuicConn;
 use murmur_common::lru::{self, LruCache};
 
-use super::protocol::{Address, Packet, ATYP_NONE, PACKET_OVER_HEAD};
+use super::protocol::{ATYP_NONE, Address, PACKET_OVER_HEAD, Packet};
 
 /// A safe UDP relay packet size.
 ///

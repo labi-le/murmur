@@ -41,7 +41,7 @@
 use std::hint::black_box;
 use std::net::{IpAddr, Ipv4Addr};
 
-use criterion::{criterion_group, criterion_main, BatchSize, Criterion, Throughput};
+use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
 
 use murmur_constant::dns::DNSMode;
 use murmur_constant::metadata::{Metadata, NetWork, Type};

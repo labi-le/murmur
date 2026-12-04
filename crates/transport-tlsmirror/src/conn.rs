@@ -2,31 +2,31 @@ use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use bytes::Bytes;
-use chacha20::cipher::StreamCipher;
 use chacha20::XChaCha20;
+use chacha20::cipher::StreamCipher;
 use parking_lot::Mutex;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use murmur_common_net::deadline::conn::err_deadline_exceeded;
-use murmur_common_net::io::{old_addr_to_socket_addr, DeadlineToken, Stream as NetStream};
+use murmur_common_net::io::{DeadlineToken, Stream as NetStream, old_addr_to_socket_addr};
 use murmur_std_compat::net::{Addr, Conn as NetConn};
 
 use super::config::Config;
 use super::crypto::{
-    derive_encryption_key, new_decryptor, new_encryptor, new_sequence_watermark, Decryptor, Encryptor,
+    Decryptor, Encryptor, derive_encryption_key, new_decryptor, new_encryptor, new_sequence_watermark,
 };
-use super::mirror::{hrtb_hook, FnHook, MessageHook, MirrorConn, SharedConn, WriteTask};
+use super::mirror::{FnHook, MessageHook, MirrorConn, SharedConn, WriteTask, hrtb_hook};
 use super::padding::{pack_padding, unpack_padding};
 use super::record::{
-    duplicate_record, Record, MAX_TLS_RECORD_PAYLOAD, RECORD_TYPE_ALERT, RECORD_TYPE_APPLICATION_DATA,
+    MAX_TLS_RECORD_PAYLOAD, RECORD_TYPE_ALERT, RECORD_TYPE_APPLICATION_DATA, Record, duplicate_record,
 };
 
 pub(crate) const ERR_CARRIER_HANDSHAKE: &str = "tlsmirror: carrier handshake failed";
@@ -473,11 +473,7 @@ impl ConnInner {
     }
 
     fn addr_conn(&self) -> &SharedConn {
-        if self.is_server {
-            &self.mirror.client_conn
-        } else {
-            &self.mirror.server_conn
-        }
+        if self.is_server { &self.mirror.client_conn } else { &self.mirror.server_conn }
     }
 }
 

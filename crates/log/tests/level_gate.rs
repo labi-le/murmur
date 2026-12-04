@@ -24,7 +24,7 @@
 use std::fmt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use murmur_log::{debugln, enabled, infoln, set_level, subscribe, un_subscribe, LogLevel};
+use murmur_log::{LogLevel, debugln, enabled, infoln, set_level, subscribe, un_subscribe};
 
 static FORMATTED: AtomicUsize = AtomicUsize::new(0);
 

@@ -5,11 +5,11 @@ use murmur_quic::congestion;
 use murmur_quic::congestion::CongestionControl as _;
 use murmur_quic::monotime;
 
-use super::bandwidth::{bandwidth_from_delta, Bandwidth, INF_BANDWIDTH};
-use super::cubic::{new_cubic, Cubic};
+use super::bandwidth::{Bandwidth, INF_BANDWIDTH, bandwidth_from_delta};
+use super::cubic::{Cubic, new_cubic};
 use super::hybrid_slow_start::HybridSlowStart;
 use super::minmax::{max, min};
-use super::pacer::{new_pacer, Pacer};
+use super::pacer::{Pacer, new_pacer};
 
 const MAX_BURST_PACKETS: congestion::ByteCount = 3;
 /// Reno backoff factor.

@@ -1,8 +1,8 @@
 use portable_atomic::AtomicU64;
 use std::collections::HashMap;
 use std::io;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use arc_swap::ArcSwapOption;
@@ -11,12 +11,12 @@ use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
 
 use crate::padding::padding::PaddingFactory;
-use crate::skiplist::skiplist::{new_skip_list, SkipList};
+use crate::skiplist::skiplist::{SkipList, new_skip_list};
 use crate::util::routine::start_routine;
 use crate::util::type_::DialOutFunc;
 use murmur_common_net::io::Stream as NetStream;
 
-use super::session::{err_closed_pipe, Session};
+use super::session::{Session, err_closed_pipe};
 use super::stream::StreamConn;
 
 pub struct Client {

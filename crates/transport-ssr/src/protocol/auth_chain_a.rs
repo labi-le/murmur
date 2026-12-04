@@ -1,26 +1,26 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use bytes::{Buf as _, BufMut as _, BytesMut};
 use cipher::{InOutBuf, StreamCipher, StreamCipherError};
-use rand::rngs::OsRng;
 use rand::TryRngCore as _;
+use rand::rngs::OsRng;
 
 use crate::tools::buf_pool::append_rand_bytes;
 use crate::tools::crypto::hmac_md5;
 use crate::tools::random::XorShift128Plus;
-use murmur_common_net::io::Stream as NetStream;
 use murmur_common_net::EnhancePacketConn;
+use murmur_common_net::io::Stream as NetStream;
 use murmur_common_pool as pool;
 use murmur_log::warnln;
 use murmur_transport_shadowsocks::core::cipher::kdf;
 
 use super::base::{AuthData, Base, UserData};
 use super::protocol::{
-    err_auth_chain_chksum_error, err_auth_chain_length_error, err_ssr_crashing_blocked, get_data_length, register,
-    Protocol, ProtocolList,
+    Protocol, ProtocolList, err_auth_chain_chksum_error, err_auth_chain_length_error, err_ssr_crashing_blocked,
+    get_data_length, register,
 };
 use super::stream::Conn as ProtocolConn;
 

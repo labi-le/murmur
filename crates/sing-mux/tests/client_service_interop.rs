@@ -30,9 +30,9 @@ use tokio_util::sync::CancellationToken;
 
 use murmur_sing::metadata::Socksaddr;
 use murmur_sing::network::PacketConn;
-use murmur_sing_mux::client::{new_client, BrutalOptions, Dialed, Dialer, Options};
+use murmur_sing_mux::client::{BrutalOptions, Dialed, Dialer, Options, new_client};
 use murmur_sing_mux::protocol::{PROTOCOL_H2MUX, PROTOCOL_SMUX, PROTOCOL_YAMUX};
-use murmur_sing_mux::server::{new_service, Metadata, Service, ServiceHandler, ServiceOptions};
+use murmur_sing_mux::server::{Metadata, Service, ServiceHandler, ServiceOptions, new_service};
 use murmur_sing_mux::session::MuxConn;
 
 /// Hands out the one carrier it was built with and then refuses, so a test that asks for a second

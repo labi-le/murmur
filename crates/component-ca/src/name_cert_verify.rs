@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
-use rustls::pki_types::CertificateDer;
+use anyhow::{Result, anyhow};
 use rustls::RootCertStore;
+use rustls::pki_types::CertificateDer;
 
 use murmur_component_tls::utls::{TimeFn, X509Certificate};
 
@@ -57,13 +57,13 @@ mod tests {
     use std::sync::Arc;
 
     use chrono::{DateTime, Utc};
-    use rustls::pki_types::CertificateDer;
     use rustls::RootCertStore;
+    use rustls::pki_types::CertificateDer;
 
     use super::*;
     use crate::fingerprint::tests::{
-        cert_time, certificate, GOOGLE_LEAF, GOOGLE_LEAF_WITH_INVALID_HASH, GTS_INTERMEDIATE, GTS_ROOT,
-        LEAF_SERVER_NAME, SMIME_ROOT, WRONG_LEAF_SERVER_NAME,
+        GOOGLE_LEAF, GOOGLE_LEAF_WITH_INVALID_HASH, GTS_INTERMEDIATE, GTS_ROOT, LEAF_SERVER_NAME, SMIME_ROOT,
+        WRONG_LEAF_SERVER_NAME, cert_time, certificate,
     };
 
     fn roots_of(certs: &[&Arc<X509Certificate>]) -> Arc<RootCertStore> {

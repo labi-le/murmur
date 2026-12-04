@@ -6,16 +6,16 @@ use tokio_util::sync::CancellationToken;
 
 use crate::congestion::{set_brutal_congestion_controller, set_congestion_controller};
 use crate::extension_brutal::{
-    read_brutal_negotiation_response, write_brutal_negotiation_request, BRUTAL_NEGOTIATION_TIMEOUT,
+    BRUTAL_NEGOTIATION_TIMEOUT, read_brutal_negotiation_response, write_brutal_negotiation_request,
 };
 use crate::packet::new_association;
 use crate::protocol::{
-    metadata_addr, unspecified_addr, write_request, COMMAND_ASSOCIATE_DATAGRAM, COMMAND_ASSOCIATE_STREAM,
-    COMMAND_CONNECT,
+    COMMAND_ASSOCIATE_DATAGRAM, COMMAND_ASSOCIATE_STREAM, COMMAND_CONNECT, metadata_addr, unspecified_addr,
+    write_request,
 };
-use crate::state::{new_conn_state, ConnState, UdpMode};
+use crate::state::{ConnState, UdpMode, new_conn_state};
 use crate::stream_conn::new_quic_stream_conn;
-use murmur_common_net::io::{close_stream, StreamAsOldConn};
+use murmur_common_net::io::{StreamAsOldConn, close_stream};
 use murmur_constant::metadata::Metadata;
 use murmur_quic::jls::Conn as JlsConn;
 use murmur_std_compat::net::{Addr, Conn as NetConn, PacketConn};
@@ -94,10 +94,10 @@ impl Client {
         if inner.closed {
             return Err(err_closed().into());
         }
-        if let Some(conn) = &inner.conn {
-            if !conn.closed() {
-                return Ok(Arc::clone(conn));
-            }
+        if let Some(conn) = &inner.conn
+            && !conn.closed()
+        {
+            return Ok(Arc::clone(conn));
         }
         let Some(option) = &self.option else {
             return Err(anyhow::anyhow!("shadowquic: dial function is nil"));

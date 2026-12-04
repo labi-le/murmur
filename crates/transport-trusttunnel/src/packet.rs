@@ -5,14 +5,14 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 
 use murmur_compat::sing_buf::Buffer;
-use murmur_sing::metadata::{socksaddr_from_net, Socksaddr};
+use murmur_sing::metadata::{Socksaddr, socksaddr_from_net};
 use murmur_sing::network::{
     NetPacketReader, NetPacketWriter, NetworkPacketConn, PacketConn as SingPacketConn, PacketReadWaiter, PacketReader,
     PacketWriter, ReadWaitOptions, ReadWaitable,
 };
 use murmur_std_compat::net::{Addr, PacketConn as NetPacketConn, UdpAddr};
 
-use super::protocol::{build_padding_ip, parse16_bytes_ip, skip_n, BodyCursor, HttpConn, APP_NAME};
+use super::protocol::{APP_NAME, BodyCursor, HttpConn, build_padding_ip, parse16_bytes_ip, skip_n};
 
 fn take_array<const N: usize>(buffer: &mut Buffer) -> io::Result<[u8; N]> {
     buffer.read_bytes(N)?.try_into().map_err(|_| io::Error::new(io::ErrorKind::UnexpectedEof, "short udp header"))

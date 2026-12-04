@@ -1,10 +1,10 @@
 use std::io;
 use std::pin::Pin;
 use std::sync::LazyLock;
-use std::task::{ready, Context, Poll};
+use std::task::{Context, Poll, ready};
 
-use base64::engine::general_purpose::URL_SAFE;
 use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE;
 use chrono::Local;
 use rand::Rng as _;
 use tokio::io::{AsyncRead, AsyncWrite, BufReader, ReadBuf};
@@ -14,7 +14,7 @@ use murmur_common_net::io::{OldConnAsStream, Stream, StreamAsOldConn};
 use murmur_std_compat::net::Conn;
 
 use super::http::{
-    canonical_mime_header_key_strict, is_valid_header_value_byte, trim_string, valid_method, Header, Request,
+    Header, Request, canonical_mime_header_key_strict, is_valid_header_value_byte, trim_string, valid_method,
 };
 
 /// The buffered read-ahead size.
@@ -118,11 +118,11 @@ fn parse_request_uri(rawurl: &str) -> Option<(String, String)> {
         Url::parse(rawurl).ok()?
     };
     let mut uri = if parsed.path().is_empty() { "/" } else { parsed.path() }.to_owned();
-    if let Some(query) = parsed.query() {
-        if !query.is_empty() {
-            uri.push('?');
-            uri.push_str(query);
-        }
+    if let Some(query) = parsed.query()
+        && !query.is_empty()
+    {
+        uri.push('?');
+        uri.push_str(query);
     }
     let host = if rawurl.starts_with('/') {
         String::new()

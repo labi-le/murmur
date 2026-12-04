@@ -44,7 +44,7 @@ mod tests {
     use murmur_std_compat::net::{Addr, Conn as NetConn, Listener as NetListener, UdpAddr};
 
     use super::config::Config;
-    use super::conn::{dial, Conn};
+    use super::conn::{Conn, dial};
     use super::listener::listen;
 
     #[tokio::test]

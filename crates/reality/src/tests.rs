@@ -1,21 +1,21 @@
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use murmur_common_net::io::{close_stream, Stream};
+use murmur_common_net::io::{Stream, close_stream};
 
-use crate::client::{connect_reality_client, RealityClientConfig};
+use crate::RealityCloser;
+use crate::client::{RealityClientConfig, connect_reality_client};
 use crate::handshake::ClientHello;
 use crate::record::RecordLayer;
 use crate::server::{
-    reality_server_accept, within_max_time_diff, FallbackLimit, FallbackThrottle, RealityServerConfig, TokenBucket,
+    FallbackLimit, FallbackThrottle, RealityServerConfig, TokenBucket, reality_server_accept, within_max_time_diff,
 };
-use crate::suite::{hkdf_sha256_reality, CipherSuite};
+use crate::suite::{CipherSuite, hkdf_sha256_reality};
 use crate::wire::Writer;
-use crate::RealityCloser;
 
 fn keypair() -> ([u8; 32], [u8; 32]) {
     crate::suite::generate_x25519_keypair()

@@ -3,11 +3,11 @@ use std::sync::Arc;
 use anyhow::Result;
 use bytes::{Buf as _, BytesMut};
 
-use murmur_common_net::io::Stream;
 use murmur_common_net::EnhancePacketConn;
+use murmur_common_net::io::Stream;
 
 use super::base::Base;
-use super::protocol::{register, Protocol, ProtocolList};
+use super::protocol::{Protocol, ProtocolList, register};
 
 /// the `init` registering `origin`.
 pub(crate) fn init(list: &mut ProtocolList) {

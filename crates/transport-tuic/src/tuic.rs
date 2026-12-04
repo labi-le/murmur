@@ -12,8 +12,8 @@ pub type ClientOptionV4 = v4::client::ClientOption;
 pub type ClientOptionV5 = v5::client::ClientOption;
 
 pub use common::congestion::{DEFAULT_CONNECTION_RECEIVE_WINDOW, DEFAULT_STREAM_RECEIVE_WINDOW};
-pub use v4::protocol::gen_tkn;
 pub use v4::protocol::PACKET_OVER_HEAD as PACKET_OVER_HEAD_V4;
+pub use v4::protocol::gen_tkn;
 pub use v5::frag::MAX_FRAG_SIZE as MAX_FRAG_SIZE_V5;
 pub use v5::protocol::PACKET_OVER_HEAD as PACKET_OVER_HEAD_V5;
 

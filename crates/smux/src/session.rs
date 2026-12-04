@@ -14,20 +14,20 @@ use std::time::Duration;
 use anyhow::anyhow;
 use parking_lot::Mutex;
 use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
-use tokio::sync::{mpsc, oneshot, Mutex as AsyncMutex, Notify};
+use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use murmur_common_net::io::Stream as NetStream;
 
+use crate::Config;
 use crate::alloc::get_buffer;
 use crate::frame::{
-    encode_header, version_byte, Frame, RawHeader, UpdHeader, CMD_FIN, CMD_NOP, CMD_PSH, CMD_SYN, CMD_UPD, HEADER_SIZE,
-    SIZE_OF_UPD,
+    CMD_FIN, CMD_NOP, CMD_PSH, CMD_SYN, CMD_UPD, Frame, HEADER_SIZE, RawHeader, SIZE_OF_UPD, UpdHeader, encode_header,
+    version_byte,
 };
 use crate::shaper::{Class, ShaperQueue, WriteRequest};
-use crate::stream::{new_stream_shared, StreamShared};
-use crate::Config;
+use crate::stream::{StreamShared, new_stream_shared};
 
 const DEFAULT_ACCEPT_BACKLOG: usize = 1024;
 
@@ -380,11 +380,7 @@ async fn recv_loop(session: Arc<SessionInner>, mut read_half: ReadHalf<Box<dyn N
             }
             CMD_PSH => {
                 let len = hdr.length() as usize;
-                if len == 0 {
-                    true
-                } else {
-                    recv_psh(&session, &mut read_half, len, sid).await
-                }
+                if len == 0 { true } else { recv_psh(&session, &mut read_half, len, sid).await }
             }
             CMD_UPD => recv_upd(&session, &mut read_half, sid).await,
             _ => {

@@ -4,7 +4,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 
-use crate::inbound::base::{config_equal, option_to_string, upcast_config, Base, BaseOption};
+use crate::inbound::base::{Base, BaseOption, config_equal, option_to_string, upcast_config};
 use crate::inbound::jls::JLSConfig;
 use crate::inbound::kcptun::KcpTun;
 use crate::inbound::mux::MuxOption;
@@ -130,8 +130,8 @@ mod tests {
 
     use std::sync::{Arc, LazyLock};
 
-    use base64::engine::general_purpose::STANDARD;
     use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
     use rand::RngCore;
 
     use super::*;
@@ -140,7 +140,7 @@ mod tests {
         ShadowSocks as OutShadowSocks, ShadowSocksOption as OutShadowSocksOption,
     };
     use murmur_constant::adapters::ProxyAdapter;
-    use murmur_testsupport::{tls_fingerprint, HttpTestTunnel, REALITY_DEST};
+    use murmur_testsupport::{HttpTestTunnel, REALITY_DEST, tls_fingerprint};
     use murmur_transport_kcptun::client::MODE as KCPTUN_MODE;
     use murmur_transport_shadowtls::client::MODE as SHADOW_TLS_MODE;
 
@@ -316,7 +316,7 @@ mod tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         use murmur_transport_shadowsocks::shadowaead_2022::protocol::{
-            identity_subkey, psk_hash_blocks, AesBlockCipher, AES_BLOCK_SIZE,
+            AES_BLOCK_SIZE, AesBlockCipher, identity_subkey, psk_hash_blocks,
         };
 
         let inbound_options = ShadowSocksOption {

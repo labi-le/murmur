@@ -14,8 +14,8 @@ use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use murmur_common::utils::ranges::IntRanges;
-use murmur_common_net::io::{Datagram, Stream};
 use murmur_common_net::EnhancePacketConn;
+use murmur_common_net::io::{Datagram, Stream};
 use murmur_component::dialer::dialer::{
     DEFAULT_TCP_TIMEOUT as DIALER_DEFAULT_TCP_TIMEOUT, DEFAULT_UDP_TIMEOUT as DIALER_DEFAULT_UDP_TIMEOUT,
 };
@@ -519,7 +519,7 @@ mod tests {
     use async_trait::async_trait;
     use murmur_common::errors::error_is;
 
-    use super::{err_not_support, ErrNotSupport, PacketAdapter};
+    use super::{ErrNotSupport, PacketAdapter, err_not_support};
 
     #[test]
     fn err_not_support_survives_context_wrapping() {

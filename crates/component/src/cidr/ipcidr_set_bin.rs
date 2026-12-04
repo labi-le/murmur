@@ -1,7 +1,7 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-use super::ipcidr_set::{addr_as16, addr_from16_unmap, ip_range_from, IpCidrSet};
+use super::ipcidr_set::{IpCidrSet, addr_as16, addr_from16_unmap, ip_range_from};
 
 /// The largest range count a serialized set may declare; far past any real IP-CIDR rule set, so a
 /// larger count is a malformed payload rather than work to do.
@@ -65,7 +65,7 @@ mod tests {
     use tokio::io::AsyncWriteExt;
 
     use super::read_ip_cidr_set;
-    use crate::cidr::ipcidr_set::{addr_as16, IpCidrSet};
+    use crate::cidr::ipcidr_set::{IpCidrSet, addr_as16};
 
     async fn stream_of(ranges: &[(Ipv4Addr, Ipv4Addr)]) -> Vec<u8> {
         let mut buf = Vec::new();

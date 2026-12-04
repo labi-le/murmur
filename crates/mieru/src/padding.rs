@@ -341,12 +341,14 @@ mod tests {
     #[test]
     fn a_zero_cap_produces_no_padding() {
         assert!(new_padding(&ascii_opts(0, 0)).is_empty());
-        assert!(new_padding(&PaddingOpts {
-            max_len: 0,
-            ascii: None,
-            entropy: Some(EntropyPaddingOpts { existing_data: vec![1, 2, 3], target_probability: 0.3 }),
-        })
-        .is_empty());
+        assert!(
+            new_padding(&PaddingOpts {
+                max_len: 0,
+                ascii: None,
+                entropy: Some(EntropyPaddingOpts { existing_data: vec![1, 2, 3], target_probability: 0.3 }),
+            })
+            .is_empty()
+        );
     }
 
     #[test]

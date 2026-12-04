@@ -11,24 +11,24 @@
 
 use portable_atomic::AtomicU64;
 use std::io;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use tokio::sync::{mpsc, Mutex as TokioMutex};
+use tokio::sync::{Mutex as TokioMutex, mpsc};
 
 use murmur_adapter_inbound as inbound;
 use murmur_common_net::deadline::conn::err_deadline_exceeded;
-use murmur_common_net::deadline::pipe::{make_pipe_deadline, CloseSignal, PipeDeadline};
+use murmur_common_net::deadline::pipe::{CloseSignal, PipeDeadline, make_pipe_deadline};
 use murmur_common_pool as pool;
 use murmur_constant::adapters::{UDPPacket, WriteBack};
 use murmur_constant::dns::DNSMode;
 use murmur_constant::metadata::Type;
 use murmur_constant::tunnel::Tunnel;
 use murmur_constant::version::PROJECT_NAME;
-use murmur_std_compat::net::{deadline_time, Addr, PacketConn};
+use murmur_std_compat::net::{Addr, PacketConn, deadline_time};
 use murmur_transport::socks5::socks5;
 
 const INNER_UDP_QUEUE_SIZE: usize = 128;

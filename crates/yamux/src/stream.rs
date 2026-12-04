@@ -1,8 +1,8 @@
 use std::collections::VecDeque;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::task::{Context, Poll, Waker};
 
 use bytes::{Buf, Bytes};
@@ -10,8 +10,8 @@ use parking_lot::Mutex;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::OwnedSemaphorePermit;
 
-use crate::error::{err_stream_closed, stream_error, ErrInfo};
-use crate::frame::{Header, FLAG_ACK, FLAG_FIN, FLAG_RST, FLAG_SYN, HEADER_SIZE, TYPE_DATA, TYPE_WINDOW_UPDATE};
+use crate::error::{ErrInfo, err_stream_closed, stream_error};
+use crate::frame::{FLAG_ACK, FLAG_FIN, FLAG_RST, FLAG_SYN, HEADER_SIZE, Header, TYPE_DATA, TYPE_WINDOW_UPDATE};
 use crate::session::SessionCore;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

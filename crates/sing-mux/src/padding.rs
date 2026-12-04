@@ -218,7 +218,7 @@ pub fn new_padding_conn(conn: Box<dyn MuxConn>) -> Box<dyn MuxConn> {
 
 #[cfg(test)]
 mod tests {
-    use tokio::io::{duplex, AsyncReadExt, AsyncWriteExt};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 
     use super::*;
 

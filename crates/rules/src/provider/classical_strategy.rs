@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 use murmur_constant::metadata::Metadata;
 use murmur_constant::provider::interface::RuleBehavior;
 use murmur_constant::rule::{Rule, RuleMatchHelper};
 use murmur_log::warnln;
-use murmur_rules_common::base::{parse_rule_payload, ParseRuleFunc};
+use murmur_rules_common::base::{ParseRuleFunc, parse_rule_payload};
 
 use super::provider::RuleStrategy;
 

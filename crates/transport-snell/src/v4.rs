@@ -5,7 +5,7 @@ use std::future::poll_fn;
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::task::{ready, Context, Poll};
+use std::task::{Context, Poll, ready};
 use std::time::{Duration, Instant};
 
 use rand::rngs::OsRng;
@@ -17,7 +17,7 @@ use murmur_transport_shadowsocks::shadowaead::cipher::Aead;
 use murmur_transport_shadowsocks::shadowaead::stream::ErrZeroChunk;
 
 use super::cipher::{aes_gcm, snell_kdf};
-use super::snell::{poll_read_full, poll_write_once, to_io_error, unexpected_eof_error, MAX_LENGTH};
+use super::snell::{MAX_LENGTH, poll_read_full, poll_write_once, to_io_error, unexpected_eof_error};
 
 pub(crate) const V4_SALT_SIZE: usize = 16;
 pub(crate) const V4_NONCE_SIZE: usize = 12;
@@ -894,9 +894,9 @@ mod tests {
 
     use super::*;
     use crate::snell::{
-        packet_conn, write_header_with_reuse, write_packet, write_packet_response, PacketConnConn, PacketFrameWriter,
-        Snell, SnellConn, COMMAND_CONNECT, COMMAND_CONNECT_V2, COMMAND_ERROR, COMMAND_TUNNEL, COMMOND_UDP_FORWARD,
-        MAX_LENGTH, VERSION1, VERSION2, VERSION4,
+        COMMAND_CONNECT, COMMAND_CONNECT_V2, COMMAND_ERROR, COMMAND_TUNNEL, COMMOND_UDP_FORWARD, MAX_LENGTH,
+        PacketConnConn, PacketFrameWriter, Snell, SnellConn, VERSION1, VERSION2, VERSION4, packet_conn,
+        write_header_with_reuse, write_packet, write_packet_response,
     };
 
     /// An in-memory pipe stand-in.

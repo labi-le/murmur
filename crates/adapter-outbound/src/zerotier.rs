@@ -80,11 +80,11 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, SystemTime};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use murmur_common::net::Datagram;
 use murmur_component::dialer::dialer::new_dialer;
-use murmur_component::dialer::options::{with_net_dialer, with_resolver, NetDialer, Option as DialerOption};
+use murmur_component::dialer::options::{NetDialer, Option as DialerOption, with_net_dialer, with_resolver};
 use murmur_component::iface::anet;
 use murmur_component::iface::iface::interfaces;
 use murmur_component::resolver::resolver::default_resolver;
@@ -95,24 +95,24 @@ use murmur_constant::metadata::Metadata;
 use murmur_constant::path::PATH;
 use murmur_dns::resolver::PARSE_NAME_SERVER;
 use murmur_log::{debugln, errorln, infoln, warnln};
-use murmur_zerotier::address::{is_ad_hoc_network_id, parse_network_id, Address};
+use murmur_zerotier::address::{Address, is_ad_hoc_network_id, parse_network_id};
 use murmur_zerotier::identity::Identity;
-use murmur_zerotier::network_config::{NetworkConfigData, DEFAULT_NETWORK_MTU, MAX_NETWORK_MTU, MIN_NETWORK_MTU};
+use murmur_zerotier::network_config::{DEFAULT_NETWORK_MTU, MAX_NETWORK_MTU, MIN_NETWORK_MTU, NetworkConfigData};
 use murmur_zerotier::node::{
-    Event, EventType, FileStore, NetworkAuthenticationInfo, NetworkStatus, Node, NodeError, NodeHost, PeerRole,
-    PeerRoute, ANY_LOCAL_SOCKET,
+    ANY_LOCAL_SOCKET, Event, EventType, FileStore, NetworkAuthenticationInfo, NetworkStatus, Node, NodeError, NodeHost,
+    PeerRole, PeerRoute,
 };
 use murmur_zerotier::packet::{MAX_PHYSICAL_MTU, MIN_PHYSICAL_MTU};
 use murmur_zerotier::wire::{UdpWire, WirePath};
-use murmur_zerotier::world::{parse_orbit, World};
+use murmur_zerotier::world::{World, parse_orbit};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tokio::sync::{mpsc, oneshot, watch, Mutex as AsyncMutex, Notify};
+use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter};
-use super::util::ip_stack::{new_ip_stack, IpStack, IpStackOption};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
+use super::util::ip_stack::{IpStack, IpStackOption, new_ip_stack};
 use super::util::resolve_ip_with_resolver;
 use super::zerotier_link::Link;
 
@@ -933,10 +933,10 @@ async fn run_runtime(
         let next_maintenance = node.process_background_tasks(now);
         node.run_callbacks();
         // A reader that has stopped means the transmit half is dead: report it and stop draining.
-        if stack.as_ref().is_some_and(|installed| report_stopped_reader(installed, &shared)) {
-            if let Some(stopped) = stack.take() {
-                stacks.retired.push(stopped.stop());
-            }
+        if stack.as_ref().is_some_and(|installed| report_stopped_reader(installed, &shared))
+            && let Some(stopped) = stack.take()
+        {
+            stacks.retired.push(stopped.stop());
         }
         // What the stack transmitted becomes ZeroTier frames.
         if let Some(installed) = stack.as_ref() {
@@ -1713,10 +1713,11 @@ impl Datagram for ValidatedDatagram {
 fn effective_mtu(config: &NetworkConfigData, configured: i32) -> u32 {
     let mut mtu = if config.mtu == 0 { DEFAULT_NETWORK_MTU } else { config.mtu };
     mtu = mtu.clamp(MIN_NETWORK_MTU, MAX_NETWORK_MTU);
-    if let Ok(configured) = u32::try_from(configured) {
-        if configured != 0 && configured < mtu {
-            mtu = configured;
-        }
+    if let Ok(configured) = u32::try_from(configured)
+        && configured != 0
+        && configured < mtu
+    {
+        mtu = configured;
     }
     mtu
 }
@@ -1934,11 +1935,11 @@ mod tests {
     use murmur_constant_features::WITH_GVISOR;
     use murmur_std_compat::net::{Conn as NetConn, PacketConn as NetPacketConn};
     use murmur_zerotier::dictionary::{append_dictionary_entry, append_dictionary_uint};
-    use murmur_zerotier::frame::{Frame, FrameDestination, ETHER_TYPE_ARP, ETHER_TYPE_IPV4};
-    use murmur_zerotier::mac::{mac_for_address, Mac};
-    use murmur_zerotier::network_config::{NetworkType, NETWORK_CONFIG_VERSION};
+    use murmur_zerotier::frame::{ETHER_TYPE_ARP, ETHER_TYPE_IPV4, Frame, FrameDestination};
+    use murmur_zerotier::mac::{Mac, mac_for_address};
+    use murmur_zerotier::network_config::{NETWORK_CONFIG_VERSION, NetworkType};
     use murmur_zerotier::node::peer::path_scope;
-    use murmur_zerotier::node::{network_state_name, StateStore};
+    use murmur_zerotier::node::{StateStore, network_state_name};
 
     use super::*;
 
@@ -2107,7 +2108,9 @@ mod tests {
             "ZeroTier primary and secondary ports must differ"
         );
         assert_eq!(
-            failure("orbit:\n  - world: 8056c2e21c000001\n    seed: 0f1b56d269\n  - world: 8056c2e21c000001\n    seed: 0f1b56d269\n"),
+            failure(
+                "orbit:\n  - world: 8056c2e21c000001\n    seed: 0f1b56d269\n  - world: 8056c2e21c000001\n    seed: 0f1b56d269\n"
+            ),
             "duplicate ZeroTier orbit world 8056c2e21c000001"
         );
         assert_eq!(

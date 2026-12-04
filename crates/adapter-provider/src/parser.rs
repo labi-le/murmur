@@ -2,20 +2,20 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use serde::Deserialize;
 use yaml_serde::Mapping;
 
-use murmur_common::structure::structure::{new_decoder, Decoder as StructureDecoder, Option as StructureOption};
+use murmur_common::structure::structure::{Decoder as StructureDecoder, Option as StructureOption, new_decoder};
 use murmur_common::utils::ranges::new_unsigned_ranges;
-use murmur_component_resource::vehicle::{FileVehicle, HTTPVehicle, DEFAULT_HTTP_TIMEOUT};
+use murmur_component_resource::vehicle::{DEFAULT_HTTP_TIMEOUT, FileVehicle, HTTPVehicle};
 use murmur_constant::path::PATH;
 use murmur_constant::provider::interface::{ProxyProvider, Vehicle};
 use murmur_constant::tunnel::Tunnel;
 
 use super::healthcheck::new_health_check;
 use super::override_::OverrideSchema;
-use super::provider::{new_proxies_parser, InlineProvider, ProxySetProvider};
+use super::provider::{InlineProvider, ProxySetProvider, new_proxies_parser};
 
 const ERR_VEHICLE_TYPE: &str = "unsupport vehicle type";
 

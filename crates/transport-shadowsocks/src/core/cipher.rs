@@ -2,15 +2,15 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, LazyLock};
 
-use anyhow::{anyhow, Error, Result};
+use anyhow::{Error, Result, anyhow};
 use md5::{Digest, Md5};
 
 use crate::shadowaead::{cipher as aead_cipher, packet as aead_packet, stream as aead_stream};
 use crate::shadowstream::{
     chacha20 as stream_chacha20, cipher as stream_cipher, packet as stream_packet, stream as stream_stream,
 };
-use murmur_common_net::io::{OldConnAsStream, Stream as NetStream, StreamAsOldConn};
 use murmur_common_net::EnhancePacketConn;
+use murmur_common_net::io::{OldConnAsStream, Stream as NetStream, StreamAsOldConn};
 use murmur_std_compat::net::Conn as NetConn;
 
 pub trait StreamConnCipher: Send + Sync {

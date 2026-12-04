@@ -4,7 +4,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 
-use crate::inbound::base::{config_equal, option_to_string, upcast_config, Base, BaseOption};
+use crate::inbound::base::{Base, BaseOption, config_equal, option_to_string, upcast_config};
 use crate::inbound::jls::JLSConfig;
 use crate::inbound::mekya::MekyaConfig;
 use crate::inbound::mkcp::MKCPConfig;
@@ -164,8 +164,8 @@ mod tests {
     };
     use murmur_constant::adapters::ProxyAdapter as CProxyAdapter;
     use murmur_testsupport::{
-        ech_config_base64, ech_key_pem, tls_auth_certificate, tls_auth_private_key, tls_certificate, tls_fingerprint,
-        tls_private_key, HttpTestTunnel, HTTP_PATH, REALITY_DEST, REALITY_REAL_DIAL, USER_UUID,
+        HTTP_PATH, HttpTestTunnel, REALITY_DEST, REALITY_REAL_DIAL, USER_UUID, ech_config_base64, ech_key_pem,
+        tls_auth_certificate, tls_auth_private_key, tls_certificate, tls_fingerprint, tls_private_key,
     };
     use murmur_transport_tlsmirror::config::RECOMMENDED_EXPLICIT_NONCE_CIPHER_SUITES;
 

@@ -1,10 +1,10 @@
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use tokio_util::sync::CancellationToken;
 
-use murmur_adapter_inbound::addition::{with_special_proxy, Addition};
+use murmur_adapter_inbound::addition::{Addition, with_special_proxy};
 use murmur_adapter_inbound::socket::new_socket;
 use murmur_common_net::io::{Acceptor, Stream};
 use murmur_constant::listener::{InboundListenConfig, Listener as ConstListener};

@@ -150,13 +150,19 @@ pub static FIREFOX_UA: std::sync::LazyLock<String> = std::sync::LazyLock::new(||
     )
 });
 pub static SAFARI_UA: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    format!("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/{} Safari/605.1.15", safari_version())
+    format!(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/{} Safari/605.1.15",
+        safari_version()
+    )
 });
 
 /// Chromium browsers.
 pub static ANCHORED_CHROME_VERSION: std::sync::LazyLock<i64> = std::sync::LazyLock::new(chrome_version);
 pub static CHROME_UA: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    format!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{0}.0.0.0 Safari/537.36", *ANCHORED_CHROME_VERSION)
+    format!(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{0}.0.0.0 Safari/537.36",
+        *ANCHORED_CHROME_VERSION
+    )
 });
 pub static CHROME_UACH: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| get_greased_ch_ua(*ANCHORED_CHROME_VERSION, "chrome"));
@@ -221,7 +227,9 @@ fn apply_masqueraded_headers(header: &mut http::HeaderMap, browser: &str, varian
                         "accept",
                         "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
                     ),
-                    "firefox" | "safari" => set(header, "accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"),
+                    "firefox" | "safari" => {
+                        set(header, "accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+                    }
                     _ => {}
                 }
             }

@@ -1,12 +1,12 @@
 //! WireGuard's noise primitives: `HASH`, `MAC`, the `KDF_n` family and the transport AEAD,
 //! implementing the protocol's byte-for-byte definitions.
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use blake2::digest::consts::U16;
 use blake2::digest::{Digest, FixedOutput, KeyInit, Mac};
 use blake2::{Blake2s256, Blake2sMac};
-use chacha20poly1305::aead::{Aead as _, Payload};
 use chacha20poly1305::ChaCha20Poly1305;
+use chacha20poly1305::aead::{Aead as _, Payload};
 
 pub const HASH_SIZE: usize = 32;
 pub const MAC_SIZE: usize = 16;

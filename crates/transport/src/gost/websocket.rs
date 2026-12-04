@@ -19,7 +19,7 @@ use murmur_common_net::io::{OldConnAsStream, Stream, StreamAsOldConn};
 use murmur_component_ca as ca;
 use murmur_component_ech as ech;
 use murmur_std_compat::net::Conn as NetConn;
-use murmur_transport_vmess::websocket::{stream_websocket_conn_public, WebsocketConfig};
+use murmur_transport_vmess::websocket::{WebsocketConfig, stream_websocket_conn_public};
 
 #[derive(Clone, Debug, Default)]
 pub struct Option {
@@ -137,10 +137,10 @@ pub async fn new_gost_websocket(
             private_key: option.private_key.clone(),
         })?;
 
-        if let Some(host) = header_get(&config.headers, "Host") {
-            if !host.is_empty() {
-                host.clone_into(&mut tls_config.server_name);
-            }
+        if let Some(host) = header_get(&config.headers, "Host")
+            && !host.is_empty()
+        {
+            host.clone_into(&mut tls_config.server_name);
         }
 
         config.tls_config = Some(Arc::new(tls_config));

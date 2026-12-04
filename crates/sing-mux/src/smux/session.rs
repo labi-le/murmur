@@ -13,23 +13,23 @@
 //! strand the window.
 
 use portable_atomic::AtomicI64;
-use std::collections::hash_map::Entry;
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::io;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use bytes::Bytes;
 use parking_lot::Mutex as SyncMutex;
-use tokio::io::{split, AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
-use tokio::sync::{mpsc, oneshot, Mutex as AsyncMutex, Notify};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf, split};
+use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::session::{MuxConn, MuxStream, Session};
 
-use super::frame::{decode_header, encode_header, Cmd, Frame, HEADER_SIZE};
+use super::frame::{Cmd, Frame, HEADER_SIZE, decode_header, encode_header};
 use super::stream::SmuxStreamHandle;
 
 const ACCEPT_BACKLOG: usize = 1024;
@@ -356,11 +356,7 @@ impl Session for SmuxSession {
     }
 
     fn num_streams(&self) -> usize {
-        if self.inner.closed.load(Ordering::Acquire) {
-            0
-        } else {
-            self.inner.streams.lock().len()
-        }
+        if self.inner.closed.load(Ordering::Acquire) { 0 } else { self.inner.streams.lock().len() }
     }
 
     async fn close(&self) -> io::Result<()> {

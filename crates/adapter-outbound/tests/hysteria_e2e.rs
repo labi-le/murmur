@@ -23,12 +23,12 @@
 )]
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use murmur_adapter_outbound::hysteria::Hysteria;
-use murmur_component_ca::keypair::{new_random_tls_key_pair, x509_key_pair, KeyPairType};
+use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair, x509_key_pair};
 use murmur_component_tls::utls;
 use murmur_constant::adapters::ProxyAdapter as CProxyAdapter;
 use murmur_constant::metadata::{Metadata, NetWork};

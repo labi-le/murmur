@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::SystemTime;
 
-use crate::address::{is_ad_hoc_network_id, Address};
+use crate::address::{Address, is_ad_hoc_network_id};
 use crate::capability::Capability;
 use crate::frame::{Frame, MulticastGroup};
 use crate::mac::Mac;

@@ -1,23 +1,23 @@
 use std::sync::{Arc, OnceLock};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use tokio_util::sync::CancellationToken;
 
 use murmur_common_net::deadline::pipe_sing::pipe;
-use murmur_common_net::io::{close_stream, OldConnAsStream, Stream, StreamAsOldConn};
+use murmur_common_net::io::{OldConnAsStream, Stream, StreamAsOldConn, close_stream};
 use murmur_component_ca as ca;
 use murmur_component_tls::utls;
 use murmur_std_compat::net::Conn as NetConn;
 
-use super::config::{decode_primary_key, ClientConfig};
-use super::conn::{new_hidden_conn, Conn, ERR_CARRIER_HANDSHAKE};
+use super::config::{ClientConfig, decode_primary_key};
+use super::conn::{Conn, ERR_CARRIER_HANDSHAKE, new_hidden_conn};
 use super::enrollment::{
-    derive_enrollment_server_identifier, is_connection_enrollment_bypassed, is_loopback_protection_enabled,
-    verify_connection_enrollment, DialCtx,
+    DialCtx, derive_enrollment_server_identifier, is_connection_enrollment_bypassed, is_loopback_protection_enabled,
+    verify_connection_enrollment,
 };
-use super::mirror::{hrtb_hook, new_mirror_conn, FnHook, MessageHook, SharedConn};
+use super::mirror::{FnHook, MessageHook, SharedConn, hrtb_hook, new_mirror_conn};
 use super::record::Record;
-use super::traffic::{run_traffic_generator, traffic_generator_waits_for_ready, SharedConn as TrafficSharedConn};
+use super::traffic::{SharedConn as TrafficSharedConn, run_traffic_generator, traffic_generator_waits_for_ready};
 
 // NOT cancel-safe: a dropped future leaves the mirror and its carrier tasks running; only the
 // cancellation arms close the hidden conn.
@@ -90,11 +90,12 @@ pub async fn dial(ctx: &DialCtx, raw_conn: Box<dyn Stream>, cfg: ClientConfig) -
 
     run_carrier_traffic(ctx, &hidden, carrier_tls, carrier_alpn, &cfg).await?;
 
-    if cfg.config.connection_enrolment.is_some() && !is_connection_enrollment_bypassed(ctx) {
-        if let Err(err) = verify_connection_enrollment(&hidden, ctx, &cfg).await {
-            let _ = hidden.close();
-            return Err(err);
-        }
+    if cfg.config.connection_enrolment.is_some()
+        && !is_connection_enrollment_bypassed(ctx)
+        && let Err(err) = verify_connection_enrollment(&hidden, ctx, &cfg).await
+    {
+        let _ = hidden.close();
+        return Err(err);
     }
     Ok(hidden)
 }
@@ -172,11 +173,11 @@ async fn handshake_carrier(
     let (fingerprint, ok) = utls::get_fingerprint(&cfg.client_fingerprint);
     if ok {
         let mut tls_config = tls_config;
-        if let Some(ech) = &cfg.ech {
-            if let Err(err) = ech.client_handle_utls(ctx, &mut tls_config).await {
-                let _ = hidden.close();
-                return Err(err);
-            }
+        if let Some(ech) = &cfg.ech
+            && let Err(err) = ech.client_handle_utls(ctx, &mut tls_config).await
+        {
+            let _ = hidden.close();
+            return Err(err);
         }
         let mut u_conn = utls::uclient(tls_side, Arc::new(tls_config), fingerprint);
         if let Err(err) = u_conn.handshake_context(ctx.token()).await {
@@ -187,11 +188,11 @@ async fn handshake_carrier(
         Ok((Box::new(StreamAsOldConn::new(u_conn)), alpn))
     } else {
         let mut tls_config = tls_config;
-        if let Some(ech) = &cfg.ech {
-            if let Err(err) = ech.client_handle(ctx, &mut tls_config).await {
-                let _ = hidden.close();
-                return Err(err);
-            }
+        if let Some(ech) = &cfg.ech
+            && let Err(err) = ech.client_handle(ctx, &mut tls_config).await
+        {
+            let _ = hidden.close();
+            return Err(err);
         }
         let tls_conn = utls::client(tls_side, Arc::new(tls_config));
         if let Err(err) = tls_conn.handshake_context(ctx.token()).await {
@@ -271,11 +272,11 @@ mod tests {
     use tokio::sync::oneshot;
 
     use crate::config::{
-        generate_primary_key, Config, TimeSpec, TrafficGenerator, TrafficHeader, TrafficStep, TrafficTransferCandidate,
-        TransportLayerPadding,
+        Config, TimeSpec, TrafficGenerator, TrafficHeader, TrafficStep, TrafficTransferCandidate,
+        TransportLayerPadding, generate_primary_key,
     };
     use crate::server::serve_conn_ready;
-    use murmur_component_ca::keypair::{new_random_tls_key_pair, x509_key_pair, KeyPairType};
+    use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair, x509_key_pair};
 
     use super::*;
 
@@ -464,11 +465,11 @@ mod tests {
                 .await
                 .unwrap_or_else(|_| panic!("client write {i} timed out"))
                 .expect("client write");
-            if i == 0 {
-                if let Some(min_delay) = first_write_delay_at_least {
-                    let elapsed = start.elapsed();
-                    assert!(elapsed >= min_delay, "first write returned too soon: {elapsed:?}");
-                }
+            if i == 0
+                && let Some(min_delay) = first_write_delay_at_least
+            {
+                let elapsed = start.elapsed();
+                assert!(elapsed >= min_delay, "first write returned too soon: {elapsed:?}");
             }
             let mut buf = vec![0u8; size];
             tokio::time::timeout(Duration::from_secs(10), client.read_exact(&mut buf))

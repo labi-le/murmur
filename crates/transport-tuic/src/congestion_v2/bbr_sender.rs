@@ -10,18 +10,18 @@ use std::time::Duration;
 use rand::Rng;
 
 use murmur_quic::congestion::{
-    AckedPacketInfo, ByteCount, CongestionControl, CongestionControlEx, LostPacketInfo, PacketNumber, RttStatsProvider,
-    MAX_CONGESTION_WINDOW_PACKETS, MAX_PACKET_BUFFER_SIZE, PACKETS_PER_CONNECTION_ID,
+    AckedPacketInfo, ByteCount, CongestionControl, CongestionControlEx, LostPacketInfo, MAX_CONGESTION_WINDOW_PACKETS,
+    MAX_PACKET_BUFFER_SIZE, PACKETS_PER_CONNECTION_ID, PacketNumber, RttStatsProvider,
 };
 use murmur_quic::monotime;
 
-use super::bandwidth::{bandwidth_from_delta, Bandwidth, BYTES_PER_SECOND, INF_BANDWIDTH};
+use super::bandwidth::{BYTES_PER_SECOND, Bandwidth, INF_BANDWIDTH, bandwidth_from_delta};
 use super::bandwidth_sampler::{
-    new_bandwidth_sampler, BandwidthSampler, CongestionEventSample, RoundTripCount, SendTimeState, INF_RTT,
+    BandwidthSampler, CongestionEventSample, INF_RTT, RoundTripCount, SendTimeState, new_bandwidth_sampler,
 };
 use super::minmax::{max, min};
 use super::pacer::Pacer;
-use super::windowed_filter::{max_filter, new_windowed_filter, WindowedFilter};
+use super::windowed_filter::{WindowedFilter, max_filter, new_windowed_filter};
 
 pub(crate) const MIN_BPS: ByteCount = 65536; // 64 KB/s
 
@@ -497,11 +497,7 @@ impl BbrSender {
             return Duration::from_millis(100);
         };
         let min_rtt = rtt_stats.min_rtt();
-        if min_rtt.is_zero() {
-            Duration::from_millis(100)
-        } else {
-            min_rtt
-        }
+        if min_rtt.is_zero() { Duration::from_millis(100) } else { min_rtt }
     }
 
     /// Computes the target congestion window using the specified gain.

@@ -1,7 +1,7 @@
 //! Rust has no import-time side effects, so [`init`] is exported instead: callers must invoke it
 //! once at startup, before the first `geodata::get_geo_data_loader` call, to register this loader.
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 use crate::geodata::register_geo_data_loader_implementation_creator;
 use crate::geodataproto::LoaderImplementation;

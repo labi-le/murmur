@@ -12,7 +12,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Once};
 use std::time::Duration;
 
-use anyhow::{anyhow, Error, Result};
+use anyhow::{Error, Result, anyhow};
 use async_trait::async_trait;
 use parking_lot::{Mutex, RwLock};
 use rand::Rng;
@@ -956,8 +956,28 @@ impl TcpHeader {
         let Some(header) = data.first_chunk::<20>() else {
             return tcp;
         };
-        let [src_hi, src_lo, dst_hi, dst_lo, seq_0, seq_1, seq_2, seq_3, ack_0, ack_1, ack_2, ack_3, offset_and_ns, flags, window_hi, window_lo, checksum_hi, checksum_lo, urgent_hi, urgent_lo] =
-            *header;
+        let [
+            src_hi,
+            src_lo,
+            dst_hi,
+            dst_lo,
+            seq_0,
+            seq_1,
+            seq_2,
+            seq_3,
+            ack_0,
+            ack_1,
+            ack_2,
+            ack_3,
+            offset_and_ns,
+            flags,
+            window_hi,
+            window_lo,
+            checksum_hi,
+            checksum_lo,
+            urgent_hi,
+            urgent_lo,
+        ] = *header;
 
         tcp.src_port = u16::from_be_bytes([src_hi, src_lo]);
         tcp.dst_port = u16::from_be_bytes([dst_hi, dst_lo]);
@@ -1103,7 +1123,7 @@ mod iptables {
     use std::os::fd::OwnedFd;
     use std::process::Command;
 
-    use anyhow::{anyhow, Result};
+    use anyhow::{Result, anyhow};
     use regex::Regex;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]

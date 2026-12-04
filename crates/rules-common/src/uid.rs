@@ -1,13 +1,13 @@
 use std::borrow::Cow;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
-use murmur_common::utils::ranges::{new_unsigned_ranges, IntRanges};
+use murmur_common::utils::ranges::{IntRanges, new_unsigned_ranges};
 use murmur_constant::metadata::Metadata;
 use murmur_constant::rule::{Rule, RuleMatchHelper, RuleType};
 use murmur_log::warnln;
 
-use super::base::{err_payload, Base, ERR_PAYLOAD};
+use super::base::{Base, ERR_PAYLOAD, err_payload};
 
 #[derive(Debug)]
 pub struct Uid {

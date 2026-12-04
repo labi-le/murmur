@@ -8,8 +8,8 @@ use std::fmt;
 use std::fmt::Write as _;
 use std::net::{IpAddr, SocketAddr};
 
-use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use ipnet::Ipv4Net;
 use rand::Rng;
 use x25519_dalek::{PublicKey, StaticSecret};
@@ -130,9 +130,7 @@ pub enum ConfigError {
     DuplicateEndpoint { field: &'static str, index: usize },
     #[error("invalid EasyTier instance config port_forwards[{index}].bind: must be a valid IPv4 socket address")]
     PortForwardInvalidBind { index: usize },
-    #[error(
-        "invalid EasyTier instance config port_forwards[{index}].destination: must be a valid IPv4 socket address"
-    )]
+    #[error("invalid EasyTier instance config port_forwards[{index}].destination: must be a valid IPv4 socket address")]
     PortForwardInvalidDestination { index: usize },
     #[error("invalid EasyTier instance config port_forwards[{index}].destination: port must not be zero")]
     PortForwardZeroDestinationPort { index: usize },
@@ -305,10 +303,11 @@ impl InstanceConfigBuilder {
         if let Some(servers) = &self.document.stun_servers_v6 {
             validate_stun_servers(servers, true, "stun_servers_v6")?;
         }
-        if let Some(policy) = &self.document.hole_punching {
-            if policy.symmetric_udp && !policy.udp {
-                return Err(ConfigError::SymmetricUdpRequiresUdp);
-            }
+        if let Some(policy) = &self.document.hole_punching
+            && policy.symmetric_udp
+            && !policy.udp
+        {
+            return Err(ConfigError::SymmetricUdpRequiresUdp);
         }
         if self.document.secure_mode != SecureMode::Disabled {
             if self.document.network_secret.is_empty() {

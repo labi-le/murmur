@@ -13,9 +13,9 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use anyhow::{Result, anyhow};
 use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bytes::{Bytes, BytesMut};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
@@ -29,8 +29,8 @@ use murmur_component_ca as ca;
 use murmur_component_tls::utls::{Config as TlsConfig, VERSION_TLS12};
 
 use super::pathroot::join_path_root;
-use super::tunnel_api::{apply_tunnel_headers, TunnelDialOptions, TunnelMode};
-use super::tunnel_preconnect::{new_preconnect_dialer, PreconnectDialer};
+use super::tunnel_api::{TunnelDialOptions, TunnelMode, apply_tunnel_headers};
+use super::tunnel_preconnect::{PreconnectDialer, new_preconnect_dialer};
 use super::tunnel_retry::{
     close_idle_connections, is_dial_error, is_retryable_http_transport_error, is_retryable_status_code, next_backoff,
     status_error, wait_retry,
@@ -68,11 +68,7 @@ pub(crate) fn canonical_header_host(url_host: &str, scheme: &str) -> String {
         return url_host.to_owned();
     }
 
-    if host.contains(':') {
-        format!("[{host}]")
-    } else {
-        host
-    }
+    if host.contains(':') { format!("[{host}]") } else { host }
 }
 
 pub(crate) const fn session_preconnect_count() -> i32 {
@@ -363,10 +359,10 @@ pub(crate) async fn dial_session_with_client(
     let url_host = target.url_host.clone();
 
     let mut authorize_url = build_url(&scheme, &url_host, &join_path_root(&opts.path_root, "/session"), "");
-    if let Some(early) = &opts.early_handshake {
-        if !early.request_payload.is_empty() {
-            authorize_url = set_early_data_query(&authorize_url, &early.request_payload)?;
-        }
+    if let Some(early) = &opts.early_handshake
+        && !early.request_payload.is_empty()
+    {
+        authorize_url = set_early_data_query(&authorize_url, &early.request_payload)?;
     }
 
     let cancel_preconnect = client.dialer.preconnect(ctx, scheme == "https", preconnect_count);
@@ -416,12 +412,11 @@ pub(crate) async fn dial_session_with_client(
     if token.is_empty() {
         return Err(anyhow!("{} authorize empty token", mode.as_str()));
     }
-    if let Some(early) = &opts.early_handshake {
-        if !auth_resp.early_payload.is_empty() {
-            if let Some(handle_response) = &early.handle_response {
-                handle_response(&auth_resp.early_payload)?;
-            }
-        }
+    if let Some(early) = &opts.early_handshake
+        && !auth_resp.early_payload.is_empty()
+        && let Some(handle_response) = &early.handle_response
+    {
+        handle_response(&auth_resp.early_payload)?;
     }
 
     let mut escaped = String::new();
@@ -450,11 +445,7 @@ pub(crate) async fn dial_session_with_client(
 }
 
 fn build_url(scheme: &str, host: &str, path: &str, query: &str) -> String {
-    if query.is_empty() {
-        format!("{scheme}://{host}{path}")
-    } else {
-        format!("{scheme}://{host}{path}?{query}")
-    }
+    if query.is_empty() { format!("{scheme}://{host}{path}") } else { format!("{scheme}://{host}{path}?{query}") }
 }
 
 /// Reads at most `limit` bytes and stops polling there, so an unbounded or `Content-Length`-less
@@ -610,11 +601,7 @@ fn split_host_port(hostport: &str) -> Result<(String, String)> {
 }
 
 fn join_host_port(host: &str, port: &str) -> String {
-    if host.contains(':') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
-    }
+    if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") }
 }
 
 #[cfg(test)]

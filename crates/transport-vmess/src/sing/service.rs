@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use aes::cipher::{BlockCipherDecrypt, KeyInit as _};
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use parking_lot::Mutex as SyncMutex;
 use sha2::Digest as _;
@@ -29,14 +29,14 @@ use uuid::Uuid;
 use super::addr;
 use super::chunk::CIPHER_OVERHEAD;
 use super::client::{
-    build_codec, key_from_uuid, write_payload, Codec, Security, COMMAND_MUX, COMMAND_TCP, COMMAND_UDP, VERSION,
+    COMMAND_MUX, COMMAND_TCP, COMMAND_UDP, Codec, Security, VERSION, build_codec, key_from_uuid, write_payload,
 };
 use crate::header::{
-    kdf, KDF_SALT_CONST_AEAD_RESP_HEADER_LEN_IV, KDF_SALT_CONST_AEAD_RESP_HEADER_LEN_KEY,
+    KDF_SALT_CONST_AEAD_RESP_HEADER_LEN_IV, KDF_SALT_CONST_AEAD_RESP_HEADER_LEN_KEY,
     KDF_SALT_CONST_AEAD_RESP_HEADER_PAYLOAD_IV, KDF_SALT_CONST_AEAD_RESP_HEADER_PAYLOAD_KEY,
     KDF_SALT_CONST_AUTH_ID_ENCRYPTION_KEY, KDF_SALT_CONST_VMESS_HEADER_PAYLOAD_AEAD_IV,
     KDF_SALT_CONST_VMESS_HEADER_PAYLOAD_AEAD_KEY, KDF_SALT_CONST_VMESS_HEADER_PAYLOAD_LENGTH_AEAD_IV,
-    KDF_SALT_CONST_VMESS_HEADER_PAYLOAD_LENGTH_AEAD_KEY,
+    KDF_SALT_CONST_VMESS_HEADER_PAYLOAD_LENGTH_AEAD_KEY, kdf,
 };
 use murmur_common::shared_conn::SharedConn as VmessSharedConn;
 use murmur_common_net::io::{OldConnAsStream, StreamAsOldConn};
@@ -448,7 +448,7 @@ impl ReadState {
         let chunk = match result? {
             Some(chunk) => chunk,
             None if self.command == COMMAND_UDP => {
-                return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "vmess: udp session ended"))
+                return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "vmess: udp session ended"));
             }
             None => return Ok(0),
         };

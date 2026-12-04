@@ -3,7 +3,7 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use bytes::Bytes;
 use http_body_util::BodyExt;
@@ -11,14 +11,14 @@ use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use murmur_adapter_inbound::addition::{with_in_name, with_special_rules, Addition};
+use murmur_adapter_inbound::addition::{Addition, with_in_name, with_special_rules};
 use murmur_common::sockopt::reuse_common::udp_reuseaddr;
 use murmur_common::utils::mbps::string_to_bps;
 use murmur_common_net::io::{Datagram, DatagramAsOldPacketConn, OldConnAsStream, Stream};
 use murmur_common_net::packet::packet_sing::udp_addr;
 use murmur_compat::sing_buf::Buffer;
 use murmur_component_ca::auth::{
-    client_auth_type_from_string, NO_CLIENT_CERT, REQUIRE_AND_VERIFY_CLIENT_CERT, VERIFY_CLIENT_CERT_IF_GIVEN,
+    NO_CLIENT_CERT, REQUIRE_AND_VERIFY_CLIENT_CERT, VERIFY_CLIENT_CERT_IF_GIVEN, client_auth_type_from_string,
 };
 use murmur_component_ca::keypair::{load_certificates, new_tls_key_pair_loader};
 use murmur_component_ech::load_ech_key;
@@ -29,9 +29,9 @@ use murmur_constant::tunnel::Tunnel;
 use murmur_listener_config::hysteria2 as lc_hysteria2;
 use murmur_listener_inner::tcp::handle_tcp;
 use murmur_listener_sing::context::SingContext;
-use murmur_listener_sing::sing::{new_listener_handler, ListenerConfig as SingListenerConfig, UDP_TIMEOUT};
+use murmur_listener_sing::sing::{ListenerConfig as SingListenerConfig, UDP_TIMEOUT, new_listener_handler};
 use murmur_log::{debugln, infoln};
-use murmur_sing::metadata::{socksaddr_from_net, Metadata as SingMetadata, Socksaddr};
+use murmur_sing::metadata::{Metadata as SingMetadata, Socksaddr, socksaddr_from_net};
 use murmur_sing::network;
 use murmur_std_compat::net::{Addr, Conn as NetConn, PacketConn};
 use murmur_transport_hysteria2::quic::{CongestionOption, QuicConfig};
@@ -754,7 +754,7 @@ mod tests {
     use murmur_constant::adapters::{NatTable, UDPPacket};
     use murmur_constant::metadata::{Metadata, NetWork};
     use murmur_std_compat::net::UdpAddr;
-    use murmur_testsupport::{tls_certificate, tls_private_key, REMOTE_ADDR};
+    use murmur_testsupport::{REMOTE_ADDR, tls_certificate, tls_private_key};
     use murmur_transport_hysteria2::{Client, ClientOptions};
 
     use super::*;

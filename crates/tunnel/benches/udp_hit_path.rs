@@ -47,8 +47,8 @@ use parking_lot::Mutex;
 
 use murmur_component_nat as nat;
 use murmur_constant::adapters::{
-    new_packet_adapter, NatTable, PacketAdapter, PacketAdapterImpl, PacketConn, PacketSender, UDPPacket, WriteBack,
-    WriteBackProxy,
+    NatTable, PacketAdapter, PacketAdapterImpl, PacketConn, PacketSender, UDPPacket, WriteBack, WriteBackProxy,
+    new_packet_adapter,
 };
 use murmur_constant::dns::DNSMode;
 use murmur_constant::metadata::{Metadata, NetWork, Type};

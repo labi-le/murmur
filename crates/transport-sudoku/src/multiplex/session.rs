@@ -8,12 +8,12 @@ use std::sync::{Arc, Once, Weak};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use bytes::{Buf as _, Bytes};
+use futures::StreamExt as _;
 use futures::channel::mpsc::{Receiver as FrameReceiver, Sender as FrameSender};
 use futures::future::poll_fn;
 use futures::sink::Sink as _;
-use futures::StreamExt as _;
 use parking_lot::Mutex;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf, ReadHalf, WriteHalf};
 use tokio::sync::mpsc;
@@ -282,11 +282,7 @@ impl Session {
             }
         })
         .await;
-        if queued {
-            Ok(())
-        } else {
-            Err(closed_error(&self.closed_err()))
-        }
+        if queued { Ok(()) } else { Err(closed_error(&self.closed_err())) }
     }
 
     /// A frame send, for callers that cannot await (`Conn::close*`).
@@ -750,10 +746,8 @@ impl Stream {
         };
         self.drain_queue();
 
-        if remove {
-            if let Some(session) = self.inner.session.upgrade() {
-                session.remove_stream(self.inner.id);
-            }
+        if remove && let Some(session) = self.inner.session.upgrade() {
+            session.remove_stream(self.inner.id);
         }
     }
 

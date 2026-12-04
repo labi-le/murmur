@@ -6,9 +6,9 @@
 //! non-ZeroTier device, at the cost of a certificate and more header bytes.
 
 use crate::address::Address;
-use crate::mac::{address_for_mac, first_mac_octet, mac_for_address, Mac, ETHERNET_MAC_SIZE};
+use crate::mac::{ETHERNET_MAC_SIZE, Mac, address_for_mac, first_mac_octet, mac_for_address};
 use crate::membership::CertificateOfMembership;
-use crate::packet::{Packet, PacketError, Verb, MAX_PACKET_SIZE};
+use crate::packet::{MAX_PACKET_SIZE, Packet, PacketError, Verb};
 
 /// An IPv4 payload inside a virtual Ethernet frame.
 pub const ETHER_TYPE_IPV4: u16 = 0x0800;

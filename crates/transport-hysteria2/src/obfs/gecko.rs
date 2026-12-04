@@ -14,7 +14,7 @@ use rand::{Rng, RngCore};
 
 use murmur_std_compat::net::{Addr, PacketConn};
 
-use super::salamander::{SalamanderPacketConn, SALAMANDER_SALT_LEN};
+use super::salamander::{SALAMANDER_SALT_LEN, SalamanderPacketConn};
 
 pub const OBFUS_TYPE_GECKO: &str = "gecko";
 
@@ -55,12 +55,12 @@ struct Reassembly {
 
 impl Reassembly {
     fn drop_entry(&mut self, key: &(String, u8)) {
-        if self.entries.remove(key).is_some() {
-            if let Some(count) = self.per_source.get_mut(&key.0) {
-                *count -= 1;
-                if *count == 0 {
-                    self.per_source.remove(&key.0);
-                }
+        if self.entries.remove(key).is_some()
+            && let Some(count) = self.per_source.get_mut(&key.0)
+        {
+            *count -= 1;
+            if *count == 0 {
+                self.per_source.remove(&key.0);
             }
         }
     }

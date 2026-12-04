@@ -2,12 +2,12 @@ use std::io;
 
 use rand::Rng;
 
-use murmur_common_net::sing::{new_read_wait_options, UpstreamNode};
-use murmur_compat::sing_buf::{new_size, Buffer};
+use murmur_common_net::sing::{UpstreamNode, new_read_wait_options};
+use murmur_compat::sing_buf::{Buffer, new_size};
 use murmur_log::debugln;
 
 use super::conn::Conn;
-use super::filter::{rindex_of, TLS_APPLICATION_DATA_START};
+use super::filter::{TLS_APPLICATION_DATA_START, rindex_of};
 
 pub(crate) const UUID_SIZE: usize = 16;
 

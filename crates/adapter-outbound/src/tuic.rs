@@ -16,7 +16,7 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -34,18 +34,17 @@ use murmur_constant::metadata::Metadata;
 use murmur_sing::metadata::Socksaddr;
 use murmur_sing::uot;
 use murmur_std_compat::net::PacketConn as NetPacketConn;
-use murmur_transport_tuic::common::dial::{dial_quic, PacketDialer as TuicPacketDialer};
-use murmur_transport_tuic::pool_client::{new_pool_client_v4, new_pool_client_v5, PoolClient};
+use murmur_transport_tuic::common::dial::{PacketDialer as TuicPacketDialer, dial_quic};
+use murmur_transport_tuic::pool_client::{PoolClient, new_pool_client_v4, new_pool_client_v5};
 use murmur_transport_tuic::quic::Conn as QuicConn;
 use murmur_transport_tuic::quic::{self as tuic_quic, ClientTls, Config as QuicConfig, CongestionOption, Profile};
 use murmur_transport_tuic::tuic::{
-    gen_tkn, ClientOptionV4, ClientOptionV5, UdpRelayMode, DEFAULT_CONNECTION_RECEIVE_WINDOW,
-    DEFAULT_STREAM_RECEIVE_WINDOW, MAX_FRAG_SIZE_V5, NATIVE, PACKET_OVER_HEAD_V4, PACKET_OVER_HEAD_V5,
-    QUIC as TUIC_QUIC,
+    ClientOptionV4, ClientOptionV5, DEFAULT_CONNECTION_RECEIVE_WINDOW, DEFAULT_STREAM_RECEIVE_WINDOW, MAX_FRAG_SIZE_V5,
+    NATIVE, PACKET_OVER_HEAD_V4, PACKET_OVER_HEAD_V5, QUIC as TUIC_QUIC, UdpRelayMode, gen_tkn,
 };
 use murmur_transport_tuic::types::type_::DialFunc;
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
 use super::util::resolve_udp_addr;
 
 /// The dial's congestion option, built from the controller name, `cwnd` and `bbr-profile`.
@@ -200,11 +199,7 @@ fn tuic_dial_fn(self_weak: &Weak<Tuic>) -> DialFunc {
 /// to build a ClientHello, and it puts no SNI on the wire for a literal IP, so the resolved peer
 /// stands in for the emptied name.
 fn quic_server_name(server_name: &str, remote: SocketAddr) -> String {
-    if server_name.is_empty() {
-        remote.ip().to_string()
-    } else {
-        server_name.to_owned()
-    }
+    if server_name.is_empty() { remote.ip().to_string() } else { server_name.to_owned() }
 }
 
 /// The client TLS config: the `sni` override, then the ALPN list.
@@ -555,8 +550,8 @@ impl ProxyAdapter for Tuic {
 mod tests {
     use std::collections::HashMap;
 
-    use murmur_component_ca::keypair::{new_random_tls_key_pair, KeyPairType};
-    use murmur_transport_tuic::server::{new_server, HandleTcpFn, HandleUdpFn, ServerOption};
+    use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair};
+    use murmur_transport_tuic::server::{HandleTcpFn, HandleUdpFn, ServerOption, new_server};
     use rustls::pki_types::PrivateKeyDer;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 

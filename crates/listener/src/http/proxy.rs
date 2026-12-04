@@ -25,14 +25,14 @@
 
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use bytes::Bytes;
 use http::{HeaderMap, HeaderValue, Method, StatusCode, Version};
 use http_body_util::BodyExt;
 use hyper::body::Incoming;
 use tokio::io::AsyncWriteExt;
 
-use murmur_adapter_inbound::addition::{placeholder, with_in_user, Addition};
+use murmur_adapter_inbound::addition::{Addition, placeholder, with_in_user};
 use murmur_adapter_inbound::https::new_https;
 use murmur_common_net::bufconn::BufferedConn;
 use murmur_common_net::io::Stream;
@@ -43,7 +43,7 @@ use murmur_log::{debugln, infoln, warnln};
 use murmur_std_compat::net::Conn as NetConn;
 
 use super::client::new_client;
-use super::hack::{is_chunked, read_request, Request};
+use super::hack::{Request, is_chunked, read_request};
 use super::transfer::{body_allowed_for_status, no_response_body_expected};
 use super::upgrade::{handle_upgrade, is_upgrade_request};
 use super::utils::{
@@ -472,20 +472,20 @@ mod tests {
     use std::io;
     use std::net::SocketAddr;
     use std::pin::Pin;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::task::{Context, Poll};
 
     use async_trait::async_trait;
     use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
     use tokio::net::{TcpListener, TcpStream};
 
-    use crate::auth::auth::{new_auth_store, NIL};
+    use crate::auth::auth::{NIL, new_auth_store};
     use murmur_common_net::io::Stream;
-    use murmur_component::auth::auth::{new_authenticator, AuthUser as ComponentAuthUser};
-    use murmur_component_ca::keypair::{new_random_tls_key_pair, new_tls_key_pair_loader, KeyPairType};
+    use murmur_component::auth::auth::{AuthUser as ComponentAuthUser, new_authenticator};
+    use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair, new_tls_key_pair_loader};
     use murmur_component_nat::table::Table;
-    use murmur_component_tls::utls::{client as tls_client, server as tls_server, Config as TlsConfig};
+    use murmur_component_tls::utls::{Config as TlsConfig, client as tls_client, server as tls_server};
     use murmur_constant::adapters::{NatTable, UDPPacket};
     use murmur_constant::metadata::Metadata;
     use murmur_constant::tunnel::Tunnel;

@@ -17,7 +17,7 @@ use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::{Arc, Once};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use futures::stream::{self, StreamExt};
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -49,8 +49,8 @@ use murmur_component_geodata::memconservative::memc as geodata_memc;
 use murmur_component_geodata::standard::standard as geodata_standard;
 use murmur_component_geodata::utils as geodata_utils;
 use murmur_component_http::http as http_http;
-use murmur_component_profile::cachefile::cache as cachefile_cache;
 use murmur_component_profile::STORE_SELECTED;
+use murmur_component_profile::cachefile::cache as cachefile_cache;
 use murmur_component_resource::vehicle as resource_vehicle;
 use murmur_component_sniffer::dispatcher as sniffer_dispatcher;
 use murmur_component_updater::update_geo;
@@ -74,8 +74,8 @@ use murmur_listener_inner::tcp as inner_tcp;
 use murmur_listener_tproxy::tproxy_iptables;
 use murmur_log::{errorln, infoln, warnln};
 use murmur_tunnel::tunnel::{
-    begin_config_apply, find_process_mode, is_sniffing, mode, on_suspend, set_find_process_mode, set_mode,
-    update_proxies, update_rules, update_sniffer as tunnel_update_sniffer, TUNNEL,
+    TUNNEL, begin_config_apply, find_process_mode, is_sniffing, mode, on_suspend, set_find_process_mode, set_mode,
+    update_proxies, update_rules, update_sniffer as tunnel_update_sniffer,
 };
 
 static MUX: AsyncMutex<()> = AsyncMutex::const_new(());
@@ -113,10 +113,10 @@ fn tunnel_arc() -> Arc<dyn ConstantTunnel> {
 /// The file-missing check only distinguishes "file missing" from every other `metadata` failure
 /// (which is ignored and left for the following read to report); that split is kept exact.
 async fn read_config(path: &str) -> Result<Vec<u8>> {
-    if let Err(err) = tokio::fs::metadata(path).await {
-        if err.kind() == std::io::ErrorKind::NotFound {
-            return Err(err.into());
-        }
+    if let Err(err) = tokio::fs::metadata(path).await
+        && err.kind() == std::io::ErrorKind::NotFound
+    {
+        return Err(err.into());
     }
 
     let data = tokio::fs::read(path).await?;
@@ -185,12 +185,9 @@ async fn load_provider(providers: HashMap<String, Arc<dyn Provider>>) {
 }
 
 fn update_experimental(c: &Experimental) {
-    if c.quic_go_disable_gso {
-        std::env::set_var("QUIC_GO_DISABLE_GSO", "true");
-    }
-    if c.quic_go_disable_ecn {
-        std::env::set_var("QUIC_GO_DISABLE_ECN", "true");
-    }
+    // `quic-go-disable-{gso,ecn}` are parsed for config compatibility but do nothing here: the
+    // quic-go engine they configure is not linked into this tree, and no dependency reads those
+    // variables.
     comp_ip4p::set_ip4p_enable(c.ip4p_enable);
 }
 
@@ -681,7 +678,7 @@ pub async fn get_general() -> General {
 /// (routing mode, resolver and dialer settings, listener options, interface) is deliberately left
 /// untouched, because traffic threads read those globals without holding `CONFIG_OPERATION`: a
 /// candidate that later fails validation would otherwise be visible to live connections.
-pub(crate) fn temporary_update_parse_geodata(general: &General) -> impl FnOnce() {
+pub(crate) fn temporary_update_parse_geodata(general: &General) -> impl FnOnce() + use<> {
     let old = ParseGeodata::capture();
     geodata_utils::set_geodata_mode(general.geodata_mode);
     geodata_utils::set_loader(&general.geodata_loader);

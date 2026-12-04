@@ -6,8 +6,8 @@ use portable_atomic::AtomicI64;
 use std::any::Any;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context as TaskContext, Poll};
 use std::time::Duration;
 
@@ -23,10 +23,10 @@ use crate::types;
 use crate::types::type_ as types_type;
 use murmur_common::atomic::value::TypedValue;
 use murmur_common::xsync::map::Map;
-use murmur_common_net::io::{close_stream, StreamAsOldConn};
+use murmur_common_net::io::{StreamAsOldConn, close_stream};
 use murmur_common_net::{
-    new_buffered_conn, new_early_conn, new_extended_conn, new_ref_conn, new_ref_packet_conn, pipe, EarlyConnResponse,
-    EnhancePacketConn, ExtendedConn,
+    EarlyConnResponse, EnhancePacketConn, ExtendedConn, new_buffered_conn, new_early_conn, new_extended_conn,
+    new_ref_conn, new_ref_packet_conn, pipe,
 };
 use murmur_common_pool as pool;
 use murmur_constant::adapters::{DEFAULT_TCP_TIMEOUT, DEFAULT_UDP_TIMEOUT};
@@ -212,12 +212,11 @@ impl ClientImpl {
         self.defer_quic_conn(Some(Arc::clone(&quic_conn)), result_err(&result));
         if result.is_err() && assoc_id != 0 {
             let (conn, loaded) = self.udp_input_map.load_and_delete(&assoc_id);
-            if loaded {
-                if let Some(conn) = conn {
-                    if let Ok(guard) = conn.try_lock() {
-                        let _ = guard.close();
-                    }
-                }
+            if loaded
+                && let Some(conn) = conn
+                && let Ok(guard) = conn.try_lock()
+            {
+                let _ = guard.close();
             }
         }
         stream.cancel_read(0);
@@ -270,12 +269,11 @@ impl ClientImpl {
         self.defer_quic_conn(Some(Arc::clone(&quic_conn)), result_err(&result));
         if result.is_err() && assoc_id != 0 {
             let (conn, loaded) = self.udp_input_map.load_and_delete(&assoc_id);
-            if loaded {
-                if let Some(conn) = conn {
-                    if let Ok(guard) = conn.try_lock() {
-                        let _ = guard.close();
-                    }
-                }
+            if loaded
+                && let Some(conn) = conn
+                && let Ok(guard) = conn.try_lock()
+            {
+                let _ = guard.close();
             }
         }
     }
@@ -314,10 +312,10 @@ impl ClientImpl {
     fn force_close(&self, quic_conn: Option<Arc<dyn QuicConn>>, err: Option<anyhow::Error>) {
         let mut guard = self.quic_conn.lock();
         let quic_conn = quic_conn.or_else(|| guard.clone());
-        if let Some(qc) = &quic_conn {
-            if guard.as_ref().is_some_and(|c| Arc::ptr_eq(c, qc)) {
-                *guard = None;
-            }
+        if let Some(qc) = &quic_conn
+            && guard.as_ref().is_some_and(|c| Arc::ptr_eq(c, qc))
+        {
+            *guard = None;
         }
         drop(guard);
         let err_str = err.map(|e| e.to_string()).unwrap_or_default();
@@ -504,10 +502,10 @@ impl DialResponse {
 impl EarlyConnResponse for DialResponse {
     fn poll_response(&mut self, cx: &mut TaskContext<'_>, conn: &mut dyn ExtendedConn) -> Poll<anyhow::Result<()>> {
         if !self.read_deadline_set {
-            if self.request_timeout > Duration::ZERO {
-                if let Some(inner) = conn.old_conn() {
-                    let _ = inner.set_read_deadline(Some(tokio::time::Instant::now() + self.request_timeout));
-                }
+            if self.request_timeout > Duration::ZERO
+                && let Some(inner) = conn.old_conn()
+            {
+                let _ = inner.set_read_deadline(Some(tokio::time::Instant::now() + self.request_timeout));
             }
             self.read_deadline_set = true;
         }

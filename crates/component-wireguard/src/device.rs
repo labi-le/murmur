@@ -3,11 +3,11 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use ipnet::IpNet;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -16,13 +16,13 @@ use tokio_util::sync::CancellationToken;
 use murmur_log::{debugln, errorln, warnln};
 
 use crate::bind::ReservedBind;
-use crate::cookie::{address_bytes, CookieChecker, CookieGenerator, MessageCookieReply, MESSAGE_COOKIE_REPLY_SIZE};
+use crate::cookie::{CookieChecker, CookieGenerator, MESSAGE_COOKIE_REPLY_SIZE, MessageCookieReply, address_bytes};
 use crate::crypto::{self, Aead};
 use crate::handshake::{
-    responder::Responder, Initiator, MESSAGE_CONTENT_MAX_SIZE, MESSAGE_INITIATION_SIZE, MESSAGE_MAX_SIZE,
-    MESSAGE_MIN_SIZE, MESSAGE_RESPONSE_SIZE, MESSAGE_TRANSPORT_HEADER_SIZE, MESSAGE_TRANSPORT_SIZE,
-    TRANSPORT_OFFSET_CONTENT, TRANSPORT_OFFSET_COUNTER, TRANSPORT_OFFSET_RECEIVER, TYPE_COOKIE_REPLY, TYPE_INITIATION,
-    TYPE_RESPONSE, TYPE_TRANSPORT,
+    Initiator, MESSAGE_CONTENT_MAX_SIZE, MESSAGE_INITIATION_SIZE, MESSAGE_MAX_SIZE, MESSAGE_MIN_SIZE,
+    MESSAGE_RESPONSE_SIZE, MESSAGE_TRANSPORT_HEADER_SIZE, MESSAGE_TRANSPORT_SIZE, TRANSPORT_OFFSET_CONTENT,
+    TRANSPORT_OFFSET_COUNTER, TRANSPORT_OFFSET_RECEIVER, TYPE_COOKIE_REPLY, TYPE_INITIATION, TYPE_RESPONSE,
+    TYPE_TRANSPORT, responder::Responder,
 };
 use crate::keys::{PresharedKey, PublicKey, StaticKey};
 use crate::replay::ReplayFilter;
@@ -657,10 +657,8 @@ impl DeviceRun {
     }
 
     async fn send_handshake_initiation(&mut self, peer_id: PeerId, is_retry: bool) {
-        if !is_retry {
-            if let Some(peer) = self.state.peers.get_mut(peer_id) {
-                peer.handshake_attempts = 0;
-            }
+        if !is_retry && let Some(peer) = self.state.peers.get_mut(peer_id) {
+            peer.handshake_attempts = 0;
         }
         let now = Instant::now();
         {
@@ -1175,11 +1173,11 @@ impl DeviceRun {
             peer.timers.send_keepalive = None;
         }
         self.send_keepalive(peer_id).await;
-        if self.state.peers.get(peer_id).is_some_and(|peer| peer.timers.need_another_keepalive) {
-            if let Some(peer) = self.state.peers.get_mut(peer_id) {
-                peer.timers.need_another_keepalive = false;
-                peer.timers.send_keepalive = Some(Instant::now() + KEEPALIVE_TIMEOUT);
-            }
+        if self.state.peers.get(peer_id).is_some_and(|peer| peer.timers.need_another_keepalive)
+            && let Some(peer) = self.state.peers.get_mut(peer_id)
+        {
+            peer.timers.need_another_keepalive = false;
+            peer.timers.send_keepalive = Some(Instant::now() + KEEPALIVE_TIMEOUT);
         }
     }
 

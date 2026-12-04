@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use murmur_quic::{congestion, monotime};
 
-use super::bandwidth::{bandwidth_from_delta, Bandwidth};
-use super::bbr_sender::{min_bandwidth, INFINITE_RTT};
+use super::bandwidth::{Bandwidth, bandwidth_from_delta};
+use super::bbr_sender::{INFINITE_RTT, min_bandwidth};
 
 pub static INFINITE_BANDWIDTH: Bandwidth = u64::MAX;
 

@@ -4,7 +4,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::task::{ready, Context, Poll};
+use std::task::{Context, Poll, ready};
 
 use async_trait::async_trait;
 use prost::Message as _;
@@ -12,16 +12,16 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use uuid::Uuid;
 
 use murmur_common::shared_conn::SharedConn;
-use murmur_common_net::io::{close_stream, ExtendedStream, Stream as NetStream};
-use murmur_common_net::sing::{new_extended_conn, EarlyConn, ExtendedConn as CommonExtendedConn, UpstreamNode};
+use murmur_common_net::io::{ExtendedStream, Stream as NetStream, close_stream};
+use murmur_common_net::sing::{EarlyConn, ExtendedConn as CommonExtendedConn, UpstreamNode, new_extended_conn};
 use murmur_compat::sing_buf::{self as buf, Buffer};
 use murmur_component_tls::utls::TlsBufferedIncoming;
-use murmur_std_compat::net::{sock_addr_of, Addr, Conn as NetConn, ExtendedConn as NetExtendedConn, TcpAddr};
+use murmur_std_compat::net::{Addr, Conn as NetConn, ExtendedConn as NetExtendedConn, TcpAddr, sock_addr_of};
 
 use super::config_pb::Addons;
 use super::vision::conn::Conn as VisionConn;
 use super::vision::vision;
-use super::vless::{Client, DstAddr, COMMAND_MUX, COMMAND_TCP, COMMAND_UDP, VERSION, XRV};
+use super::vless::{COMMAND_MUX, COMMAND_TCP, COMMAND_UDP, Client, DstAddr, VERSION, XRV};
 
 /// Recovers a socket-backed `SocketAddr` from a [`Addr`]. This crate's own conns only ever hand
 /// back `TcpAddr`/`UdpAddr` (the `as_sock_addr` case), so unlike `common_net::io`'s private helper
@@ -463,7 +463,7 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
-    use crate::vless::{new_client, ATYP_DOMAIN_NAME, ATYP_IPV4, ATYP_IPV6};
+    use crate::vless::{ATYP_DOMAIN_NAME, ATYP_IPV4, ATYP_IPV6, new_client};
     use murmur_common_net::deadline::pipe_sing::pipe;
     use murmur_common_net::io::OldConnAsStream;
 

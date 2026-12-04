@@ -10,7 +10,7 @@ use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
@@ -18,12 +18,12 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use rand::RngCore;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::sync::{mpsc, Mutex as AsyncMutex, Notify};
+use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc};
 use tokio::task::JoinHandle;
 use tokio::time::Sleep;
 
 use crate::wire::{
-    self, DataAckStruct, ProtocolType, SessionStruct, MAX_PDU, MAX_SESSION_OPEN_PAYLOAD, METADATA_LENGTH,
+    self, DataAckStruct, MAX_PDU, MAX_SESSION_OPEN_PAYLOAD, METADATA_LENGTH, ProtocolType, SessionStruct,
 };
 
 pub const SEGMENT_CHAN_CAPACITY: usize = 256;
@@ -413,10 +413,10 @@ impl Session {
             return Err(SessionError::Closed);
         }
         let write_deadline = *lock(&self.inner.write_deadline);
-        if let Some(deadline) = write_deadline {
-            if Instant::now() >= deadline {
-                return Err(SessionError::WriteTimeout);
-            }
+        if let Some(deadline) = write_deadline
+            && Instant::now() >= deadline
+        {
+            return Err(SessionError::WriteTimeout);
         }
         Ok(())
     }
@@ -649,11 +649,7 @@ impl Session {
         } else {
             protocol.is_client_to_server() || protocol.is_session_struct()
         };
-        if ok {
-            Ok(())
-        } else {
-            Err(SessionError::ProtocolDirection)
-        }
+        if ok { Ok(()) } else { Err(SessionError::ProtocolDirection) }
     }
 
     /// Dispatches one decoded, already-authenticated incoming segment to this session. Called by

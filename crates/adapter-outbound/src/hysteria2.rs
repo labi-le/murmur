@@ -21,7 +21,7 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use async_trait::async_trait;
 use parking_lot::Mutex as SyncMutex;
 use serde::{Deserialize, Serialize};
@@ -43,13 +43,13 @@ use murmur_constant::adapters::{
     ProxyInfo,
 };
 use murmur_constant::metadata::Metadata;
-use murmur_sing::metadata::{parse_socksaddr_host_port, Socksaddr};
+use murmur_sing::metadata::{Socksaddr, parse_socksaddr_host_port};
 use murmur_std_compat::net::PacketConn as NetPacketConn;
 use murmur_transport_hysteria2::quic::{CongestionOption, QuicConfig};
 use murmur_transport_hysteria2::{Client as Hy2Client, ClientOptions, Obfs};
 
 use super::base::{
-    arc_packet_conn_as_datagram, new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter,
+    Base, BaseOption, BasicOption, ProxyAdapter, arc_packet_conn_as_datagram, new_conn, new_packet_conn,
 };
 use super::hysteria2_realm::RealmClient;
 use super::util::resolve_udp_addr;
@@ -215,11 +215,7 @@ impl std::fmt::Debug for Hysteria2RealmOption {
 
 /// The SNI replaces the server name rather than being left empty for it.
 fn server_name(server: &str, sni: &str) -> String {
-    if sni.is_empty() {
-        server.to_owned()
-    } else {
-        sni.to_owned()
-    }
+    if sni.is_empty() { server.to_owned() } else { sni.to_owned() }
 }
 
 /// Parses the port ranges, then expands them.
@@ -558,7 +554,7 @@ impl ProxyAdapter for Hysteria2 {
 #[cfg(test)]
 mod tests {
     use murmur_common_net::io::old_addr_to_socket_addr;
-    use murmur_component_ca::keypair::{new_random_tls_key_pair, KeyPairType};
+    use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair};
     use murmur_constant::dns::DNSPrefer;
     use murmur_constant::metadata::NetWork;
     use murmur_std_compat::net::{Conn as NetConn, UdpAddr};

@@ -1,18 +1,18 @@
 use portable_atomic::AtomicI64;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::task::{ready, Context, Poll};
+use std::sync::atomic::Ordering;
+use std::task::{Context, Poll, ready};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use hmac::{Hmac, KeyInit as _, Mac as _};
-use rand::rngs::OsRng;
 use rand::TryRngCore;
+use rand::rngs::OsRng;
 use sha2::Sha256;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use super::aead::{poll_read_exact, poll_write_frame, Aead, Aes128GcmAead, ChaCha20Poly1305Aead};
+use super::aead::{Aead, Aes128GcmAead, ChaCha20Poly1305Aead, poll_read_exact, poll_write_frame};
 use murmur_common_net::io::Stream;
 
 /// `KeyUpdateAfterBytes` controls automatic key rotation based on plaintext bytes.

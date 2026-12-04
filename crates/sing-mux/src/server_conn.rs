@@ -15,10 +15,10 @@ use async_trait::async_trait;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::protocol::{read_addr_port, STATUS_SUCCESS};
+use crate::protocol::{STATUS_SUCCESS, read_addr_port};
 use crate::session::MuxStream;
 use murmur_compat::sing_buf::Buffer;
-use murmur_sing::metadata::{Socksaddr, SOCKSADDR_SERIALIZER};
+use murmur_sing::metadata::{SOCKSADDR_SERIALIZER, Socksaddr};
 use murmur_sing::network::{PacketConn as SingPacketConn, PacketReader, PacketWriter};
 use murmur_std_compat::net::Addr;
 
@@ -208,7 +208,7 @@ impl SingPacketConn for ServerPacketConn {
 
 #[cfg(test)]
 mod tests {
-    use tokio::io::{duplex, AsyncReadExt, AsyncWriteExt};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 
     use super::*;
 

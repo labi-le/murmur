@@ -15,8 +15,8 @@ use murmur_ntp as ntp;
 
 use super::base::Base;
 use super::obfs::{
-    register, AuthData, ErrTLS12TicketAuthHMACError, ErrTLS12TicketAuthIncorrectMagicNumber,
-    ErrTLS12TicketAuthTooShortData, Obfs, ObfsList,
+    AuthData, ErrTLS12TicketAuthHMACError, ErrTLS12TicketAuthIncorrectMagicNumber, ErrTLS12TicketAuthTooShortData,
+    Obfs, ObfsList, register,
 };
 
 /// `init()`, called from the registry's initializer instead of at package load.
@@ -468,7 +468,7 @@ fn pack_sni_data(buf: &mut BytesMut, u: &str) {
 
 #[cfg(test)]
 mod tests {
-    use std::future::{poll_fn, Future as _};
+    use std::future::{Future as _, poll_fn};
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};
     use std::task::Waker;
 

@@ -19,7 +19,7 @@ use std::fmt;
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::task::{ready, Context, Poll};
+use std::task::{Context, Poll, ready};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
@@ -101,7 +101,7 @@ pub mod snappy {
     use std::io;
     use std::pin::Pin;
     use std::sync::LazyLock;
-    use std::task::{ready, Context, Poll};
+    use std::task::{Context, Poll, ready};
 
     use tokio::io::ReadBuf;
 

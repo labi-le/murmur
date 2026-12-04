@@ -29,11 +29,7 @@ const fn udp_addr_family(network: &str, l_addr: SocketAddr, r_addr: SocketAddr) 
         Some(b'6') => return Domain::IPV6,
         _ => {}
     }
-    if l_addr.is_ipv4() && r_addr.is_ipv4() {
-        Domain::IPV4
-    } else {
-        Domain::IPV6
-    }
+    if l_addr.is_ipv4() && r_addr.is_ipv4() { Domain::IPV4 } else { Domain::IPV6 }
 }
 
 /// Reads a datagram with its source address over `UdpSocket::try_io` + raw `recvmsg`, because
@@ -74,11 +70,7 @@ pub async fn recv_msg_udp(
         // sized stack buffers for the duration of this syscall only.
         let result = socket.try_io(tokio::io::Interest::READABLE, || {
             let n = unsafe { libc::recvmsg(fd, std::ptr::addr_of_mut!(msg), 0) };
-            if n < 0 {
-                Err(io::Error::last_os_error())
-            } else {
-                Ok(n.cast_unsigned())
-            }
+            if n < 0 { Err(io::Error::last_os_error()) } else { Ok(n.cast_unsigned()) }
         });
 
         match result {

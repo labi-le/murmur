@@ -189,10 +189,8 @@ impl types::ServerHandler for ServerHandlerImpl {
             protocol::CommandType::DISSOCIATE_TYPE => {
                 let dissociate = protocol::read_dissociate_with_head(command_head, stream).await?;
                 let (write_closed, loaded) = self.udp_input_map.load_and_delete(&dissociate.assoc_id);
-                if loaded {
-                    if let Some(write_closed) = write_closed {
-                        write_closed.store(true);
-                    }
+                if loaded && let Some(write_closed) = write_closed {
+                    write_closed.store(true);
                 }
             }
             protocol::CommandType::HEARTBEAT_TYPE => {

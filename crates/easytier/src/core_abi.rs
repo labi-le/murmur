@@ -21,7 +21,7 @@
 
 use std::fmt;
 
-use anyhow::{anyhow, bail, ensure, Result};
+use anyhow::{Result, anyhow, bail, ensure};
 use wasmtime::{Instance, Memory, Store, TypedFunc};
 
 use crate::store::HostState;
@@ -833,19 +833,11 @@ impl Core {
     }
 
     fn check_status(&self, store: &mut Store<HostState>, operation: &str, status: i32) -> Result<()> {
-        if status == 0 {
-            Ok(())
-        } else {
-            Err(self.status_error(store, operation, status))
-        }
+        if status == 0 { Ok(()) } else { Err(self.status_error(store, operation, status)) }
     }
 
     fn check_data_plane_status(&self, store: &mut Store<HostState>, operation: &str, status: i32) -> Result<()> {
-        if status == 0 {
-            Ok(())
-        } else {
-            Err(self.data_plane_status_error(store, operation, status))
-        }
+        if status == 0 { Ok(()) } else { Err(self.data_plane_status_error(store, operation, status)) }
     }
 
     fn decode_state(&self, store: &mut Store<HostState>, operation: &str, raw: i32) -> Result<State> {

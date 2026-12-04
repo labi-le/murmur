@@ -3,12 +3,12 @@ use std::time::Duration;
 use murmur_quic::congestion::{AckedPacketInfo, ByteCount, LostPacketInfo, PacketNumber};
 use murmur_quic::monotime;
 
-use super::bandwidth::{bandwidth_from_delta, Bandwidth, INF_BANDWIDTH};
+use super::bandwidth::{Bandwidth, INF_BANDWIDTH, bandwidth_from_delta};
 use super::bbr_sender::INVALID_PACKET_NUMBER;
 use super::minmax::{max, min};
-use super::packet_number_indexed_queue::{new_packet_number_indexed_queue, PacketNumberIndexedQueue};
+use super::packet_number_indexed_queue::{PacketNumberIndexedQueue, new_packet_number_indexed_queue};
 use super::ringbuffer::RingBuffer;
-use super::windowed_filter::{new_windowed_filter, WindowedFilter};
+use super::windowed_filter::{WindowedFilter, new_windowed_filter};
 
 pub(crate) const INF_RTT: Duration = Duration::from_nanos(i64::MAX as u64);
 const DEFAULT_CONNECTION_STATE_MAP_QUEUE_SIZE: usize = 256;

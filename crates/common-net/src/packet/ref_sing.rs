@@ -12,7 +12,7 @@ use murmur_sing::network::{
 use murmur_std_compat::net::{Addr, PacketConn};
 
 use super::packet::{EnhancePacketConn, ReaderWithUpstream, WaitReadFrom, WithUpstream, WriterWithUpstream};
-use super::packet_sing::{new_enhance_sing_packet_conn, SingPacketConn};
+use super::packet_sing::{SingPacketConn, new_enhance_sing_packet_conn};
 use super::ref_::RefPacketConn;
 
 pub(crate) struct RefSingPacketConn {

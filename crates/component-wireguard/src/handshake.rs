@@ -4,9 +4,9 @@
 //! The message constructors leave `mac1`/`mac2` zero; `cookie::CookieGenerator` stamps them once
 //! the peer sends the packet.
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 
-use crate::crypto::{self, initial_chain_key, initial_hash, kdf2, kdf3, mix_hash, mix_key, Aead, HASH_SIZE};
+use crate::crypto::{self, Aead, HASH_SIZE, initial_chain_key, initial_hash, kdf2, kdf3, mix_hash, mix_key};
 use crate::keys::{PresharedKey, PublicKey, StaticKey};
 
 pub const MESSAGE_INITIATION_SIZE: usize = 148;
@@ -144,9 +144,9 @@ impl Initiator {
 /// only ever initiates, but a device with a listening bind can be initiated at.
 pub mod responder {
     use super::{
-        anyhow, bail, field, initial_chain_key, initial_hash, kdf2, kdf3, mix_hash, mix_key, Aead, PresharedKey,
-        PublicKey, Result, Session, StaticKey, HASH_SIZE, MESSAGE_INITIATION_SIZE, MESSAGE_RESPONSE_SIZE,
-        TYPE_RESPONSE, ZERO_NONCE,
+        Aead, HASH_SIZE, MESSAGE_INITIATION_SIZE, MESSAGE_RESPONSE_SIZE, PresharedKey, PublicKey, Result, Session,
+        StaticKey, TYPE_RESPONSE, ZERO_NONCE, anyhow, bail, field, initial_chain_key, initial_hash, kdf2, kdf3,
+        mix_hash, mix_key,
     };
 
     /// The responder half of `Noise_IKpsk2`.

@@ -9,7 +9,7 @@
 
 use sha2::{Digest, Sha384};
 
-use crate::address::{controller, Address, ADDRESS_SIZE};
+use crate::address::{ADDRESS_SIZE, Address, controller};
 use crate::identity::{Identity, PUBLIC_KEY_SIZE, SIGNATURE_SIZE};
 
 /// The protocol limit for qualifiers in a membership certificate.

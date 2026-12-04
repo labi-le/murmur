@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use murmur_common::sockopt;
 
-use super::control::{add_control_to_listen_config, StdListenConfig};
+use super::control::{StdListenConfig, add_control_to_listen_config};
 
 pub(crate) fn addr_reuse_to_listen_config(lc: &mut StdListenConfig) {
     add_control_to_listen_config(

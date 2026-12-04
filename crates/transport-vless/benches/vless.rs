@@ -18,23 +18,23 @@
 use std::hint::black_box;
 use std::sync::Arc;
 
-use criterion::{criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion, Throughput};
+use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use parking_lot::Mutex;
 use tokio::io::AsyncWriteExt;
 
-use murmur_common_net::deadline::pipe_sing::{pipe, PipeConn};
+use murmur_common_net::deadline::pipe_sing::{PipeConn, pipe};
 use murmur_common_net::io::{ExtendedStream, OldConnAsStream};
-use murmur_transport_vless::encryption::common::{encode_header, AEAD};
+use murmur_transport_vless::encryption::common::{AEAD, encode_header};
 use murmur_transport_vless::vision::conn::Conn as VisionConn;
 use murmur_transport_vless::vision::vision::TlsConnCheck;
-use murmur_transport_vless::vless::{new_client, DstAddr, ATYP_DOMAIN_NAME, ATYP_IPV4, ATYP_IPV6};
+use murmur_transport_vless::vless::{ATYP_DOMAIN_NAME, ATYP_IPV4, ATYP_IPV6, DstAddr, new_client};
 
 #[path = "support/fixture.rs"]
 mod fixture;
 
 use fixture::{
-    assert_vision_wire, drain_exact, one_first_write, read_payload, runtime, vision_decode_once, vision_encode_once,
-    vision_new_conn, vless_header_len, MemoryStream, UUID_STR,
+    MemoryStream, UUID_STR, assert_vision_wire, drain_exact, one_first_write, read_payload, runtime,
+    vision_decode_once, vision_encode_once, vision_new_conn, vless_header_len,
 };
 
 fn bench_vless_request_framing(c: &mut Criterion) {

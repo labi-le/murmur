@@ -7,7 +7,7 @@ use murmur_common_net::io::{OldConnAsStream, Stream, StreamAsOldConn};
 use murmur_std_compat::net::Conn as NetConn;
 
 use super::conn::new_conn;
-use super::user::{new_alter_ids, new_id, Id};
+use super::user::{Id, new_alter_ids, new_id};
 
 pub const VERSION: u8 = 1;
 

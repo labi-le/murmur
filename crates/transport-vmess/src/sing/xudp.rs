@@ -17,7 +17,7 @@ use tokio::sync::Mutex;
 
 use super::addr;
 use murmur_common::shared_conn::SharedConn as VmessSharedConn;
-use murmur_common_net::io::{old_addr_to_socket_addr, OldConnAsStream, StreamAsOldConn};
+use murmur_common_net::io::{OldConnAsStream, StreamAsOldConn, old_addr_to_socket_addr};
 use murmur_sing::metadata::Socksaddr;
 use murmur_std_compat::net::{Addr, Conn as NetConn, PacketConn as NetPacketConn, UdpAddr};
 

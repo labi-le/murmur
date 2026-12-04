@@ -4,8 +4,8 @@ use anyhow::Result;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 
-use crate::inbound::auth::{get_auth_store, AuthUsers};
-use crate::inbound::base::{config_equal, option_to_string, upcast_config, Base, BaseOption};
+use crate::inbound::auth::{AuthUsers, get_auth_store};
+use crate::inbound::base::{Base, BaseOption, config_equal, option_to_string, upcast_config};
 use crate::socks::tcp as socks_tcp;
 use crate::socks::udp as socks_udp;
 use murmur_constant::listener::{InboundConfig, InboundListener, Listener as ConstListener};

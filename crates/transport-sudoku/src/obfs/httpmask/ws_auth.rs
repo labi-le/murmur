@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -64,12 +64,11 @@ impl TunnelAuth {
             return false;
         }
 
-        if val.len() > TUNNEL_AUTH_HEADER_PREFIX.len() {
-            if let Some(prefix) = val.get(..TUNNEL_AUTH_HEADER_PREFIX.len()) {
-                if prefix.eq_ignore_ascii_case(TUNNEL_AUTH_HEADER_PREFIX) {
-                    val = val.get(TUNNEL_AUTH_HEADER_PREFIX.len()..).unwrap_or_default().trim();
-                }
-            }
+        if val.len() > TUNNEL_AUTH_HEADER_PREFIX.len()
+            && let Some(prefix) = val.get(..TUNNEL_AUTH_HEADER_PREFIX.len())
+            && prefix.eq_ignore_ascii_case(TUNNEL_AUTH_HEADER_PREFIX)
+        {
+            val = val.get(TUNNEL_AUTH_HEADER_PREFIX.len()..).unwrap_or_default().trim();
         }
         if val.is_empty() {
             return false;

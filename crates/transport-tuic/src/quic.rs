@@ -354,7 +354,7 @@ impl EarlyListener for QuinnListener {
             let local_addr = self.endpoint.local_addr()?;
             match connecting.await {
                 Ok(connection) => {
-                    return Ok(Arc::new(QuinnConn::new(connection, local_addr, remote_addr, self.config.clone())))
+                    return Ok(Arc::new(QuinnConn::new(connection, local_addr, remote_addr, self.config.clone())));
                 }
                 Err(err) => {
                     // An unauthenticated peer never reaches the stream handlers: the TLS
@@ -404,7 +404,7 @@ mod tests {
     use tokio::net::UdpSocket;
     use tokio::sync::mpsc;
 
-    use murmur_component_ca::keypair::{new_random_tls_key_pair, x509_key_pair, KeyPairType};
+    use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair, x509_key_pair};
     use murmur_component_tls::utls;
 
     use super::*;

@@ -8,11 +8,11 @@ use ipnet::IpNet;
 
 use crate::address::Address;
 use crate::capability::{Capability, MAX_CAPABILITY_RULES, MAX_NETWORK_CAPABILITIES};
-use crate::dictionary::{append_dictionary_entry, append_dictionary_uint, parse_dictionary, Dictionary};
+use crate::dictionary::{Dictionary, append_dictionary_entry, append_dictionary_uint, parse_dictionary};
 use crate::membership::CertificateOfMembership;
 use crate::ownership::{CertificateOfOwnership, MAX_OWNERSHIP_CERTS};
-use crate::rules::{parse_network_rules, NetworkRule, MAX_NETWORK_RULES, RULE_ACTION_ACCEPT, RULE_MATCH_ETHER_TYPE};
-use crate::tag::{Tag, MAX_NETWORK_TAGS};
+use crate::rules::{MAX_NETWORK_RULES, NetworkRule, RULE_ACTION_ACCEPT, RULE_MATCH_ETHER_TYPE, parse_network_rules};
+use crate::tag::{MAX_NETWORK_TAGS, Tag};
 
 /// The dictionary format emitted in configuration requests and locally
 /// generated configurations.

@@ -14,7 +14,7 @@ use murmur_compat::sing_buf::UDP_BUFFER_SIZE;
 use murmur_std_compat::net::{Addr, Conn, PacketConn, UdpAddr};
 
 use crate::io::{ExtendedStream, Stream};
-use crate::{old_enhance_packet_conn_as_enhance_datagram, EnhanceDatagram};
+use crate::{EnhanceDatagram, old_enhance_packet_conn_as_enhance_datagram};
 
 use super::packet_file::new_enhance_packet_conn;
 
@@ -178,8 +178,8 @@ mod tests {
 
     use async_trait::async_trait;
 
-    use crate::io::{close_stream, Datagram};
     use crate::WaitReadFromDatagram;
+    use crate::io::{Datagram, close_stream};
 
     use super::*;
 

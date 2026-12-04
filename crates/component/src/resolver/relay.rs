@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use hickory_proto::op::{Header, Message, MessageType, Metadata, OpCode, ResponseCode};
 use hickory_proto::rr::Record;
 use hickory_proto::serialize::binary::{BinEncodable, BinEncoder};
@@ -302,7 +302,7 @@ mod tests {
 
     use tokio_util::sync::CancellationToken;
 
-    use super::{relay_dns_conn_loop, truncate, Duration, Message, MessageType, OpCode, Stream, SAFE_DNS_PACKET_SIZE};
+    use super::{Duration, Message, MessageType, OpCode, SAFE_DNS_PACKET_SIZE, Stream, relay_dns_conn_loop, truncate};
 
     fn message_with_answers(n: u32) -> Message {
         let mut msg = Message::new(1, MessageType::Response, OpCode::Query);

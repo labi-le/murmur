@@ -149,11 +149,7 @@ impl<K: Eq + Hash + Clone, V: Default> Inner<K, V> {
     fn get(&mut self, key: &K) -> core::option::Option<usize> {
         let index = *self.cache.get(key)?;
         self.req(index);
-        if self.lists.get(index).ghost {
-            None
-        } else {
-            Some(index)
-        }
+        if self.lists.get(index).ghost { None } else { Some(index) }
     }
 
     fn req(&mut self, index: usize) {

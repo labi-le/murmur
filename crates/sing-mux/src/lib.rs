@@ -36,8 +36,8 @@ pub mod session;
 mod smux;
 mod yamux_session;
 
-pub use client::{new_client, BrutalOptions, Client, Dialer, Options};
+pub use client::{BrutalOptions, Client, Dialer, Options, new_client};
 pub use padding::new_padding_conn;
 pub use protocol_conn::new_protocol_conn;
-pub use server::{new_service, Metadata, Service, ServiceHandler, ServiceOptions};
+pub use server::{Metadata, Service, ServiceHandler, ServiceOptions, new_service};
 pub use session::{MuxConn, MuxStream, Session};

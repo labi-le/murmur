@@ -36,11 +36,11 @@ use murmur_listener_config::tuic::TuicServer;
 use murmur_log::LogLevel;
 use murmur_log::{errorln, set_level};
 use murmur_tunnel::mode::TunnelMode;
-use murmur_tunnel::tunnel::set_sniffing;
 use murmur_tunnel::tunnel::TUNNEL;
+use murmur_tunnel::tunnel::set_sniffing;
 
-use super::common::{json_response, no_content, status_only, Req, RespBody};
-use super::errors::{err_bad_request, HttpError};
+use super::common::{Req, RespBody, json_response, no_content, status_only};
+use super::errors::{HttpError, err_bad_request};
 use super::server::embed_mode;
 use super::server::query_param;
 
@@ -95,11 +95,7 @@ fn ip_net_vec_to_strings(prefixes: &[IpNet]) -> Vec<String> {
 /// never carry that distinction, so an empty `Vec` is the only signal "absent" ever produces
 /// (see `hub/executor/executor.rs`'s `get_general`).
 fn empty_to_none(values: Vec<String>) -> Option<Vec<String>> {
-    if values.is_empty() {
-        None
-    } else {
-        Some(values)
-    }
+    if values.is_empty() { None } else { Some(values) }
 }
 
 /// A zero/empty value, matching the intent of an omitted field: a zero-valued field is

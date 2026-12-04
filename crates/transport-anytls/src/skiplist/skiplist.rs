@@ -511,10 +511,10 @@ impl<K: PartialOrd + 'static, V: 'static> SkipListImpl<K, V> for SkipListOrdered
 
     fn upper_bound(&self, sl: &SkipList<K, V>, key: &K) -> Option<usize> {
         let node = self.lower_bound(sl, key);
-        if let Some(id) = node {
-            if sl.node(id).key == *key {
-                return sl.next_at(node, 0);
-            }
+        if let Some(id) = node
+            && sl.node(id).key == *key
+        {
+            return sl.next_at(node, 0);
         }
         node
     }
@@ -631,10 +631,10 @@ impl<K: 'static, V: 'static> SkipListImpl<K, V> for SkipListFunc<K> {
 
     fn upper_bound(&self, sl: &SkipList<K, V>, key: &K) -> Option<usize> {
         let node = self.lower_bound(sl, key);
-        if let Some(id) = node {
-            if (self.key_cmp)(&sl.node(id).key, key) == 0 {
-                return sl.next_at(node, 0);
-            }
+        if let Some(id) = node
+            && (self.key_cmp)(&sl.node(id).key, key) == 0
+        {
+            return sl.next_at(node, 0);
         }
         node
     }

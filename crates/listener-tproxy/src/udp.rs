@@ -1,11 +1,11 @@
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Result;
 use tokio::net::UdpSocket;
 
-use murmur_adapter_inbound::addition::{with_dscp, with_in_name, with_special_rules, Addition};
+use murmur_adapter_inbound::addition::{Addition, with_dscp, with_in_name, with_special_rules};
 use murmur_constant::listener::Listener as ConstListener;
 use murmur_constant::tunnel::Tunnel;
 
@@ -90,10 +90,10 @@ pub async fn new_udp(addr: &str, tunnel: Arc<dyn Tunnel>, additions: Vec<Additio
 
                 if r_addr.is_ipv4() {
                     // try to unmap a 4-in-6 address
-                    if let std::net::IpAddr::V6(v6) = l_addr.ip() {
-                        if let Some(v4) = v6.to_ipv4_mapped() {
-                            l_addr = SocketAddr::new(std::net::IpAddr::V4(v4), l_addr.port());
-                        }
+                    if let std::net::IpAddr::V6(v6) = l_addr.ip()
+                        && let Some(v4) = v6.to_ipv4_mapped()
+                    {
+                        l_addr = SocketAddr::new(std::net::IpAddr::V4(v4), l_addr.port());
                     }
                 }
 

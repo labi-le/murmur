@@ -1,6 +1,6 @@
-use anyhow::{anyhow, Result};
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use anyhow::{Result, anyhow};
 use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
 use super::client::ClientInstance;
 use super::key::{MLKEM768_CLIENT_LENGTH, MLKEM768_SEED_LENGTH, X25519_PASSWORD_SIZE, X25519_PRIVATE_KEY_SIZE};

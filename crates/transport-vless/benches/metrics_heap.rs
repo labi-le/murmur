@@ -26,7 +26,7 @@ use serde::Serialize;
 
 mod support;
 
-use support::cases::{find, names, run_batch, Case, CASES};
+use support::cases::{CASES, Case, find, names, run_batch};
 use support::cli;
 
 #[global_allocator]

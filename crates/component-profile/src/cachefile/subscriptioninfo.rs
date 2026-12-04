@@ -1,6 +1,6 @@
 use murmur_log::warnln;
 
-use super::cache::{CacheFile, BUCKET_SUBSCRIPTION_INFO};
+use super::cache::{BUCKET_SUBSCRIPTION_INFO, CacheFile};
 
 impl CacheFile {
     pub fn set_subscription_info(&self, name: &str, user_info: &str) {

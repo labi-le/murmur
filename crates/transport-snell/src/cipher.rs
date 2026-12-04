@@ -2,12 +2,12 @@
 
 use std::fmt;
 
-use aes::cipher::KeyInit as _;
 use aes::Aes192;
+use aes::cipher::KeyInit as _;
 use aes_gcm::aead::consts::U16;
 use aes_gcm::aead::{AeadInOut, Nonce, Tag};
 use aes_gcm::{Aes128Gcm, Aes256Gcm};
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use argon2::{Algorithm, Argon2, Params, Version};
 use chacha20poly1305::{ChaCha20Poly1305, Key as ChaChaKey};
 

@@ -239,25 +239,21 @@ mod de {
     }
 
     fn number_kind(number: &Number) -> NumKind {
-        if number.is_i64() {
-            if let Some(value) = number.as_i64() {
-                return NumKind::Int(value);
-            }
+        if number.is_i64()
+            && let Some(value) = number.as_i64()
+        {
+            return NumKind::Int(value);
         }
-        if number.is_u64() {
-            if let Some(value) = number.as_u64() {
-                return NumKind::Uint(value);
-            }
+        if number.is_u64()
+            && let Some(value) = number.as_u64()
+        {
+            return NumKind::Uint(value);
         }
         NumKind::Float(number.as_f64().unwrap_or(0.0))
     }
 
     fn join_path(parent: &str, field: &str) -> String {
-        if parent.is_empty() {
-            field.to_owned()
-        } else {
-            format!("{parent}.{field}")
-        }
+        if parent.is_empty() { field.to_owned() } else { format!("{parent}.{field}") }
     }
 
     fn object_path(parent: &str, key: &Value) -> String {
@@ -512,14 +508,14 @@ mod de {
             if let Some(text) = self.source.string() {
                 return Ok(text.to_owned());
             }
-            if self.weak() {
-                if let Some(number) = self.source.number() {
-                    return Ok(match number_kind(number) {
-                        NumKind::Int(value) => value.to_string(),
-                        NumKind::Uint(value) => value.to_string(),
-                        NumKind::Float(value) => format_float_e(value),
-                    });
-                }
+            if self.weak()
+                && let Some(number) = self.source.number()
+            {
+                return Ok(match number_kind(number) {
+                    NumKind::Int(value) => value.to_string(),
+                    NumKind::Uint(value) => value.to_string(),
+                    NumKind::Float(value) => format_float_e(value),
+                });
             }
             Err(self.unconvertible("string"))
         }
@@ -553,11 +549,7 @@ mod de {
     fn parse_int(text: &str, bits: u32) -> Result<i64, String> {
         let (negative, magnitude) = parse_magnitude(text)?;
         let limit = if negative {
-            if bits >= 64 {
-                1u64 << 63
-            } else {
-                1u64 << (bits - 1)
-            }
+            if bits >= 64 { 1u64 << 63 } else { 1u64 << (bits - 1) }
         } else if bits >= 64 {
             i64::MAX.cast_unsigned()
         } else {

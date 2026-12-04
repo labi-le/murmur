@@ -49,10 +49,10 @@ impl NonceSet {
             }
         }
 
-        if let Some(exp) = inner.m.get(&nonce) {
-            if now <= *exp {
-                return false;
-            }
+        if let Some(exp) = inner.m.get(&nonce)
+            && now <= *exp
+        {
+            return false;
         }
         inner.m.insert(nonce, now + ttl);
         true

@@ -20,8 +20,8 @@ use std::time::Duration;
 
 use anyhow::anyhow;
 use async_trait::async_trait;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use futures_util::TryStreamExt;
@@ -32,8 +32,8 @@ use hyper::{Method, Request, Response};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use parking_lot::{Mutex, RwLock};
 use portable_atomic::AtomicU64;
-use rand::rngs::OsRng;
 use rand::TryRngCore as _;
+use rand::rngs::OsRng;
 use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::mpsc;
@@ -42,14 +42,14 @@ use tokio_util::io::StreamReader;
 use tokio_util::sync::CancellationToken;
 
 use murmur_common_httputils::force_close;
-use murmur_common_net::io::{close_stream, Stream};
+use murmur_common_net::io::{Stream, close_stream};
 use murmur_component_tls::utls::get_tls_connection_state;
 use murmur_std_compat::net::{Addr, Conn as NetConn, TcpAddr};
 use murmur_transport_mkcp as mkcp;
 
 use super::bundle;
 use super::config::Config;
-use super::deadline::{new_pipe_deadlines, PipeDeadlines};
+use super::deadline::{PipeDeadlines, new_pipe_deadlines};
 
 const HTTP2_NEXT_PROTO_TLS: &str = "h2";
 
@@ -123,11 +123,7 @@ trait RoundTripper: force_close::RoundTripper {
 fn round_trip_addr(uri: &hyper::Uri) -> String {
     let host = uri.host().unwrap_or_default();
     let port = uri.port_u16().unwrap_or(443);
-    if host.contains(':') && !host.starts_with('[') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
-    }
+    if host.contains(':') && !host.starts_with('[') { format!("[{host}]:{port}") } else { format!("{host}:{port}") }
 }
 
 fn clone_request(req: &Request<Full<Bytes>>) -> Request<Full<Bytes>> {
@@ -238,22 +234,21 @@ impl RoundTripper for H1Transport {
     // NOT cancel-safe: the request borrows a locked send half and has already started writing, so a dropped call abandons the request on a connection that cannot be reused safely; the arms that await it drop it only while the connection is being torn down.
     async fn round_trip(&self, ctx: CancellationToken, req: Request<Full<Bytes>>) -> anyhow::Result<RoundTripResult> {
         let addr = round_trip_addr(req.uri());
-        if let Some(mut pooled) = self.take_idle(&addr) {
-            if pooled.sender.ready().await.is_ok() {
-                if let Ok(response) = pooled.sender.send_request(clone_request(&req)).await {
-                    let (local_addr, remote_addr) = (pooled.local_addr.clone(), pooled.remote_addr.clone());
-                    let response = response.map(|body| {
-                        BodyExt::boxed(H1IdleGuardBody {
-                            inner: body,
-                            idle: Arc::clone(&self.idle),
-                            close_idle: Arc::clone(&self.close_idle),
-                            addr: addr.clone(),
-                            conn: Some(pooled),
-                        })
-                    });
-                    return Ok(RoundTripResult { response, local_addr, remote_addr });
-                }
-            }
+        if let Some(mut pooled) = self.take_idle(&addr)
+            && pooled.sender.ready().await.is_ok()
+            && let Ok(response) = pooled.sender.send_request(clone_request(&req)).await
+        {
+            let (local_addr, remote_addr) = (pooled.local_addr.clone(), pooled.remote_addr.clone());
+            let response = response.map(|body| {
+                BodyExt::boxed(H1IdleGuardBody {
+                    inner: body,
+                    idle: Arc::clone(&self.idle),
+                    close_idle: Arc::clone(&self.close_idle),
+                    addr: addr.clone(),
+                    conn: Some(pooled),
+                })
+            });
+            return Ok(RoundTripResult { response, local_addr, remote_addr });
         }
         let conn = (self.dial_tls)(ctx, addr.clone()).await?;
         let local_addr: Option<Arc<dyn Addr>> =

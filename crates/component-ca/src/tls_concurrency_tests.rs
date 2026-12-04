@@ -9,8 +9,8 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use crate::keypair::{new_random_tls_key_pair, new_tls_key_pair_loader, KeyPairType};
-    use murmur_component_tls::utls::{client, server, Config};
+    use crate::keypair::{KeyPairType, new_random_tls_key_pair, new_tls_key_pair_loader};
+    use murmur_component_tls::utls::{Config, client, server};
 
     /// Hang detection, not a latency budget: high enough that only a task that stopped making
     /// progress trips it, even on an oversubscribed host. Trips here first mean check

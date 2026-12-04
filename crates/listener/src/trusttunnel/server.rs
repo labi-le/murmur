@@ -16,22 +16,22 @@
 //! returning the original `Addr` value.
 
 use std::io;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
 
-use murmur_adapter_inbound::addition::{with_in_name, with_special_rules, Addition};
+use murmur_adapter_inbound::addition::{Addition, with_in_name, with_special_rules};
 use murmur_common::sockopt::reuse_common::raw_conn_reuseaddr;
 use murmur_common_net::io::{
-    udp_addr_from_socket_addr, Acceptor, AcceptorAsOldListener, Datagram, DatagramAsOldPacketConn, Stream,
+    Acceptor, AcceptorAsOldListener, Datagram, DatagramAsOldPacketConn, Stream, udp_addr_from_socket_addr,
 };
 use murmur_common_net::sing::ExtendedConn as SingExtendedConn;
 use murmur_compat::sing_buf::Buffer;
 use murmur_component_ca::auth::{
-    client_auth_type_from_string, NO_CLIENT_CERT, REQUIRE_AND_VERIFY_CLIENT_CERT, VERIFY_CLIENT_CERT_IF_GIVEN,
+    NO_CLIENT_CERT, REQUIRE_AND_VERIFY_CLIENT_CERT, VERIFY_CLIENT_CERT_IF_GIVEN, client_auth_type_from_string,
 };
 use murmur_component_ca::keypair::{load_certificates, new_tls_key_pair_loader};
 use murmur_component_ech::load_ech_key;
@@ -42,7 +42,7 @@ use murmur_constant::tunnel::Tunnel;
 use murmur_listener_config::trusttunnel::TrustTunnelServer;
 use murmur_listener_sing::context::SingContext;
 use murmur_listener_sing::sing::{
-    new_listener_handler, ListenerConfig as SingListenerConfig, ListenerHandler, MuxOption,
+    ListenerConfig as SingListenerConfig, ListenerHandler, MuxOption, new_listener_handler,
 };
 use murmur_log::warnln;
 use murmur_sing::metadata::Socksaddr;
@@ -171,15 +171,15 @@ async fn close_all(
             ret_err = Some(err);
         }
     }
-    if let Some(listener) = tcp_listener {
-        if let Err(err) = listener.close() {
-            ret_err = Some(err.into());
-        }
+    if let Some(listener) = tcp_listener
+        && let Err(err) = listener.close()
+    {
+        ret_err = Some(err.into());
     }
-    if let Some(conn) = udp_conn {
-        if let Err(err) = conn.close() {
-            ret_err = Some(err.into());
-        }
+    if let Some(conn) = udp_conn
+        && let Err(err) = conn.close()
+    {
+        ret_err = Some(err.into());
     }
     ret_err.map_or(Ok(()), Err)
 }
@@ -287,10 +287,10 @@ pub async fn new(
                     return Err(err);
                 }
             };
-            if let Some(socket) = conn.as_socket() {
-                if let Err(err) = raw_conn_reuseaddr(&*socket) {
-                    warnln!("Failed to Reuse UDP Address: {err}");
-                }
+            if let Some(socket) = conn.as_socket()
+                && let Err(err) = raw_conn_reuseaddr(&*socket)
+            {
+                warnln!("Failed to Reuse UDP Address: {err}");
             }
             if let Ok(a) = conn.local_addr() {
                 addrs.push(capture_addr(&udp_addr_from_socket_addr(a)));

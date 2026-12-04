@@ -5,7 +5,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 
-use crate::inbound::base::{config_equal, option_to_string, upcast_config, Base, BaseOption};
+use crate::inbound::base::{Base, BaseOption, config_equal, option_to_string, upcast_config};
 use crate::inbound::mux::MuxOption;
 use crate::tuic::server as tuic_server;
 use murmur_constant::listener::{InboundConfig, InboundListener};
@@ -147,10 +147,10 @@ mod tests {
     use murmur_component_tls::utls as tls_c;
     use murmur_constant::metadata::{Metadata, NetWork};
     use murmur_std_compat::net::PacketConn;
-    use murmur_testsupport::{tls_certificate, tls_private_key, EchoTunnel, REMOTE_ADDR, USER_UUID};
+    use murmur_testsupport::{EchoTunnel, REMOTE_ADDR, USER_UUID, tls_certificate, tls_private_key};
     use murmur_transport_tuic::quic::{self, ClientTls, CongestionOption};
     use murmur_transport_tuic::tuic::{
-        gen_tkn, new_client_v4, new_client_v5, Client, ClientOptionV4, ClientOptionV5, QUIC,
+        Client, ClientOptionV4, ClientOptionV5, QUIC, gen_tkn, new_client_v4, new_client_v5,
     };
     use murmur_transport_tuic::types::type_::DialFunc;
 

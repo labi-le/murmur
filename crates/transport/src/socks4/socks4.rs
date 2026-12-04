@@ -1,7 +1,7 @@
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, LazyLock};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use ipnet::Ipv4Net;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -195,26 +195,22 @@ where
 /// A zone suffix is accepted only on an IPv6 address.
 fn parse_addr(host: &str) -> Option<IpAddr> {
     let first_delimiter = host.bytes().find(|b| *b == b'.' || *b == b':');
-    if first_delimiter == Some(b':') {
-        if let Some((addr, zone)) = host.split_once('%') {
-            if zone.is_empty() {
-                return None;
-            }
-            return match addr.parse::<IpAddr>() {
-                Ok(ip @ IpAddr::V6(_)) => Some(ip),
-                _ => None,
-            };
+    if first_delimiter == Some(b':')
+        && let Some((addr, zone)) = host.split_once('%')
+    {
+        if zone.is_empty() {
+            return None;
         }
+        return match addr.parse::<IpAddr>() {
+            Ok(ip @ IpAddr::V6(_)) => Some(ip),
+            _ => None,
+        };
     }
     host.parse::<IpAddr>().ok()
 }
 
 fn join_host_port(host: &str, port: &str) -> String {
-    if host.contains(':') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
-    }
+    if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") }
 }
 
 fn split_host_port(hostport: &str) -> Result<(String, u16)> {

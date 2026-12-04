@@ -14,7 +14,7 @@ use tracing::field::{Field as TracingField, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Level, Metadata, Subscriber};
 
-use murmur_common::observable::observable::{new_observable, Observable};
+use murmur_common::observable::observable::{Observable, new_observable};
 use murmur_common::observable::subscriber::Subscription;
 
 use super::level::LogLevel;

@@ -1,7 +1,7 @@
 use rand::Rng;
 
 use super::config::{
-    Config, Cookie, Request, PLACEMENT_COOKIE, PLACEMENT_HEADER, PLACEMENT_QUERY, PLACEMENT_QUERY_IN_HEADER,
+    Config, Cookie, PLACEMENT_COOKIE, PLACEMENT_HEADER, PLACEMENT_QUERY, PLACEMENT_QUERY_IN_HEADER, Request,
 };
 
 /// `PaddingMethod`. Kept as a string newtype (not a closed enum) because unlisted values fall
@@ -142,11 +142,7 @@ pub fn generate_padding(method: &PaddingMethod, length: i64) -> String {
     match method.0.as_str() {
         PADDING_METHOD_TOKENISH => {
             let padding_value = generate_tokenish_padding_base62(length);
-            if padding_value.is_empty() {
-                "X".repeat(len)
-            } else {
-                padding_value
-            }
+            if padding_value.is_empty() { "X".repeat(len) } else { padding_value }
         }
         _ => "X".repeat(len),
     }
@@ -276,12 +272,12 @@ impl Config {
         let key = &self.x_padding_key;
         let header = &self.x_padding_header;
 
-        if let Some(cookie) = req.cookie(key) {
-            if !cookie.value.is_empty() {
-                let padding_value = cookie.value;
-                let padding_placement = format!("{PLACEMENT_COOKIE}, key={key}");
-                return (padding_value, padding_placement);
-            }
+        if let Some(cookie) = req.cookie(key)
+            && !cookie.value.is_empty()
+        {
+            let padding_value = cookie.value;
+            let padding_placement = format!("{PLACEMENT_COOKIE}, key={key}");
+            return (padding_value, padding_placement);
         }
 
         let header_value = req.header.get(header.as_str()).and_then(|v| v.to_str().ok()).unwrap_or("");
@@ -319,11 +315,11 @@ impl Config {
         if padding_value.is_empty() {
             return false;
         }
-        if to <= 0 {
-            if let Ok(r) = self.normalized_x_padding_bytes() {
-                from = r.min;
-                to = r.max;
-            }
+        if to <= 0
+            && let Ok(r) = self.normalized_x_padding_bytes()
+        {
+            from = r.min;
+            to = r.max;
         }
 
         if method.0.as_str() == PADDING_METHOD_TOKENISH {

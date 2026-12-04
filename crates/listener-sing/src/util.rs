@@ -1,11 +1,11 @@
-use murmur_adapter_inbound::addition::{apply_additions, Addition};
+use murmur_adapter_inbound::addition::{Addition, apply_additions};
 use murmur_adapter_inbound::socket::new_socket;
 use murmur_common::shared_conn::SharedConn;
 use murmur_common_net::io::{CancellableStream, Stream};
 use murmur_transport::socks5::socks5;
 
-use super::context::{with_additions, SingContext};
-use super::sing::{convert_metadata, ListenerHandler};
+use super::context::{SingContext, with_additions};
+use super::sing::{ListenerHandler, convert_metadata};
 
 impl ListenerHandler {
     /// Combines socket construction with `Tunnel::handle_tcp_conn`, but also handles a special

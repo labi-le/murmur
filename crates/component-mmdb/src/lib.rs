@@ -23,5 +23,5 @@
 pub mod mmdb;
 pub mod reader;
 
-pub use self::mmdb::{asn_instance, ip_instance, load_from_bytes, reload_asn, reload_ip, verify, DatabaseType};
+pub use self::mmdb::{DatabaseType, asn_instance, ip_instance, load_from_bytes, reload_asn, reload_ip, verify};
 pub use self::reader::{AsnReader, GeoLite2, IpInfo, IpReader};

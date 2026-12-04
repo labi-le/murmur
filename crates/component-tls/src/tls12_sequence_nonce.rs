@@ -19,9 +19,9 @@ use std::sync::LazyLock;
 use aes_gcm::aead::{AeadInOut, KeyInit, Nonce as GcmNonce, Tag as GcmTag};
 use aes_gcm::{Aes128Gcm, Aes256Gcm};
 use rustls::crypto::cipher::{
-    make_tls12_aad, AeadKey, InboundOpaqueMessage, InboundPlainMessage, KeyBlockShape, MessageDecrypter,
-    MessageEncrypter, OutboundOpaqueMessage, OutboundPlainMessage, PrefixedPayload, Tls12AeadAlgorithm,
-    UnsupportedOperationError, NONCE_LEN,
+    AeadKey, InboundOpaqueMessage, InboundPlainMessage, KeyBlockShape, MessageDecrypter, MessageEncrypter, NONCE_LEN,
+    OutboundOpaqueMessage, OutboundPlainMessage, PrefixedPayload, Tls12AeadAlgorithm, UnsupportedOperationError,
+    make_tls12_aad,
 };
 use rustls::{CipherSuite, CipherSuiteCommon, ConnectionTrafficSecrets, Error, SupportedCipherSuite, Tls12CipherSuite};
 
@@ -190,8 +190,7 @@ fn sequence_nonce_suite(base: SupportedCipherSuite, aead_alg: &'static dyn Tls12
         clippy::unreachable,
         reason = "every caller passes one of rustls's TLS 1.2 AES-GCM constants, and a TLS 1.2 suite is always SupportedCipherSuite::Tls12"
     )]
-    let SupportedCipherSuite::Tls12(base) = base
-    else {
+    let SupportedCipherSuite::Tls12(base) = base else {
         unreachable!("aws-lc-rs TLS 1.2 GCM cipher suites are always SupportedCipherSuite::Tls12")
     };
     Tls12CipherSuite {

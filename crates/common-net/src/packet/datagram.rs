@@ -17,7 +17,7 @@ use murmur_sing::metadata::Socksaddr;
 use murmur_std_compat::net::{Addr, PacketConn};
 
 use super::packet::WaitReadFrom;
-use crate::io::{old_addr_to_socket_addr, udp_addr_from_socket_addr, Datagram, NamedDatagram, UdpAcceptor};
+use crate::io::{Datagram, NamedDatagram, UdpAcceptor, old_addr_to_socket_addr, udp_addr_from_socket_addr};
 
 #[cfg(not(target_os = "windows"))]
 pub(crate) use super::datagram_posix::EnhanceUdpDatagram;

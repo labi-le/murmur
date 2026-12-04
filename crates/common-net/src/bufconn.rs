@@ -8,10 +8,10 @@ use std::task::{Context, Poll};
 use async_trait::async_trait;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
 
-use murmur_compat::sing_buf::{as_, Buffer};
+use murmur_compat::sing_buf::{Buffer, as_};
 use murmur_std_compat::net::{Conn as NetConn, ExtendedConn as NetExtendedConn, TcpAddr};
 
-use crate::io::{close_stream, Stream};
+use crate::io::{Stream, close_stream};
 
 use super::sing::{CachedReader, ExtendedConn, UpstreamNode};
 
@@ -240,10 +240,10 @@ pub fn new_buffered_conn(conn: Box<dyn ExtendedConn>) -> BufferedConn {
 /// so there is no reader-identity check to make.
 #[must_use]
 pub fn warp_conn_with_bio_reader(conn: Box<dyn ExtendedConn>, br: Option<BufioReader>) -> Box<dyn ExtendedConn> {
-    if let Some(br) = br {
-        if br.buffered() > 0 {
-            return Box::new(BufferedConn { r: Some(br), extended_conn: conn, peeked: true });
-        }
+    if let Some(br) = br
+        && br.buffered() > 0
+    {
+        return Box::new(BufferedConn { r: Some(br), extended_conn: conn, peeked: true });
     }
     conn
 }

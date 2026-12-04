@@ -13,7 +13,7 @@ use murmur_common_net::io::{OldConnAsStream, Stream};
 use murmur_constant::tunnel::Tunnel;
 use murmur_listener_config::reality::RealityConfig;
 use murmur_listener_inner::tcp::handle_tcp;
-use murmur_reality::{reality_server_accept, BoxedStream, DialDest, FallbackLimit, RealityCloser, RealityServerConfig};
+use murmur_reality::{BoxedStream, DialDest, FallbackLimit, RealityCloser, RealityServerConfig, reality_server_accept};
 
 /// The REALITY config build, minus the decode/validation work
 /// `listener::parse::build_reality_config` already did at config-parse time.

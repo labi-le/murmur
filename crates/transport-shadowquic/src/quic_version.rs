@@ -1,4 +1,4 @@
-use murmur_quic::{Version, VERSION1, VERSION2};
+use murmur_quic::{VERSION1, VERSION2, Version};
 
 #[must_use]
 pub fn default_quic_versions() -> Vec<Version> {

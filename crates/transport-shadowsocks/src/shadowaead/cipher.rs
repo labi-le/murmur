@@ -8,12 +8,12 @@ use aes_gcm::{Aes128Gcm, Aes256Gcm};
 
 /// The 192-bit AES-GCM type: the `aes-gcm` crate aliases only 128 and 256, so 192 is spelled out.
 type Aes192Gcm = aes_gcm::AesGcm<Aes192, aes_gcm::aead::consts::U12>;
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use chacha20::cipher::{KeyIvInit, StreamCipher, StreamCipherSeek};
 use chacha20::{ChaCha8, Key};
 use hkdf::Hkdf;
-use poly1305::universal_hash::UniversalHash as _;
 use poly1305::Poly1305;
+use poly1305::universal_hash::UniversalHash as _;
 use sha1::Sha1;
 use subtle::ConstantTimeEq;
 
@@ -77,11 +77,7 @@ impl Cipher for MetaCipher {
 
     fn salt_size(&self) -> usize {
         let key_size = self.key_size();
-        if key_size > 16 {
-            key_size
-        } else {
-            16
-        }
+        if key_size > 16 { key_size } else { 16 }
     }
 
     fn encrypter(&self, salt: &[u8]) -> Result<Box<dyn Aead>> {

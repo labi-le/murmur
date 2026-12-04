@@ -8,8 +8,8 @@ use portable_atomic::AtomicU64;
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -28,7 +28,7 @@ use tokio_util::io::{ReaderStream, StreamReader};
 use tokio_util::sync::CancellationToken;
 use url::Position;
 
-use murmur_common_httputils::addr::{new_addr_context, GotConnInfo, NetAddr};
+use murmur_common_httputils::addr::{GotConnInfo, NetAddr, new_addr_context};
 use murmur_common_httputils::force_close;
 use murmur_common_net::io::StreamAsOldConn;
 use murmur_std_compat::net::{Addr, Conn as NetConn, TcpAddr};
@@ -245,21 +245,22 @@ impl AsyncWrite for PacketUpWriter {
             // Any other case (lock contended, buffer would fill or overflow, or a flush error is
             // already recorded) falls back unchanged to the general `enqueue` path below, which
             // owns the append itself and cannot double-buffer these bytes.
-            if let Ok(mut state) = this.inner.state.try_lock() {
-                if state.flush_err.is_none() && !buf.is_empty() {
-                    let would_be = state.buf.len() + buf.len();
-                    if would_be < this.inner.sc_max_each_post_bytes {
-                        if state.timer.is_none() {
-                            let millis = this.inner.sc_min_posts_interval_ms.rand().max(0).cast_unsigned();
-                            let inner2 = Arc::clone(&this.inner);
-                            state.timer = Some(tokio::spawn(async move {
-                                tokio::time::sleep(Duration::from_millis(millis)).await;
-                                tokio::spawn(async move { PacketUpWriterInner::flush(&inner2).await });
-                            }));
-                        }
-                        state.buf.extend_from_slice(buf);
-                        return Poll::Ready(Ok(buf.len()));
+            if let Ok(mut state) = this.inner.state.try_lock()
+                && state.flush_err.is_none()
+                && !buf.is_empty()
+            {
+                let would_be = state.buf.len() + buf.len();
+                if would_be < this.inner.sc_max_each_post_bytes {
+                    if state.timer.is_none() {
+                        let millis = this.inner.sc_min_posts_interval_ms.rand().max(0).cast_unsigned();
+                        let inner2 = Arc::clone(&this.inner);
+                        state.timer = Some(tokio::spawn(async move {
+                            tokio::time::sleep(Duration::from_millis(millis)).await;
+                            tokio::spawn(async move { PacketUpWriterInner::flush(&inner2).await });
+                        }));
                     }
+                    state.buf.extend_from_slice(buf);
+                    return Poll::Ready(Ok(buf.len()));
                 }
             }
             let owned = Bytes::copy_from_slice(buf);
@@ -323,10 +324,10 @@ pub(crate) fn build_hyper_request(req: Request) -> anyhow::Result<hyper::Request
         *headers = req.header;
     }
     let mut hyper_req = builder.body(StreamBody::new(body))?;
-    if !req.host.is_empty() {
-        if let Ok(value) = http::HeaderValue::from_str(&req.host) {
-            hyper_req.headers_mut().insert(http::header::HOST, value);
-        }
+    if !req.host.is_empty()
+        && let Ok(value) = http::HeaderValue::from_str(&req.host)
+    {
+        hyper_req.headers_mut().insert(http::header::HOST, value);
     }
     // The outgoing length is reported only when it is non-zero, so a
     // packet body of zero bytes stays chunked exactly as an empty body does. The
@@ -2353,7 +2354,9 @@ mod download_split_tests {
                     }
                     DownloadLeg::UploadResponse => {
                         let mut conn = dialed.unwrap_or_else(|err| {
-                            panic!("mode={mode} reuse={reuse}: stream-one must not depend on the download transport: {err}")
+                            panic!(
+                                "mode={mode} reuse={reuse}: stream-one must not depend on the download transport: {err}"
+                            )
                         });
                         assert_round_trips(mode, reuse, &mut conn).await;
                         assert!(

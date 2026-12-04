@@ -28,7 +28,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use prost::Message as _;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
@@ -36,9 +36,9 @@ use uuid::Uuid;
 
 use murmur_common::shared_conn::SharedConn;
 use murmur_common::utils::uuid::uuid_map;
-use murmur_common_net::io::{close_stream, CancellableStream, DeadlineToken, ExtendedStream, Stream};
+use murmur_common_net::io::{CancellableStream, DeadlineToken, ExtendedStream, Stream, close_stream};
 use murmur_common_net::packet::packet_sing::udp_addr;
-use murmur_common_net::sing::{new_extended_conn, ExtendedConn as CommonExtendedConn, UpstreamNode};
+use murmur_common_net::sing::{ExtendedConn as CommonExtendedConn, UpstreamNode, new_extended_conn};
 use murmur_compat::sing_buf::Buffer;
 use murmur_component::dialer::tfo::NeedAdditionalReadDeadline;
 use murmur_listener_sing::context::SingContext;
@@ -237,11 +237,7 @@ fn handle_mux_connection(_conn: Box<dyn Stream>, _metadata: &SingMetadata) -> Re
 }
 
 const fn flow_name(value: &str) -> &str {
-    if value.is_empty() {
-        "none"
-    } else {
-        value
-    }
+    if value.is_empty() { "none" } else { value }
 }
 
 /// The address-and-port reader, not mirrored elsewhere in the crate. The wire format is fixed by

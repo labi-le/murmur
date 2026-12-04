@@ -18,7 +18,7 @@ use crate::error::{ServerHandshakeError, TlsError};
 use crate::jls::{self, RANDOM_SEED_LEN};
 use crate::keys::{self, KeySchedule};
 use crate::messages;
-use crate::record::{DirectionKeys, RecordIo, CONTENT_HANDSHAKE, LEGACY_VERSION};
+use crate::record::{CONTENT_HANDSHAKE, DirectionKeys, LEGACY_VERSION, RecordIo};
 use crate::stream::JlsStream;
 use crate::tee::TeeReader;
 use crate::transcript::Transcript;

@@ -155,20 +155,18 @@ impl<T> DomainTrie<T> {
             return Some(node);
         };
 
-        if let Some(child) = node.get_child(label) {
-            if let Some(found) = Self::search_node(child, labels.clone()) {
-                if !found.is_empty() {
-                    return Some(found);
-                }
-            }
+        if let Some(child) = node.get_child(label)
+            && let Some(found) = Self::search_node(child, labels.clone())
+            && !found.is_empty()
+        {
+            return Some(found);
         }
 
-        if let Some(child) = node.get_child(WILDCARD) {
-            if let Some(found) = Self::search_node(child, labels) {
-                if !found.is_empty() {
-                    return Some(found);
-                }
-            }
+        if let Some(child) = node.get_child(WILDCARD)
+            && let Some(found) = Self::search_node(child, labels)
+            && !found.is_empty()
+        {
+            return Some(found);
         }
 
         node.get_child(DOT_WILDCARD)
@@ -215,11 +213,11 @@ impl<T: Clone> DomainTrie<T> {
         let lowered = valid_and_split_domain(domain)?;
         let mut parts: Vec<&str> = lowered.split(DOMAIN_STEP_CHAR).collect();
 
-        if let Some((first, rest)) = parts.split_first_mut() {
-            if *first == COMPLEX_WILDCARD {
-                self.insert_parts(rest, data.clone());
-                *first = DOT_WILDCARD;
-            }
+        if let Some((first, rest)) = parts.split_first_mut()
+            && *first == COMPLEX_WILDCARD
+        {
+            self.insert_parts(rest, data.clone());
+            *first = DOT_WILDCARD;
         }
         self.insert_parts(&parts, data);
 

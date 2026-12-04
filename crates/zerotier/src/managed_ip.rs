@@ -5,7 +5,7 @@ use std::net::{IpAddr, Ipv6Addr};
 
 use ipnet::IpNet;
 
-use crate::address::{Address, ADDRESS_SIZE};
+use crate::address::{ADDRESS_SIZE, Address};
 
 /// The address width, in bits, of an RFC4193-style managed prefix.
 pub const RFC4193_PREFIX_LEN: u8 = 88;

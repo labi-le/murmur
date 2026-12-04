@@ -14,23 +14,23 @@ use std::time::SystemTime;
 
 use rand::Rng;
 
-use crate::address::{controller, Address};
+use crate::address::{Address, controller};
 use crate::bonding::frame_flow_id;
-use crate::frame::{build_native_packet, Frame};
-use crate::mac::{address_for_mac, first_mac_octet, mac_for_address, Mac};
+use crate::frame::{Frame, build_native_packet};
+use crate::mac::{Mac, address_for_mac, first_mac_octet, mac_for_address};
 use crate::membership::CertificateOfMembership;
 use crate::network_config::{NetworkConfigData, NetworkType, SPECIALIST_TYPE_ACTIVE_BRIDGE};
 use crate::node::handshake::PacketOutcome;
 use crate::node::network::{Network, NetworkStatus};
 use crate::node::peer::PathKey;
 use crate::node::{
-    elapsed, BridgeRoute, Node, NodeError, PendingRequest, BRIDGE_ROUTE_EXPIRATION, MAX_BRIDGE_ROUTES, MAX_BRIDGE_SPAM,
-    MAX_PENDING_FRAMES, MULTICAST_LIKE_PERIOD, PENDING_TRANSMIT_EXPIRATION, TRUST_EXPIRATION,
+    BRIDGE_ROUTE_EXPIRATION, BridgeRoute, MAX_BRIDGE_ROUTES, MAX_BRIDGE_SPAM, MAX_PENDING_FRAMES,
+    MULTICAST_LIKE_PERIOD, Node, NodeError, PENDING_TRANSMIT_EXPIRATION, PendingRequest, TRUST_EXPIRATION, elapsed,
 };
-use crate::packet::{Packet, Verb, MAX_PACKET_SIZE, MIN_PACKET_SIZE};
+use crate::packet::{MAX_PACKET_SIZE, MIN_PACKET_SIZE, Packet, Verb};
 use crate::rules::{
-    rule_forward_flags, rule_forward_payload, rule_redirect_flags, FrameRuleContext, FrameRuleDecision, RuleResult,
-    RuleTeeDecision,
+    FrameRuleContext, FrameRuleDecision, RuleResult, RuleTeeDecision, rule_forward_flags, rule_forward_payload,
+    rule_redirect_flags,
 };
 
 /// One outbound frame held until its destination peer is discovered.
@@ -684,12 +684,12 @@ impl Node {
                     }
                 }
             }
-            if let Some((address, index, _)) = oldest {
-                if let Some(frames) = self.pending_frames.get_mut(&address) {
-                    frames.remove(index);
-                    if frames.is_empty() {
-                        self.pending_frames.remove(&address);
-                    }
+            if let Some((address, index, _)) = oldest
+                && let Some(frames) = self.pending_frames.get_mut(&address)
+            {
+                frames.remove(index);
+                if frames.is_empty() {
+                    self.pending_frames.remove(&address);
                 }
             }
         }
@@ -749,10 +749,11 @@ impl Node {
         {
             return;
         }
-        if !network.bridge_routes.contains_key(&mac) && network.bridge_routes.len() >= MAX_BRIDGE_ROUTES {
-            if let Some(candidate) = network.bridge_routes.keys().next().copied() {
-                network.bridge_routes.remove(&candidate);
-            }
+        if !network.bridge_routes.contains_key(&mac)
+            && network.bridge_routes.len() >= MAX_BRIDGE_ROUTES
+            && let Some(candidate) = network.bridge_routes.keys().next().copied()
+        {
+            network.bridge_routes.remove(&candidate);
         }
         network.bridge_routes.insert(mac, BridgeRoute { bridge, learned: now });
     }
@@ -874,11 +875,11 @@ fn network_allows(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::frame::{MulticastGroup, ETHER_TYPE_ARP, ETHER_TYPE_IPV4};
+    use crate::frame::{ETHER_TYPE_ARP, ETHER_TYPE_IPV4, MulticastGroup};
     use crate::identity::Identity;
     use crate::node::peer::PeerPathState;
     use crate::node::store::MemoryStore;
-    use crate::node::{NodeHost, ANY_LOCAL_SOCKET};
+    use crate::node::{ANY_LOCAL_SOCKET, NodeHost};
     use crate::rules::{NetworkRule, RULE_ACTION_ACCEPT, RULE_ACTION_DROP, RULE_MATCH_ETHER_TYPE};
     use std::collections::BTreeMap;
     use std::net::SocketAddr;

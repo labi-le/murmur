@@ -4,25 +4,25 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
-use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader, ReadBuf};
 use tokio_util::sync::CancellationToken;
 
 use murmur_common::shared_conn::SharedConn;
 use murmur_common_net::setup_context_for_conn;
 use murmur_component::dialer::bind::join_host_port;
-use murmur_component_ca::config::{get_tls_config, Option as CaOption};
-use murmur_component_tls::utls::{client as tls_client, ClientAuthType, Config as TlsConfig, RenegotiationSupport};
+use murmur_component_ca::config::{Option as CaOption, get_tls_config};
+use murmur_component_tls::utls::{ClientAuthType, Config as TlsConfig, RenegotiationSupport, client as tls_client};
 use murmur_constant::adapters::{
     AdapterType, Conn as CConn, PacketConn as CPacketConn, Proxy, ProxyAdapter as CProxyAdapter, ProxyInfo,
 };
 use murmur_constant::metadata::Metadata;
 use murmur_std_compat::net::{Addr, Conn as NetConn};
 
-use super::base::{new_conn, Base, BaseOption, BasicOption, ProxyAdapter as BaseProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter as BaseProxyAdapter, new_conn};
 use super::util::safe_conn_close;
 
 pub struct Http {

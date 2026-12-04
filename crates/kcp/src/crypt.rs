@@ -8,9 +8,9 @@
 use std::marker::PhantomData;
 
 use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit, KeyIvInit as _};
-use aes_gcm::aead::{AeadInOut as _, Key, Nonce, Tag};
 use aes_gcm::Aes128Gcm;
-use anyhow::{anyhow, Result};
+use aes_gcm::aead::{AeadInOut as _, Key, Nonce, Tag};
+use anyhow::{Result, anyhow};
 use cfb_mode::{Decryptor, Encryptor};
 use hmac::Hmac;
 use pbkdf2::pbkdf2;

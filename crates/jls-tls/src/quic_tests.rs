@@ -9,12 +9,12 @@ use p256::ecdsa::SigningKey;
 use rustls::RootCertStore;
 
 use crate::cursor::take_handshake_message;
-use crate::keys::{self, quic_initial_secrets, quic_keys, KeySchedule, QuicVersion};
+use crate::keys::{self, KeySchedule, QuicVersion, quic_initial_secrets, quic_keys};
 use crate::quic::{
     ClientSessionTicket, EncryptionLevel, QuicClient, QuicClientConfig, QuicEvent, QuicServer, QuicServerOptions,
 };
 use crate::tests::test_server_key_and_cert;
-use crate::{messages, JlsStatus, JlsUser, ServerConfig, TlsError};
+use crate::{JlsStatus, JlsUser, ServerConfig, TlsError, messages};
 
 const CLIENT_PARAMS: &[u8] = b"client transport parameters";
 const SERVER_PARAMS: &[u8] = b"server transport parameters";

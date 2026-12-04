@@ -14,7 +14,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use murmur_common::atomic::type_::{new_int64, Int64};
+use murmur_common::atomic::type_::{Int64, new_int64};
 use murmur_common::utils::uuid::new_uuid_v4;
 use murmur_common_net::sing::{ExtendedConn, UpstreamNode};
 use murmur_common_net::{ReaderWithUpstream, WaitReadFrom, WithUpstream, WriterWithUpstream};

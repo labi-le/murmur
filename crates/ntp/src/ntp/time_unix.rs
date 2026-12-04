@@ -43,9 +43,5 @@ pub(crate) fn set_system_time(now_time: DateTime<Utc>) -> std::io::Result<()> {
     let rc = unsafe { __settimeofday_time64(&raw const tv, std::ptr::null()) };
     #[cfg(not(all(target_env = "musl", target_pointer_width = "32")))]
     let rc = unsafe { libc::settimeofday((&raw const tv).cast(), std::ptr::null()) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
-    }
+    if rc == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
 }
