@@ -214,8 +214,7 @@ pub fn vision_encode_once(rt: &Runtime, payload: &[u8]) -> Vec<u8> {
     let (stream, captured) = MemoryStream::capture();
     let mut conn = vision_new_conn(stream);
     rt.block_on(conn.write_all(payload)).expect("vision write");
-    let frame = captured.lock().clone();
-    frame
+    captured.lock().clone()
 }
 
 /// Encodes several payloads through one Vision connection. Each payload becomes its own frame and
@@ -230,8 +229,7 @@ pub fn vision_encode_frames(rt: &Runtime, payloads: &[Vec<u8>]) -> Vec<u8> {
             conn.write_all(payload.as_slice()).await.expect("vision write");
         }
     });
-    let frame = captured.lock().clone();
-    frame
+    captured.lock().clone()
 }
 
 pub fn assert_vision_wire(frame: &[u8], size: usize) {

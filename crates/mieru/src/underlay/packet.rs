@@ -443,10 +443,9 @@ impl Inner {
         }
         let cached = {
             let sessions = self.sessions.lock().await;
-            let opened = sessions
+            sessions
                 .candidates(peer)
-                .find_map(|entry| entry.cipher.decrypt(encrypted_meta).ok().map(|pt| (Arc::clone(&entry.cipher), pt)));
-            opened
+                .find_map(|entry| entry.cipher.decrypt(encrypted_meta).ok().map(|pt| (Arc::clone(&entry.cipher), pt)))
         };
         if let Some((cipher, plaintext)) = cached {
             return Some(DecryptedMeta { cipher, plaintext, discovered_user: None });

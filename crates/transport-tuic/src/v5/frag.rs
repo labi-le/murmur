@@ -192,15 +192,13 @@ mod tests {
 
     fn held_fragments(defragger: &DeFragger, pkt_id: u16) -> usize {
         let (bag, _) = defragger.lru().get_or_store(pkt_id, || Arc::new(PacketBag::default()));
-        let held = bag.state.lock().frags.len();
-        held
+        bag.state.lock().frags.len()
     }
 
     /// The payload bytes a bag retains right now, the value the aggregate bound caps.
     fn bag_held_bytes(defragger: &DeFragger, pkt_id: u16) -> usize {
         let (bag, _) = defragger.lru().get_or_store(pkt_id, || Arc::new(PacketBag::default()));
-        let held = bag.state.lock().held_bytes;
-        held
+        bag.state.lock().held_bytes
     }
 
     #[test]

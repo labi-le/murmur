@@ -64,7 +64,7 @@ pub fn new_client(ctx: &CancellationToken, config: ClientConfig) -> Arc<Client> 
     let padding: Arc<ArcSwapOption<PaddingFactory>> = Arc::new(ArcSwapOption::default());
     padding_mod::update_padding_scheme(DEFAULT_PADDING_SCHEME, &padding);
 
-    let client = Arc::new_cyclic(|weak: &Weak<Client>| {
+    Arc::new_cyclic(|weak: &Weak<Client>| {
         let weak = Weak::clone(weak);
         let session_padding = Arc::clone(&padding);
         let dial_out = Box::new(move |ctx: &CancellationToken| {
@@ -99,9 +99,7 @@ pub fn new_client(ctx: &CancellationToken, config: ClientConfig) -> Arc<Client> 
             session,
             padding,
         }
-    });
-
-    client
+    })
 }
 
 impl Client {

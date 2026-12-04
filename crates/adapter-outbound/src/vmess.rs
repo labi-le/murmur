@@ -665,7 +665,7 @@ impl Vmess {
         // wave report); the handshake still observes `ctx` cancellation through the dial/stream
         // calls it awaits.
 
-        let result = if metadata.network == NetWork::UDP {
+        if metadata.network == NetWork::UDP {
             if self.option.xudp {
                 let global = if metadata.source_valid() { global_id(&metadata.source_address()) } else { [0u8; 8] };
                 let dest = socksaddr_from_udp(metadata);
@@ -695,9 +695,7 @@ impl Vmess {
         } else {
             let dest = parse_socksaddr_host_port(&metadata.string(), metadata.dst_port);
             if use_early { Ok(self.client.dial_early_conn(c, dest)) } else { self.client.dial_conn(c, dest).await }
-        };
-
-        result
+        }
     }
 
     /// The typed stream helper with `is_h2 = false`. Returns the `TlsConn` identity so callers
