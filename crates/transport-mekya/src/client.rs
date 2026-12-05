@@ -777,10 +777,12 @@ const DEFAULT_IN_FLIGHT: usize = 2;
 /// application wrote in the meantime; with a single request the write side would wait behind
 /// every long poll. A poll loop must still not outrun that bound, or each retransmitted KCP
 /// segment becomes another request and starves a loaded peer. A configured
-/// `max_simultaneous_write_connection` sets the bound; zero (the default) keeps two.
+/// `max_simultaneous_write_connection` sets the bound; zero (the default) keeps two. The value
+/// comes straight from user config, so it is clamped to what `Semaphore::new` accepts instead of
+/// panicking a 32-bit router on an "unlimited" value.
 fn in_flight_limit(max_simultaneous_write_connection: i64) -> usize {
     match usize::try_from(max_simultaneous_write_connection) {
-        Ok(limit) if limit > 0 => limit,
+        Ok(limit) if limit > 0 => limit.min(tokio::sync::Semaphore::MAX_PERMITS),
         _ => DEFAULT_IN_FLIGHT,
     }
 }
@@ -1996,6 +1998,20 @@ mod tests {
         .await
         .expect("the next request must start once a response finishes");
         session.ctx.cancel();
+    }
+
+    /// The bound comes straight from user config, so an "unlimited" value must be clamped to what
+    /// the semaphore accepts instead of panicking session creation on a 32-bit build.
+    #[test]
+    fn an_unbounded_in_flight_limit_is_clamped_instead_of_panicking() {
+        let max = tokio::sync::Semaphore::MAX_PERMITS;
+        assert_eq!(in_flight_limit(i64::MAX), max);
+        assert_eq!(
+            in_flight_limit(i64::from(i32::MAX)),
+            usize::try_from(i32::MAX).expect("i32 fits in usize").min(max)
+        );
+        assert_eq!(in_flight_limit(0), DEFAULT_IN_FLIGHT);
+        assert_eq!(in_flight_limit(-1), DEFAULT_IN_FLIGHT);
     }
 
     /// A response body that never completes and a server that never closes the connection stand
