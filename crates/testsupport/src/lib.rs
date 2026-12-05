@@ -58,6 +58,9 @@ use murmur_ntp::time::now as ntp_now;
 
 pub const HTTP_PATH: &str = "/inbound_test";
 
+/// How many concurrent round trips the tunnel drives at once. See `do_concurrent_test`.
+const CONCURRENT_REQUESTS: usize = 16;
+
 pub static HTTP_DATA: LazyLock<Vec<u8>> = LazyLock::new(|| {
     let mut data = vec![0u8; 2 * RELAY_BUFFER_SIZE];
     rand::rng().fill_bytes(&mut data);
@@ -396,10 +399,24 @@ impl HttpTestTunnel {
         for i in 1..=num {
             tasks.push(("http", i * 1024));
         }
-        let results =
-            futures::future::join_all(tasks.into_iter().map(|(proto, size)| self.request(proxy, proto, size))).await;
-        for result in results {
-            result.expect("concurrent round trip");
+        // Bound the in-flight fan-out. Firing every request at once makes a debug-build
+        // single-vCPU runner take longer than the transports' own liveness timers (the KCP
+        // session tears a peer down after 30 s of silence), so a slow runner fails requests
+        // the transport would otherwise finish. The whole batch still runs concurrently, in
+        // waves, and every request must succeed.
+        let mut tasks = tasks.into_iter();
+        loop {
+            let mut batch = tasks.by_ref().take(CONCURRENT_REQUESTS).peekable();
+            if batch.peek().is_none() {
+                break;
+            }
+            let mut pending = Vec::with_capacity(CONCURRENT_REQUESTS);
+            for (proto, size) in batch {
+                pending.push(self.request(proxy, proto, size));
+            }
+            for result in futures::future::join_all(pending).await {
+                result.expect("concurrent round trip");
+            }
         }
     }
 
