@@ -62,7 +62,7 @@ pub(crate) fn parser_packet(c: &TcpStream) -> Result<socks5::Addr> {
             nl.dxport[0] = (dport >> 8) as u8;
             nl.dxport[1] = dport as u8;
 
-            let rc = libc::ioctl(fd, DIOCNATLOOK as libc::c_ulong, std::ptr::addr_of_mut!(nl));
+            let rc = libc::ioctl(fd, DIOCNATLOOK, std::ptr::addr_of_mut!(nl));
             if rc != 0 {
                 return Err(std::io::Error::last_os_error().into());
             }

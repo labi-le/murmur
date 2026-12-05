@@ -273,10 +273,10 @@ impl murmur_std_compat::net::PacketConn for TCPConn {
     // send that follows it.
     async fn write_to(&self, p: &[u8], addr: &dyn Addr) -> io::Result<usize> {
         let write_deadline = *self.write_deadline.read();
-        if let Some(deadline) = write_deadline {
-            if Instant::now() >= deadline {
-                return Err(err_timeout());
-            }
+        if let Some(deadline) = write_deadline
+            && Instant::now() >= deadline
+        {
+            return Err(err_timeout());
         }
         if self.die.is_cancelled() {
             return Err(err_eof());
@@ -427,10 +427,10 @@ pub async fn dial(network: &str, address: &str) -> Result<TCPConn> {
     let mut l_tcp_addr: Option<SocketAddr> = None;
     let mut l_ip_addr: Option<IpAddr> = None;
     let mut iface_name = DEFAULT_INTERFACE.load();
-    if iface_name.is_empty() {
-        if let Some(finder) = DEFAULT_INTERFACE_FINDER.load() {
-            iface_name = finder.find_interface_name(unmap_addr(Some(raddr.ip())));
-        }
+    if iface_name.is_empty()
+        && let Some(finder) = DEFAULT_INTERFACE_FINDER.load()
+    {
+        iface_name = finder.find_interface_name(unmap_addr(Some(raddr.ip())));
     }
     if !iface_name.is_empty() {
         let addr = lookup_local_addr_from_iface_name(&iface_name, network, Some(raddr.ip()), raddr.port()).await?;
@@ -503,11 +503,12 @@ fn set_forward_rules(
             "-j".to_owned(),
             "DROP".to_owned(),
         ];
-        if let Ok(exists) = ipt.exists("filter", "OUTPUT", &string_slice(&rule)) {
-            if !exists && ipt.append("filter", "OUTPUT", &string_slice(&rule)).is_ok() {
-                v4_rule = rule;
-                v4_tables = Some(ipt);
-            }
+        if let Ok(exists) = ipt.exists("filter", "OUTPUT", &string_slice(&rule))
+            && !exists
+            && ipt.append("filter", "OUTPUT", &string_slice(&rule)).is_ok()
+        {
+            v4_rule = rule;
+            v4_tables = Some(ipt);
         }
     }
     if let Ok(ipt) = iptables::IPTables::new(iptables::Protocol::Ipv6) {
@@ -525,11 +526,12 @@ fn set_forward_rules(
             "-j".to_owned(),
             "DROP".to_owned(),
         ];
-        if let Ok(exists) = ipt.exists("filter", "OUTPUT", &string_slice(&rule)) {
-            if !exists && ipt.append("filter", "OUTPUT", &string_slice(&rule)).is_ok() {
-                v6_rule = rule;
-                v6_tables = Some(ipt);
-            }
+        if let Ok(exists) = ipt.exists("filter", "OUTPUT", &string_slice(&rule))
+            && !exists
+            && ipt.append("filter", "OUTPUT", &string_slice(&rule)).is_ok()
+        {
+            v6_rule = rule;
+            v6_tables = Some(ipt);
         }
     }
 
@@ -556,11 +558,12 @@ fn set_listen_rules(port: u16) -> (Option<iptables::IPTables>, Vec<String>, Opti
             "-j".to_owned(),
             "DROP".to_owned(),
         ];
-        if let Ok(exists) = ipt.exists("filter", "OUTPUT", &string_slice(&rule)) {
-            if !exists && ipt.append("filter", "OUTPUT", &string_slice(&rule)).is_ok() {
-                v4_rule = rule;
-                v4_tables = Some(ipt);
-            }
+        if let Ok(exists) = ipt.exists("filter", "OUTPUT", &string_slice(&rule))
+            && !exists
+            && ipt.append("filter", "OUTPUT", &string_slice(&rule)).is_ok()
+        {
+            v4_rule = rule;
+            v4_tables = Some(ipt);
         }
     }
     if let Ok(ipt) = iptables::IPTables::new(iptables::Protocol::Ipv6) {
@@ -576,11 +579,12 @@ fn set_listen_rules(port: u16) -> (Option<iptables::IPTables>, Vec<String>, Opti
             "-j".to_owned(),
             "DROP".to_owned(),
         ];
-        if let Ok(exists) = ipt.exists("filter", "OUTPUT", &string_slice(&rule)) {
-            if !exists && ipt.append("filter", "OUTPUT", &string_slice(&rule)).is_ok() {
-                v6_rule = rule;
-                v6_tables = Some(ipt);
-            }
+        if let Ok(exists) = ipt.exists("filter", "OUTPUT", &string_slice(&rule))
+            && !exists
+            && ipt.append("filter", "OUTPUT", &string_slice(&rule)).is_ok()
+        {
+            v6_rule = rule;
+            v6_tables = Some(ipt);
         }
     }
 

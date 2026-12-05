@@ -358,14 +358,16 @@ const IFF_MULTICAST_MACOS: u32 = 0x8000;
 
 #[cfg(target_os = "macos")]
 fn ioctl_socket_macos() -> anyhow::Result<OwnedFd> {
-    // Darwin has no `SOCK_CLOEXEC`; `socket_with` sets the flag with `fcntl` there.
-    Ok(rustix::net::socket_with(
+    // Darwin has no `SOCK_CLOEXEC`; the flag has to be set with `fcntl` after the socket is created.
+    let fd = rustix::net::socket_with(
         rustix::net::AddressFamily::INET,
         rustix::net::SocketType::DGRAM,
-        rustix::net::SocketFlags::CLOEXEC,
+        rustix::net::SocketFlags::empty(),
         None,
     )
-    .map_err(std::io::Error::from)?)
+    .map_err(std::io::Error::from)?;
+    rustix::io::fcntl_setfd(&fd, rustix::io::FdFlags::CLOEXEC).map_err(std::io::Error::from)?;
+    Ok(fd)
 }
 
 #[cfg(target_os = "macos")]

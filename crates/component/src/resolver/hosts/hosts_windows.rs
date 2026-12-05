@@ -1,7 +1,8 @@
 const MAX_PATH: u32 = 260;
 
 #[link(name = "kernel32")]
-extern "system" {
+#[allow(unsafe_code)]
+unsafe extern "system" {
     fn GetSystemDirectoryW(buffer: *mut u16, size: u32) -> u32;
 }
 

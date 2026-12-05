@@ -9,7 +9,8 @@ struct RtlOsVersionInfoW {
 }
 
 #[link(name = "ntdll")]
-extern "system" {
+#[allow(unsafe_code)]
+unsafe extern "system" {
     fn RtlGetVersion(version_information: *mut RtlOsVersionInfoW) -> i32;
 }
 
