@@ -187,9 +187,9 @@ struct ConnData {
     state_begin: u32,
     last_incoming: u32,
     last_ping: u32,
-    /// Elapsed ms at the last accepted ACK, peer receive-window advance, or queued write. A write
-    /// starts the no-progress lease for the output it queued; an idle connection whose window
-    /// drained must not be closed by the age of its last ACK when new output arrives.
+    /// Elapsed ms at the last accepted ACK, peer receive-window advance, or the write that found
+    /// the send window empty. Only a write that starts a fresh window restarts the no-progress
+    /// lease: output queued behind older unacknowledged segments must not extend their age.
     last_progress: u32,
 
     read_buf: Vec<u8>,
@@ -1126,8 +1126,13 @@ impl AsyncWrite for Conn {
                         transmit: 0,
                     };
                     data.send_next = data.send_next.wrapping_add(1);
+                    // Only output that starts a fresh window restarts the no-progress lease;
+                    // refreshing it for every write would let a continuously writing peer hold a
+                    // window whose oldest segment is never acknowledged.
+                    if data.send_window.is_empty() {
+                        data.last_progress = inner.elapsed();
+                    }
                     data.send_window.push(seg);
-                    data.last_progress = inner.elapsed();
                     inner.signal_write_locked();
                     data.write_progress = end;
                     drop(data);
@@ -1586,6 +1591,26 @@ mod tests {
             conn.inner.mu.lock().state,
             STATE_ACTIVE,
             "a fresh write must not inherit the age of the last acknowledged segment"
+        );
+    }
+
+    /// A peer that is never acknowledged ages out even while the application keeps writing: a
+    /// later write must not restart the lease for segments that were queued long ago.
+    #[tokio::test(start_paused = true)]
+    async fn a_continuously_writing_peer_that_never_acks_still_ages_out() {
+        let mut conn = test_conn(Config::default());
+        assert_eq!(conn.write(b"first").await.expect("queue one segment"), 5);
+
+        tokio::time::advance(Duration::from_secs(100)).await;
+        assert_eq!(conn.write(b"second").await.expect("queue another segment"), 6);
+
+        tokio::time::advance(Duration::from_secs(201)).await;
+        conn.flush().await;
+
+        assert_eq!(
+            conn.inner.mu.lock().state,
+            STATE_READY_TO_CLOSE,
+            "output queued behind an unacknowledged segment must not extend its lease"
         );
     }
 
