@@ -58,9 +58,6 @@ use murmur_ntp::time::now as ntp_now;
 
 pub const HTTP_PATH: &str = "/inbound_test";
 
-/// How many concurrent round trips the tunnel drives at once. See `do_concurrent_test`.
-const CONCURRENT_REQUESTS: usize = 16;
-
 pub static HTTP_DATA: LazyLock<Vec<u8>> = LazyLock::new(|| {
     let mut data = vec![0u8; 2 * RELAY_BUFFER_SIZE];
     rand::rng().fill_bytes(&mut data);
@@ -277,13 +274,29 @@ async fn http_echo_handler(req: Request<Incoming>) -> std::result::Result<Respon
 pub struct HttpTestTunnel {
     ctx: CancellationToken,
     cancel: CancellationToken,
+    /// In-flight round trips the concurrent phase drives at once; `usize::MAX` fires the whole
+    /// batch together, the shape every protocol but the KCP-based ones is written for.
+    concurrent_requests: usize,
 }
 
 impl HttpTestTunnel {
     #[must_use]
     pub fn new() -> Arc<Self> {
         let ctx = CancellationToken::new();
-        Arc::new(Self { ctx: ctx.clone(), cancel: ctx })
+        Arc::new(Self { ctx: ctx.clone(), cancel: ctx, concurrent_requests: usize::MAX })
+    }
+
+    /// A tunnel whose concurrent phase keeps at most `limit` round trips in flight.
+    ///
+    /// Only the KCP-based transports need this: their engine declares a peer dead after 30 s of
+    /// wall-clock silence, so an unbounded burst on a slow debug-build runner can outlast that
+    /// window for requests the transport would otherwise complete. The full batch still runs and
+    /// every request must still succeed.
+    #[must_use]
+    pub fn with_concurrent_requests(limit: usize) -> Arc<Self> {
+        assert!(limit > 0, "the concurrent phase needs at least one request in flight");
+        let ctx = CancellationToken::new();
+        Arc::new(Self { ctx: ctx.clone(), cancel: ctx, concurrent_requests: limit })
     }
 
     /// Cancels the shared context, stopping every connection the tunnel is serving.
@@ -399,18 +412,16 @@ impl HttpTestTunnel {
         for i in 1..=num {
             tasks.push(("http", i * 1024));
         }
-        // Bound the in-flight fan-out. Firing every request at once makes a debug-build
-        // single-vCPU runner take longer than the transports' own liveness timers (the KCP
-        // session tears a peer down after 30 s of silence), so a slow runner fails requests
-        // the transport would otherwise finish. The whole batch still runs concurrently, in
-        // waves, and every request must succeed.
+        // The default limit is `usize::MAX`, so this is one batch and identical to the old
+        // `join_all`; only a tunnel built with `with_concurrent_requests` splits the phase.
+        let limit = self.concurrent_requests;
         let mut tasks = tasks.into_iter();
         loop {
-            let mut batch = tasks.by_ref().take(CONCURRENT_REQUESTS).peekable();
+            let mut batch = tasks.by_ref().take(limit).peekable();
             if batch.peek().is_none() {
                 break;
             }
-            let mut pending = Vec::with_capacity(CONCURRENT_REQUESTS);
+            let mut pending = Vec::with_capacity(limit.min(num * 2));
             for (proto, size) in batch {
                 pending.push(self.request(proxy, proto, size));
             }
