@@ -358,17 +358,16 @@ impl Kcp {
         }
 
         if self.stream {
-            if !self.snd_queue.is_empty() {
-                if let Some(seg) = self.snd_queue.back_mut() {
-                    if seg.data.len() < self.mss as usize {
-                        let capacity = self.mss as usize - seg.data.len();
-                        let extend = buffer.len().min(capacity);
-                        if let Some(head) = buffer.get(..extend) {
-                            seg.data.extend_from_slice(head);
-                        }
-                        buffer = buffer.get(extend..).unwrap_or_default();
-                    }
+            if !self.snd_queue.is_empty()
+                && let Some(seg) = self.snd_queue.back_mut()
+                && seg.data.len() < self.mss as usize
+            {
+                let capacity = self.mss as usize - seg.data.len();
+                let extend = buffer.len().min(capacity);
+                if let Some(head) = buffer.get(..extend) {
+                    seg.data.extend_from_slice(head);
                 }
+                buffer = buffer.get(extend..).unwrap_or_default();
             }
             if buffer.is_empty() {
                 return 0;

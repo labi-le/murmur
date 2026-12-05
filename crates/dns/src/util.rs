@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use chrono::{Duration as ChronoDuration, Utc};
 use hickory_proto::op::{Message, MessageType, OpCode, Query, ResponseCode};
 use hickory_proto::rr::rdata::svcb::SvcParamValue;
@@ -228,11 +228,7 @@ pub(crate) fn wrap_client_with_disable_types(
             disable_types.insert(record_type);
         }
     }
-    if disable_types.is_empty() {
-        c
-    } else {
-        Arc::new(ClientWithDisableTypes { dns_client: c, disable_types })
-    }
+    if disable_types.is_empty() { c } else { Arc::new(ClientWithDisableTypes { dns_client: c, disable_types }) }
 }
 
 pub(crate) struct ClientWithEdns0Subnet {
@@ -353,14 +349,13 @@ pub(crate) fn msg_to_https_rr_info(msg: &Message) -> String {
                     if !hint.0.is_empty() {
                         has_ipv6 = true;
                     }
-                } else if let SvcParamValue::EchConfigList(ech) = value {
-                    if public_name.is_empty() && !ech.0.is_empty() {
-                        if let Ok(cfgs) = parse_ech_config_list(&ech.0) {
-                            if let Some(first) = cfgs.first() {
-                                public_name = String::from_utf8_lossy(&first.public_name).into_owned();
-                            }
-                        }
-                    }
+                } else if let SvcParamValue::EchConfigList(ech) = value
+                    && public_name.is_empty()
+                    && !ech.0.is_empty()
+                    && let Ok(cfgs) = parse_ech_config_list(&ech.0)
+                    && let Some(first) = cfgs.first()
+                {
+                    public_name = String::from_utf8_lossy(&first.public_name).into_owned();
                 }
             }
         }

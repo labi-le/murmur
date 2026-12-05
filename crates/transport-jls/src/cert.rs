@@ -2,11 +2,11 @@
 //! authenticates the peer itself, so the generated certificate only has to
 //! carry the TLS handshake.
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use p256::ecdsa::SigningKey;
 use p256::pkcs8::DecodePrivateKey;
 
-use murmur_component_ca::keypair::{new_random_tls_key_pair, KeyPairType};
+use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair};
 
 pub struct SelfSignedCert {
     pub cert_der: Vec<u8>,

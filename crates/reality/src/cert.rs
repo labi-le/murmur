@@ -3,8 +3,8 @@
 //! A genuine REALITY peer never validates the certificate chain; it recomputes that same HMAC and
 //! compares it against the signature bytes instead.
 
-use anyhow::{anyhow, Result};
-use hmac::{digest::KeyInit, Hmac, Mac};
+use anyhow::{Result, anyhow};
+use hmac::{Hmac, Mac, digest::KeyInit};
 use sha2::Sha512;
 
 const OID_ED25519: &[u8] = &[0x2b, 0x65, 0x70];

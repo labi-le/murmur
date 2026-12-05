@@ -1,7 +1,7 @@
 //! Registering this loader requires an explicit [`init`] call; see the module doc of
 //! [`crate::memconservative::memc`] for why.
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 use crate::geodata::register_geo_data_loader_implementation_creator;
 use crate::geodataproto::LoaderImplementation;

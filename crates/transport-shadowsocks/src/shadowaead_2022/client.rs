@@ -12,23 +12,23 @@ use std::io;
 use std::net::{IpAddr, Ipv4Addr};
 use std::pin::Pin;
 use std::sync::Arc;
-use std::task::{ready, Context, Poll};
+use std::task::{Context, Poll, ready};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
-use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use parking_lot::Mutex;
 use rand::{Rng, RngCore};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
 
 use super::protocol::{
-    check_timestamp, decode_socksaddr, encode_socksaddr, err_bad_client_session_id, err_bad_header_type,
-    err_bad_request_salt, err_no_eih, err_packet_id_not_unique, err_packet_too_short, err_too_many_server_sessions,
-    identity_subkey, now_unix, psk_hash_blocks, session_key, system_time_fn, AesBlockCipher, ChunkCipher, CipherKind,
-    KeyedXof, TimeFn, AES_BLOCK_SIZE, HEADER_TYPE_CLIENT, HEADER_TYPE_SERVER, MAX_CHUNK_SIZE, MAX_PADDING_LENGTH,
-    OVERHEAD, PACKET_LENGTH_BUFFER_SIZE, PACKET_MINIMAL_HEADER_SIZE, PACKET_NONCE_SIZE,
-    REQUEST_HEADER_FIXED_CHUNK_LENGTH,
+    AES_BLOCK_SIZE, AesBlockCipher, ChunkCipher, CipherKind, HEADER_TYPE_CLIENT, HEADER_TYPE_SERVER, KeyedXof,
+    MAX_CHUNK_SIZE, MAX_PADDING_LENGTH, OVERHEAD, PACKET_LENGTH_BUFFER_SIZE, PACKET_MINIMAL_HEADER_SIZE,
+    PACKET_NONCE_SIZE, REQUEST_HEADER_FIXED_CHUNK_LENGTH, TimeFn, check_timestamp, decode_socksaddr, encode_socksaddr,
+    err_bad_client_session_id, err_bad_header_type, err_bad_request_salt, err_no_eih, err_packet_id_not_unique,
+    err_packet_too_short, err_too_many_server_sessions, identity_subkey, now_unix, psk_hash_blocks, session_key,
+    system_time_fn,
 };
 use super::sliding_window::SlidingWindow;
 use crate::shadowaead::cipher::Aead;

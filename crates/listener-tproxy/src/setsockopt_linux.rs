@@ -3,7 +3,7 @@
 use std::net::SocketAddr;
 use std::os::fd::{AsRawFd, RawFd};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use socket2::{Domain, Protocol, SockAddr, Socket, Type};
 use tokio::net::{TcpListener as TokioTcpListener, UdpSocket as TokioUdpSocket};
 
@@ -29,11 +29,7 @@ fn set_int_opt(fd: RawFd, level: libc::c_int, name: libc::c_int, value: libc::c_
             size_of::<libc::c_int>() as libc::socklen_t,
         )
     };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
-    }
+    if rc == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
 }
 
 /// The literal address `addr` names. A name is not resolved: every caller passes a literal, and a
@@ -48,11 +44,7 @@ fn is_ipv6(addr: SocketAddr) -> bool {
 }
 
 const fn domain(addr: SocketAddr) -> Domain {
-    if addr.is_ipv4() {
-        Domain::IPV4
-    } else {
-        Domain::IPV6
-    }
+    if addr.is_ipv4() { Domain::IPV4 } else { Domain::IPV6 }
 }
 
 /// The options a TPROXY socket carries. `SO_REUSEADDR` is read by `bind` and `IP_TRANSPARENT` has

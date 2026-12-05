@@ -9,7 +9,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use murmur_common_net::io::{OldConnAsStream, Stream, StreamAsOldConn};
 use murmur_std_compat::net::Conn;
 
-use super::tls::{frame_record, poll_read_full, RemainAdjust, TlsReadOp, TlsWriteOp};
+use super::tls::{RemainAdjust, TlsReadOp, TlsWriteOp, frame_record, poll_read_full};
 
 /// The TLS simple-obfs server.
 pub struct TLSObfsServer {

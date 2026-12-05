@@ -3,8 +3,8 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io;
 use std::panic::AssertUnwindSafe;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::time::Duration;
 
 use arc_swap::ArcSwapOption;
@@ -21,17 +21,17 @@ use murmur_common_net::deadline::pipe::CloseSignal;
 use murmur_common_pool as pool;
 use murmur_compat::sing_buf::new_size;
 
-use crate::padding::padding::{update_padding_scheme, PaddingFactory, CHECK_MARK};
+use crate::padding::padding::{CHECK_MARK, PaddingFactory, update_padding_scheme};
 use crate::util::deadline::new_deadline_watcher;
-use crate::util::string_map::{string_map_from_bytes, to_bytes, StringMap};
+use crate::util::string_map::{StringMap, string_map_from_bytes, to_bytes};
 use murmur_log::{debugln, errorln, warnln};
 
 use super::frame::{
-    header_cmd, header_length, header_stream_id, new_frame, Frame, RawHeader, CMD_ALERT, CMD_FIN, CMD_HEART_REQUEST,
-    CMD_HEART_RESPONSE, CMD_PSH, CMD_SERVER_SETTINGS, CMD_SETTINGS, CMD_SYN, CMD_SYNACK, CMD_UPDATE_PADDING_SCHEME,
-    CMD_WASTE, HEADER_OVER_HEAD_SIZE,
+    CMD_ALERT, CMD_FIN, CMD_HEART_REQUEST, CMD_HEART_RESPONSE, CMD_PSH, CMD_SERVER_SETTINGS, CMD_SETTINGS, CMD_SYN,
+    CMD_SYNACK, CMD_UPDATE_PADDING_SCHEME, CMD_WASTE, Frame, HEADER_OVER_HEAD_SIZE, RawHeader, header_cmd,
+    header_length, header_stream_id, new_frame,
 };
-use super::stream::{new_stream, Stream};
+use super::stream::{Stream, new_stream};
 
 pub(crate) fn err_closed_pipe() -> io::Error {
     io::Error::new(io::ErrorKind::BrokenPipe, "io: read/write on closed pipe")
@@ -249,11 +249,7 @@ impl Session {
     /// The session conn seen as the address source of a stream, which holds a local/remote
     /// address when the underlying conn does.
     pub(crate) fn conn_addr(&self, local: bool) -> io::Result<Box<dyn murmur_std_compat::net::Addr>> {
-        if local {
-            self.conn.local_addr()
-        } else {
-            self.conn.remote_addr()
-        }
+        if local { self.conn.local_addr() } else { self.conn.remote_addr() }
     }
 
     /// Closes the session and all its streams.
@@ -474,17 +470,17 @@ impl Session {
                 return Err(err);
             }
         }
-        if let Ok(v) = m.get("v").map_or("", String::as_str).parse::<i32>() {
-            if v >= 2 {
-                self.peer_version.store(u8::try_from(v & 0xff).unwrap_or_default(), Ordering::SeqCst);
-                let mut settings = StringMap::new();
-                settings.insert("v".to_owned(), "2".to_owned());
-                let mut f = new_frame(CMD_SERVER_SETTINGS, 0);
-                f.data = to_bytes(&settings);
-                if let Err(err) = self.write_control_frame(f).await {
-                    let _ = pool::put(buffer);
-                    return Err(err);
-                }
+        if let Ok(v) = m.get("v").map_or("", String::as_str).parse::<i32>()
+            && v >= 2
+        {
+            self.peer_version.store(u8::try_from(v & 0xff).unwrap_or_default(), Ordering::SeqCst);
+            let mut settings = StringMap::new();
+            settings.insert("v".to_owned(), "2".to_owned());
+            let mut f = new_frame(CMD_SERVER_SETTINGS, 0);
+            f.data = to_bytes(&settings);
+            if let Err(err) = self.write_control_frame(f).await {
+                let _ = pool::put(buffer);
+                return Err(err);
             }
         }
         let _ = pool::put(buffer);

@@ -7,15 +7,15 @@ use std::task::{Context, Poll};
 use parking_lot::Mutex;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use murmur_common_net::io::{close_stream, Stream as NetConn};
+use murmur_common_net::io::{Stream as NetConn, close_stream};
 
 use super::conn::{
-    eof, err_closed_pipe, map_miss, poll_read_limited, BufReaderState, WriteDrain, MIN_DECODE_READ_SIZE,
+    BufReaderState, MIN_DECODE_READ_SIZE, WriteDrain, eof, err_closed_pipe, map_miss, poll_read_limited,
 };
 use super::layout::ByteLayout;
 use super::padding_prob::pick_padding_threshold;
-use super::pending::{append_decoded_byte, drain_pending, new_pending_buffer, PendingBuffer};
-use super::rand::{fast_intn_from_uint32, new_seeded_rand, SudokuRand};
+use super::pending::{PendingBuffer, append_decoded_byte, drain_pending, new_pending_buffer};
+use super::rand::{SudokuRand, fast_intn_from_uint32, new_seeded_rand};
 use super::table::Table;
 
 const PACKED_PROTECTED_PREFIX_BYTES: usize = 14;
@@ -78,13 +78,13 @@ pub fn new_packed_conn(c: Box<dyn NetConn>, table: Option<Arc<Table>>, p_min: i3
         pad_pool: Vec::new(),
     };
 
-    if let Some(table) = pc.table.as_ref() {
-        if let Some(layout) = table.layout.as_deref() {
-            pc.pad_marker = layout.pad_marker;
-            for &b in &table.padding_pool {
-                if b != pc.pad_marker {
-                    pc.pad_pool.push(b);
-                }
+    if let Some(table) = pc.table.as_ref()
+        && let Some(layout) = table.layout.as_deref()
+    {
+        pc.pad_marker = layout.pad_marker;
+        for &b in &table.padding_pool {
+            if b != pc.pad_marker {
+                pc.pad_pool.push(b);
             }
         }
     }
@@ -515,20 +515,23 @@ fn decode_chunk(
     let mut out_n = 0usize;
     let mut i = 0usize;
     while let Some(&b) = chunk.get(i) {
-        if *read_bits == 0 && out_n + 3 <= target.len() {
-            if let Some(&[b0, b1, b2, b3]) = chunk.get(i..i + 4) {
-                if layout.is_hint(b0) && layout.is_hint(b1) && layout.is_hint(b2) && layout.is_hint(b3) {
-                    let g1 = layout.decode_packed_group(b0).0;
-                    let g2 = layout.decode_packed_group(b1).0;
-                    let g3 = layout.decode_packed_group(b2).0;
-                    let g4 = layout.decode_packed_group(b3).0;
-                    if let Some(out) = target.get_mut(out_n..out_n + 3) {
-                        out.copy_from_slice(&[(g1 << 2) | (g2 >> 4), (g2 << 4) | (g3 >> 2), (g3 << 6) | g4]);
-                        out_n += 3;
-                        i += 4;
-                        continue;
-                    }
-                }
+        if *read_bits == 0
+            && out_n + 3 <= target.len()
+            && let Some(&[b0, b1, b2, b3]) = chunk.get(i..i + 4)
+            && layout.is_hint(b0)
+            && layout.is_hint(b1)
+            && layout.is_hint(b2)
+            && layout.is_hint(b3)
+        {
+            let g1 = layout.decode_packed_group(b0).0;
+            let g2 = layout.decode_packed_group(b1).0;
+            let g3 = layout.decode_packed_group(b2).0;
+            let g4 = layout.decode_packed_group(b3).0;
+            if let Some(out) = target.get_mut(out_n..out_n + 3) {
+                out.copy_from_slice(&[(g1 << 2) | (g2 >> 4), (g2 << 4) | (g3 >> 2), (g3 << 6) | g4]);
+                out_n += 3;
+                i += 4;
+                continue;
             }
         }
 

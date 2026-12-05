@@ -4,7 +4,7 @@ use std::sync::{Arc, Weak};
 use std::task::{Context as TaskContext, Poll};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use parking_lot::RwLock;
@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use murmur_component::cidr::ipcidr_set::IpCidrSet;
-use murmur_component_resource::fetcher::{new_fetcher, BundleFile, Fetcher, Parser};
+use murmur_component_resource::fetcher::{BundleFile, Fetcher, Parser, new_fetcher};
 use murmur_constant::metadata::Metadata;
 use murmur_constant::provider::interface::{
     Provider, ProviderType, RuleBehavior, RuleFormat, RuleProvider, Tunnel, Vehicle, VehicleType,

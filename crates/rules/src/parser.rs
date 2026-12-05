@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 use crate::logic::logic::Logic;
 use crate::provider::rule_set::RuleSet;
 use murmur_constant::rule::{Rule, RuleType};
-use murmur_rules_common::base::{parse_params, ParseRuleFunc};
+use murmur_rules_common::base::{ParseRuleFunc, parse_params};
 use murmur_rules_common::domain::Domain;
 use murmur_rules_common::domain_keyword::DomainKeyword;
 use murmur_rules_common::domain_regex::DomainRegex;
@@ -20,7 +20,7 @@ use murmur_rules_common::in_name::InName;
 use murmur_rules_common::in_type::InType;
 use murmur_rules_common::in_user::InUser;
 use murmur_rules_common::ipasn::ASN;
-use murmur_rules_common::ipcidr::{with_ipcidr_no_resolve, with_ipcidr_source_ip, IPCIDR};
+use murmur_rules_common::ipcidr::{IPCIDR, with_ipcidr_no_resolve, with_ipcidr_source_ip};
 use murmur_rules_common::ipsuffix::IPSuffix;
 use murmur_rules_common::network_type::NetworkType;
 use murmur_rules_common::port::Port;
@@ -113,8 +113,8 @@ pub fn parse_rule(
 #[cfg(test)]
 mod tests {
     use std::net::IpAddr;
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use super::*;
     use murmur_constant::metadata::Metadata;

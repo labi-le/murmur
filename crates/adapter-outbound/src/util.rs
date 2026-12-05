@@ -1,11 +1,11 @@
 use anyhow::anyhow;
 use tokio_util::sync::CancellationToken;
 
-use murmur_common_net::io::{close_stream, Stream};
+use murmur_common_net::io::{Stream, close_stream};
 use murmur_component::resolver::ip4p::lookup_ip4p;
 use murmur_component::resolver::resolver::{
-    resolve_ip_prefer6_with_resolver, resolve_ip_with_resolver as resolve_ip_with_resolver_default,
-    resolve_ipv4_with_resolver, resolve_ipv6_with_resolver, ResolverRef,
+    ResolverRef, resolve_ip_prefer6_with_resolver, resolve_ip_with_resolver as resolve_ip_with_resolver_default,
+    resolve_ipv4_with_resolver, resolve_ipv6_with_resolver,
 };
 use murmur_constant::dns::DNSPrefer;
 use murmur_constant::metadata::{AddrType, Metadata};
@@ -90,10 +90,8 @@ pub(crate) async fn resolve_udp_addr(
 }
 
 pub(crate) fn safe_conn_close(c: Option<&dyn Stream>, err: bool) {
-    if err {
-        if let Some(conn) = c {
-            let _ = close_stream(conn);
-        }
+    if err && let Some(conn) = c {
+        let _ = close_stream(conn);
     }
 }
 
@@ -105,7 +103,7 @@ pub(crate) mod ip_stack {
     use std::net::{IpAddr, SocketAddr};
     use std::sync::Arc;
 
-    use anyhow::{anyhow, Result};
+    use anyhow::{Result, anyhow};
     use async_trait::async_trait;
     use ipnet::IpNet;
     use serde::{Deserialize, Serialize};
@@ -384,11 +382,7 @@ pub(crate) mod ip_stack {
 
     /// A zero source address means "let the stack pick".
     fn source_option(source: SocketAddr) -> Option<SocketAddr> {
-        if source.ip().is_unspecified() {
-            None
-        } else {
-            Some(source)
-        }
+        if source.ip().is_unspecified() { None } else { Some(source) }
     }
 
     pub(crate) struct IpStackNetDialer {
@@ -435,7 +429,7 @@ mod ip_stack_tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio_util::sync::CancellationToken;
 
-    use murmur_common::errors::{error_is, ErrOsClosed};
+    use murmur_common::errors::{ErrOsClosed, error_is};
 
     use super::ip_stack::*;
 

@@ -1,7 +1,7 @@
 use murmur_common_net::io::Stream;
 
 use super::base::Base;
-use super::obfs::{register, Obfs, ObfsList};
+use super::obfs::{Obfs, ObfsList, register};
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Plain;
 

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use aes_gcm::aead::{Aead as _, Key, Nonce, Payload};
 use aes_gcm::{Aes128Gcm, KeyInit as _};
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 pub(crate) trait Aead: Send + Sync + std::fmt::Debug {
     fn nonce_size(&self) -> usize;

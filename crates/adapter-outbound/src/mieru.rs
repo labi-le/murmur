@@ -4,7 +4,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Weak};
 use std::task::{Context, Poll};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::Mutex as AsyncMutex;
@@ -19,12 +19,12 @@ use murmur_constant::adapters::{
 };
 use murmur_constant::metadata::Metadata;
 use murmur_mieru::client::{Client, ClientConfig, DialedSession, HandshakeMode, MultiplexLevel, Stream};
-use murmur_mieru::io::{boxed_stream, ClientDialer, DialedPacket, DialedStream, PacketIo};
+use murmur_mieru::io::{ClientDialer, DialedPacket, DialedStream, PacketIo, boxed_stream};
 use murmur_mieru::model::{AddrSpec, UdpAssociateWrapper};
 use murmur_mieru::session::Transport;
 use murmur_mieru::trafficpattern::Config;
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter as BaseProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter as BaseProxyAdapter, new_conn, new_packet_conn};
 use super::util::resolve_ip_with_resolver;
 
 pub struct Mieru {

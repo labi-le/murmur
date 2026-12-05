@@ -13,10 +13,10 @@ use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::sync::mpsc;
-use tokio::time::{sleep_until, timeout_at, Instant};
+use tokio::time::{Instant, sleep_until, timeout_at};
 use tokio_util::sync::CancellationToken;
 
-use murmur_common::atomic::type_::{new_bool, Bool};
+use murmur_common::atomic::type_::{Bool, new_bool};
 use murmur_common_net::io::{ExtendedStream, Stream};
 use murmur_common_net::sing::{EarlyConn, UpstreamNode};
 
@@ -477,7 +477,7 @@ const TFO_DIALER_SOCKOPT: &str = "TCP_FASTOPEN";
     reason = "`setsockopt` is a raw FFI call; the SAFETY comment below states the handle and buffer invariants"
 )]
 fn set_tfo_dialer(fd: usize) -> anyhow::Result<()> {
-    use windows_sys::Win32::Networking::WinSock::{setsockopt, IPPROTO_TCP, TCP_FASTOPEN};
+    use windows_sys::Win32::Networking::WinSock::{IPPROTO_TCP, TCP_FASTOPEN, setsockopt};
 
     let value: i32 = 1;
     // SAFETY: `fd` is a live socket handle and `value` outlives the call.
@@ -525,7 +525,7 @@ mod windows_dialer_option_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{context_error, to_io_error, DialFn, TfoConn};
+    use super::{DialFn, TfoConn, context_error, to_io_error};
 
     #[test]
     fn context_error_survives_to_io_error_as_timed_out() {

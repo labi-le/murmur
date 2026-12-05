@@ -62,13 +62,13 @@ impl<T> PoolInner<T> {
         loop {
             match self.ch.try_recv() {
                 Ok(item) => {
-                    if let Some(max_age) = self.max_age {
-                        if (now - item.time).num_milliseconds() > max_age {
-                            if let Some(evict) = &self.evict {
-                                evict(item.elm);
-                            }
-                            continue;
+                    if let Some(max_age) = self.max_age
+                        && (now - item.time).num_milliseconds() > max_age
+                    {
+                        if let Some(evict) = &self.evict {
+                            evict(item.elm);
                         }
+                        continue;
                     }
 
                     return Ok(item.elm);

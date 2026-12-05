@@ -10,10 +10,10 @@ use std::convert::Infallible;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use bytes::Bytes;
-use dashmap::mapref::entry::Entry;
 use dashmap::DashMap;
+use dashmap::mapref::entry::Entry;
 use hkdf::Hkdf;
 use http::{Method, Request, StatusCode};
 use http_body_util::{BodyExt, Full};
@@ -25,10 +25,10 @@ use tokio_util::sync::CancellationToken;
 
 use murmur_std_compat::net::Conn as NetConn;
 
-use super::config::{decode_primary_key, ClientConfig};
+use super::config::{ClientConfig, decode_primary_key};
 use super::conn::Conn;
 use super::crypto::derive_encryption_key;
-use super::traffic::{new_traffic_http_transport, CarrierAlpn, SharedConn as TrafficSharedConn};
+use super::traffic::{CarrierAlpn, SharedConn as TrafficSharedConn, new_traffic_http_transport};
 
 const ENROLLMENT_CONTROL_CONNECTION_POSTFIX: &str = ".tlsmirror-controlconnection.v2fly.arpa";
 

@@ -13,7 +13,7 @@ use sha2::Sha256;
 use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 
-use murmur_compat::sing_buf::{new_packet, Buffer};
+use murmur_compat::sing_buf::{Buffer, new_packet};
 use murmur_constant::adapters::{PacketAdapter, PacketSender};
 use murmur_constant::metadata::{Metadata, NetWork};
 use murmur_constant::sniffer::sniffer::{MultiPacketSniffer, ReplaceDomain, Sniffer};
@@ -21,7 +21,7 @@ use murmur_constant::sniffer::sniffer::{MultiPacketSniffer, ReplaceDomain, Sniff
 use super::base_sniffer::{BaseSniffer, SnifferConfig};
 use super::bitmap::Bitmap;
 use super::tls_sniffer::{
-    client_hello_size, read_client_hello, ClientHelloError, ErrNotClientHello, ErrNotTLS, TLS_HANDSHAKE_HEADER_LEN,
+    ClientHelloError, ErrNotClientHello, ErrNotTLS, TLS_HANDSHAKE_HEADER_LEN, client_hello_size, read_client_hello,
 };
 
 /// Timeout before the QUIC sniffer gives up on a connection.
@@ -827,7 +827,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use byteorder::{BigEndian, ByteOrder};
-    use murmur_constant::adapters::{new_packet_adapter, UDPPacket, WriteBack};
+    use murmur_constant::adapters::{UDPPacket, WriteBack, new_packet_adapter};
 
     use super::quicvarint;
     use super::*;

@@ -11,7 +11,7 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use murmur_std_compat::net::{Addr, PacketConn, UdpAddr};
 
-use crate::protocol::{self, UdpMessage, MAX_UDP_SIZE};
+use crate::protocol::{self, MAX_UDP_SIZE, UdpMessage};
 
 /// The defragger LRU keeps an entry for ten seconds, refreshed on every hit.
 const DEFRAG_AGE: Duration = Duration::from_secs(10);

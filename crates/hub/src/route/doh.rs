@@ -1,15 +1,15 @@
 use std::time::Duration;
 
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use http_body_util::BodyExt;
-use hyper::{header, Method, Response, StatusCode};
+use hyper::{Method, Response, StatusCode, header};
 use tokio_util::sync::CancellationToken;
 
 use murmur_component::resolver::relay::relay_dns_packet;
 use murmur_component::resolver::resolver::{default_dns_timeout, default_resolver};
 
-use super::common::{finish_response, full_body, plain_text, Req, RespBody};
+use super::common::{Req, RespBody, finish_response, full_body, plain_text};
 
 /// The handler accepts every method and dispatches inside itself; [`route`] mirrors that by
 /// matching any remaining path (the mount is at a single path, so only the empty segment list is

@@ -134,13 +134,8 @@ fn emit_bytes<F: Read + Seek>(mut f: F, code: &str) -> Result<Vec<u8>, DecodeErr
             n += length_bytes.len();
             result[n..n + name.len()].copy_from_slice(&name);
             n += name.len();
-            read_full(&mut reader, &mut result[n..]).map_err(|err| {
-                if matches!(err, CodeNotFound) {
-                    FailedToReadExpectedLenBytes
-                } else {
-                    err
-                }
-            })?;
+            read_full(&mut reader, &mut result[n..])
+                .map_err(|err| if matches!(err, CodeNotFound) { FailedToReadExpectedLenBytes } else { err })?;
             return Ok(result);
         }
 

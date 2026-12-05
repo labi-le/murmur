@@ -13,14 +13,14 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream
 
 use crate::client::check_alpn;
 use crate::cursor::{build_handshake_message, split_handshake_message};
-use crate::jls::{jls_build_fake_random, jls_check_fake_random, jls_client_hello_auth_data, JlsUser, RANDOM_SEED_LEN};
+use crate::jls::{JlsUser, RANDOM_SEED_LEN, jls_build_fake_random, jls_check_fake_random, jls_client_hello_auth_data};
 use crate::messages::{self, ClientHelloParams};
 use crate::record::{self, RecordIo};
 use crate::server::prepare_server_flight_or_replayable;
 use crate::stream::ALERT_CLOSE_NOTIFY;
 use crate::tee::TeeReader;
 use crate::{
-    client_handshake, server_handshake, ClientConfig, JlsStatus, JlsStream, ServerConfig, ServerHandshakeError,
+    ClientConfig, JlsStatus, JlsStream, ServerConfig, ServerHandshakeError, client_handshake, server_handshake,
 };
 use murmur_common_net::io::Stream;
 
@@ -54,11 +54,7 @@ impl Stream for TestStream {
 }
 
 fn der_len(len: usize) -> Vec<u8> {
-    if len < 0x80 {
-        vec![len as u8]
-    } else {
-        vec![0x81, len as u8]
-    }
+    if len < 0x80 { vec![len as u8] } else { vec![0x81, len as u8] }
 }
 
 fn der_tlv(tag: u8, value: &[u8]) -> Vec<u8> {

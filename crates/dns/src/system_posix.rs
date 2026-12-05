@@ -15,12 +15,11 @@ pub(crate) fn dns_read_config() -> anyhow::Result<Vec<String>> {
             continue;
         }
         let fields: Vec<&str> = line.split_whitespace().collect();
-        if fields.first() == Some(&"nameserver") {
-            if let Some(addr) = fields.get(1) {
-                if let Ok(addr) = addr.parse::<std::net::IpAddr>() {
-                    servers.push(addr.to_string());
-                }
-            }
+        if fields.first() == Some(&"nameserver")
+            && let Some(addr) = fields.get(1)
+            && let Ok(addr) = addr.parse::<std::net::IpAddr>()
+        {
+            servers.push(addr.to_string());
         }
     }
     Ok(servers)

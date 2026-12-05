@@ -24,4 +24,4 @@ pub mod proxy;
 pub mod table;
 
 pub use self::proxy::new_write_back_proxy;
-pub use self::table::{new, Table};
+pub use self::table::{Table, new};

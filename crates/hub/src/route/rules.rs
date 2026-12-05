@@ -5,7 +5,7 @@ use serde::Serialize;
 use murmur_constant::rule::RuleType;
 use murmur_tunnel::tunnel;
 
-use super::common::{json_response, status_only, Req, RespBody};
+use super::common::{Req, RespBody, json_response, status_only};
 use super::errors::err_bad_request;
 use super::server::embed_mode;
 

@@ -27,18 +27,18 @@
 
 use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use bytes::Bytes;
 use quinn::congestion::{BbrConfig, ControllerFactory, CubicConfig, NewRenoConfig};
 use tokio::sync::Mutex as AsyncMutex;
 use tokio_util::sync::CancellationToken;
 
-use murmur_common_httputils::addr::{set_addr_from_request, LocalAddrContextKey, RemoteAddr};
+use murmur_common_httputils::addr::{LocalAddrContextKey, RemoteAddr, set_addr_from_request};
 use murmur_component::resolver::resolver::{lookup_ip_with_resolver, proxy_server_host_resolver, sortation_addr};
-use murmur_component_ca::fingerprint::{new_fingerprint_verifier, FingerprintVerifier as FingerprintVerifierFn};
+use murmur_component_ca::fingerprint::{FingerprintVerifier as FingerprintVerifierFn, new_fingerprint_verifier};
 use murmur_component_ca::keypair::new_tls_key_pair_loader;
 use murmur_component_tls::utls::X509Certificate;
 use murmur_std_compat::net::PacketConn as StdPacketConn;
@@ -324,10 +324,10 @@ impl murmur_common_httputils::force_close::RoundTripper for H3RoundTripper {
     fn close_idle_connections(&self) {}
 
     fn close_http2_connections(&self) {
-        if let Ok(mut guard) = self.connection.try_lock() {
-            if let Some(state) = guard.take() {
-                state.close();
-            }
+        if let Ok(mut guard) = self.connection.try_lock()
+            && let Some(state) = guard.take()
+        {
+            state.close();
         }
     }
 
@@ -837,7 +837,7 @@ mod tests {
     use murmur_component_tls::utls as tls_c;
     use murmur_sing::network::PacketConn as SingPacketConn;
     use murmur_std_compat::net::{PacketConn as StdPacketConn, UdpAddr};
-    use murmur_testsupport::{tls_certificate, tls_private_key, TestDialer};
+    use murmur_testsupport::{TestDialer, tls_certificate, tls_private_key};
     use murmur_testsupport_probe::ensure_test_crypto_provider;
     use murmur_transport_vmess::tls::TlsConfig;
 
@@ -1400,7 +1400,7 @@ mod resolve_quic_server_tests {
     use murmur_transport_vmess::tls::TlsConfig;
 
     use super::*;
-    use murmur_component::resolver::resolver::{set_proxy_server_host_resolver, Resolver, SharedResolver};
+    use murmur_component::resolver::resolver::{Resolver, SharedResolver, set_proxy_server_host_resolver};
 
     /// Answers one canned address and records every host it was asked for.
     struct RecordingResolver {

@@ -2,7 +2,7 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use tokio::net::UdpSocket;
 
@@ -11,7 +11,7 @@ use murmur_common_net::io::Datagram;
 use murmur_common_pool as pool;
 use murmur_constant::adapters::{LocalUdpConn, UDPPacket, WriteBack};
 use murmur_constant::tunnel::Tunnel;
-use murmur_log::{tracing, Instrument};
+use murmur_log::{Instrument, tracing};
 
 #[cfg(target_os = "linux")]
 use super::udp_linux::dial_udp;

@@ -27,16 +27,16 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use futures::future::join_all;
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use murmur_common_net::io::{old_addr_to_socket_addr, DatagramAsOldPacketConn};
+use murmur_common_net::io::{DatagramAsOldPacketConn, old_addr_to_socket_addr};
 use murmur_component::resolver::resolver::{
-    lookup_ip_with_resolver, lookup_ipv4_with_resolver, lookup_ipv6_with_resolver, proxy_server_host_resolver,
-    ResolverRef,
+    ResolverRef, lookup_ip_with_resolver, lookup_ipv4_with_resolver, lookup_ipv6_with_resolver,
+    proxy_server_host_resolver,
 };
 use murmur_component_ca as ca;
 use murmur_component_http::http as murmur_http;
@@ -362,10 +362,10 @@ async fn discover(
                     if !pending.remove(&message.transaction_id) {
                         continue;
                     }
-                    if let Ok(address) = message.xor_mapped_address() {
-                        if seen.insert(address) {
-                            result.push(address);
-                        }
+                    if let Ok(address) = message.xor_mapped_address()
+                        && seen.insert(address)
+                    {
+                        result.push(address);
                     }
                 }
             }

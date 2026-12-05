@@ -6,8 +6,8 @@
 //! the HTTP/1 side of hyper's auto builder, which needs an explicit timer for the timeout to
 //! fire.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Result;
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
@@ -15,11 +15,11 @@ use hyper_util::server::conn::auto;
 use tokio_util::sync::CancellationToken;
 
 use crate::hysteria2_realm::api;
-use crate::hysteria2_realm::session::{new_server, Server, ServerConfig};
+use crate::hysteria2_realm::session::{Server, ServerConfig, new_server};
 use murmur_adapter_inbound::addition::Addition;
 use murmur_common_net::io::Acceptor;
 use murmur_component_ca::auth::{
-    client_auth_type_from_string, NO_CLIENT_CERT, REQUIRE_AND_VERIFY_CLIENT_CERT, VERIFY_CLIENT_CERT_IF_GIVEN,
+    NO_CLIENT_CERT, REQUIRE_AND_VERIFY_CLIENT_CERT, VERIFY_CLIENT_CERT_IF_GIVEN, client_auth_type_from_string,
 };
 use murmur_component_ca::keypair::{load_certificates, new_tls_key_pair_loader};
 use murmur_component_ech::load_ech_key;
@@ -224,12 +224,12 @@ mod tests {
     use http_body_util::{BodyExt as _, Full};
     use hyper::body::Incoming;
     use hyper::{Method, Request, StatusCode};
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
     use tokio::net::TcpStream;
 
     use super::*;
     use murmur_adapter_inbound::listen::new_listen_config;
-    use murmur_testsupport::{tls_certificate, tls_private_key, HttpTestTunnel};
+    use murmur_testsupport::{HttpTestTunnel, tls_certificate, tls_private_key};
     use murmur_testsupport_probe::ensure_test_crypto_provider;
 
     const TOKEN: &str = "realm-token";

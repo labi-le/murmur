@@ -29,13 +29,13 @@ use std::task::{Context, Poll};
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes128Gcm, Aes256Gcm};
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use chacha20poly1305::ChaCha20Poly1305;
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
+use rustls::SignatureScheme as RustlsSignatureScheme;
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use rustls::SignatureScheme as RustlsSignatureScheme;
 use sha2::{Digest, Sha256, Sha384};
 use tokio::io::ReadBuf;
 
@@ -43,8 +43,8 @@ use murmur_common_net::io::Stream;
 use murmur_log::debugln;
 
 use super::utls::{
-    verify_server_certificate, CertificateRequestInfo, Config, ConnectionState, CurveId, KeySharePrivateKeys,
-    SignatureScheme, TlsSessionCapability, X509Certificate, VERSION_TLS13,
+    CertificateRequestInfo, Config, ConnectionState, CurveId, KeySharePrivateKeys, SignatureScheme,
+    TlsSessionCapability, VERSION_TLS13, X509Certificate, verify_server_certificate,
 };
 
 const CONTENT_CHANGE_CIPHER_SPEC: u8 = 20;
@@ -766,7 +766,7 @@ fn drain_bytes(buffer: &mut Vec<u8>, stream: &mut dyn Stream, cx: &mut Context<'
                 return Poll::Ready(Err(io::Error::new(
                     io::ErrorKind::WriteZero,
                     "tls: peer stopped accepting TLS records",
-                )))
+                )));
             }
             Poll::Ready(Ok(written)) => drop(buffer.drain(..written)),
         }
@@ -1649,8 +1649,8 @@ impl UtlsClient {
 mod tests {
     use std::collections::VecDeque;
     use std::net::SocketAddr;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::task::Waker;
     use std::time::Duration;
 

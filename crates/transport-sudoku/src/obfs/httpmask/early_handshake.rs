@@ -41,12 +41,11 @@ pub(crate) async fn apply_early_handshake_or_upgrade(
     raw: Box<dyn Stream>,
     opts: &TunnelDialOptions,
 ) -> anyhow::Result<Box<dyn Stream>> {
-    if let Some(early_handshake) = &opts.early_handshake {
-        if let Some(wrap_conn) = &early_handshake.wrap_conn {
-            if early_handshake.ready.as_ref().is_none_or(|ready| ready()) {
-                return wrap_conn(raw).await;
-            }
-        }
+    if let Some(early_handshake) = &opts.early_handshake
+        && let Some(wrap_conn) = &early_handshake.wrap_conn
+        && early_handshake.ready.as_ref().is_none_or(|ready| ready())
+    {
+        return wrap_conn(raw).await;
     }
     if let Some(upgrade) = &opts.upgrade {
         return upgrade(raw).await;

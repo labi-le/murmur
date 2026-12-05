@@ -3,17 +3,17 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
-use base64::engine::general_purpose::{STANDARD as BASE64_STANDARD, URL_SAFE_NO_PAD};
+use anyhow::{Result, anyhow};
 use base64::Engine as _;
+use base64::engine::general_purpose::{STANDARD as BASE64_STANDARD, URL_SAFE_NO_PAD};
 use parking_lot::Mutex;
-use rand::rng;
 use rand::RngCore as _;
+use rand::rng;
 use tokio::io::{
     AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, BufWriter, ReadBuf, ReadHalf, WriteHalf,
 };
@@ -21,13 +21,13 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use murmur_common_net::io::{close_stream, Stream};
+use murmur_common_net::io::{Stream, close_stream};
 
-use super::conn_helpers::{try_close_read, try_close_write, write_full, MAX_HTTP_HEADER_BYTES};
+use super::conn_helpers::{MAX_HTTP_HEADER_BYTES, try_close_read, try_close_write, write_full};
 use super::early_handshake::TunnelServerEarlyHandshake;
 use super::halfpipe::new_half_pipe;
-use super::masker::looks_like_http_request_start;
 use super::masker::PATHS;
+use super::masker::looks_like_http_request_start;
 use super::pathroot::{normalize_path_root, strip_path_root};
 use super::tunnel_api::{HandleResult, TunnelMode};
 use super::tunnel_dial::TUNNEL_STREAM_EOF_HEADER;
@@ -1026,28 +1026,28 @@ impl TunnelServer {
         let mut early_user_hash: Option<String> = None;
         let mut out_conn: Box<dyn Stream> = c1;
 
-        if !early_payload.is_empty() {
-            if let Some(eh) = &self.early_handshake {
-                match (eh.prepare)(early_payload) {
-                    Err(_) => {
-                        let _ = close_stream(&*c2);
-                        return self.reject_or_reply(raw_conn, header_bytes, buffered, 404, "not found").await;
-                    }
-                    Ok(prepared) => {
-                        response_payload = prepared.response_payload;
-                        user_hash = prepared.user_hash;
-                        if let Some(wrap) = prepared.wrap_conn {
-                            match wrap(out_conn).await {
-                                Err(_) => {
-                                    let _ = close_stream(&*c2);
-                                    let _ = write_simple_http_response(&mut raw_conn, 500, "internal error").await;
-                                    let _ = close_stream(&*raw_conn);
-                                    return Ok((HandleResult::Done, None));
-                                }
-                                Ok(wrapped) => {
-                                    out_conn = wrapped;
-                                    early_user_hash = Some(user_hash.clone());
-                                }
+        if !early_payload.is_empty()
+            && let Some(eh) = &self.early_handshake
+        {
+            match (eh.prepare)(early_payload) {
+                Err(_) => {
+                    let _ = close_stream(&*c2);
+                    return self.reject_or_reply(raw_conn, header_bytes, buffered, 404, "not found").await;
+                }
+                Ok(prepared) => {
+                    response_payload = prepared.response_payload;
+                    user_hash = prepared.user_hash;
+                    if let Some(wrap) = prepared.wrap_conn {
+                        match wrap(out_conn).await {
+                            Err(_) => {
+                                let _ = close_stream(&*c2);
+                                let _ = write_simple_http_response(&mut raw_conn, 500, "internal error").await;
+                                let _ = close_stream(&*raw_conn);
+                                return Ok((HandleResult::Done, None));
+                            }
+                            Ok(wrapped) => {
+                                out_conn = wrapped;
+                                early_user_hash = Some(user_hash.clone());
                             }
                         }
                     }
@@ -1361,10 +1361,10 @@ impl TunnelServer {
 
     fn end_session_pull(sess: &Arc<TunnelSession>, lease: &Arc<SessionPullLease>) {
         let mut pull_mu = sess.pull_mu.lock();
-        if let Some(current) = pull_mu.as_ref() {
-            if Arc::ptr_eq(current, lease) {
-                *pull_mu = None;
-            }
+        if let Some(current) = pull_mu.as_ref()
+            && Arc::ptr_eq(current, lease)
+        {
+            *pull_mu = None;
         }
         drop(pull_mu);
         lease.done.cancel();
@@ -1601,11 +1601,7 @@ async fn pull_read(
 }
 
 fn ensure_leading_slash(target: &str) -> String {
-    if target.starts_with('/') {
-        target.to_owned()
-    } else {
-        format!("/{target}")
-    }
+    if target.starts_with('/') { target.to_owned() } else { format!("/{target}") }
 }
 
 fn is_allowed_base_path(path: &str) -> bool {
@@ -1698,7 +1694,7 @@ mod tests {
     use tokio::sync::{mpsc, oneshot};
 
     use super::*;
-    use crate::obfs::httpmask::tunnel_api::{dial_tunnel, TunnelDialOptions};
+    use crate::obfs::httpmask::tunnel_api::{TunnelDialOptions, dial_tunnel};
     use crate::obfs::httpmask::tunnel_conn_poll::dial_poll;
     use crate::obfs::httpmask::tunnel_conn_stream::dial_stream;
     use murmur_component::dialer::options::NetDialerFunc;
@@ -2099,8 +2095,8 @@ mod tests {
     /// called — exactly the buffered-residue-at-close case this test exists to catch.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn write_then_close_over_tls_delivers_full_response() {
-        use murmur_component_ca::keypair::{new_random_tls_key_pair, new_tls_key_pair_loader, KeyPairType};
-        use murmur_component_tls::utls::{client as tls_client, server as tls_server, Config as TlsConfig};
+        use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair, new_tls_key_pair_loader};
+        use murmur_component_tls::utls::{Config as TlsConfig, client as tls_client, server as tls_server};
 
         fn shrink_send_buffer(stream: &TcpStream) {
             socket2::SockRef::from(stream).set_send_buffer_size(2 * 1024).expect("set send buffer size");

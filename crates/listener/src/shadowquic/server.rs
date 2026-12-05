@@ -14,25 +14,25 @@
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::str::FromStr as _;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
 
-use murmur_adapter_inbound::addition::{with_in_name, with_special_rules, Addition};
+use murmur_adapter_inbound::addition::{Addition, with_in_name, with_special_rules};
 use murmur_adapter_inbound::packet::new_packet;
 use murmur_common::sockopt::reuse_common::udp_reuseaddr;
 use murmur_common::utils::mbps::string_to_bps;
-use murmur_common_net::io::{udp_addr_from_socket_addr, Datagram, DatagramAsOldPacketConn};
+use murmur_common_net::io::{Datagram, DatagramAsOldPacketConn, udp_addr_from_socket_addr};
 use murmur_constant::listener::InboundListenConfig;
 use murmur_constant::metadata::Type;
 use murmur_constant::tunnel::Tunnel;
 use murmur_jls_tls::{JlsUser as JlsTlsUser, ServerConfig as JlsServerConfig};
 use murmur_listener_config::shadowquic::ShadowQuicServer;
 use murmur_listener_inner::udp::handle_udp;
-use murmur_listener_sing::sing::{new_listener_handler, ListenerConfig};
+use murmur_listener_sing::sing::{ListenerConfig, new_listener_handler};
 use murmur_log::warnln;
 use murmur_quic::jls::ListenEarlyFn;
 use murmur_quic::{Config, JlsConfig, JlsUser, TlsConfig};
@@ -252,10 +252,10 @@ async fn bind_servers(
 
         let closed = Arc::clone(closed);
         tokio::spawn(async move {
-            if let Err(err) = server.serve().await {
-                if !closed.load(Ordering::SeqCst) {
-                    warnln!("ShadowQuic server closed: {err}");
-                }
+            if let Err(err) = server.serve().await
+                && !closed.load(Ordering::SeqCst)
+            {
+                warnln!("ShadowQuic server closed: {err}");
             }
         });
     }
@@ -373,8 +373,8 @@ mod tests {
     use murmur_std_compat::net::{PacketConn, UdpAddr};
     use murmur_testsupport_probe::ensure_test_crypto_provider;
     use murmur_transport::socks5::socks5;
-    use murmur_transport_shadowquic::protocol::{write_request, COMMAND_CONNECT};
-    use murmur_transport_shadowquic::quic::{transport_factory, CongestionOption};
+    use murmur_transport_shadowquic::protocol::{COMMAND_CONNECT, write_request};
+    use murmur_transport_shadowquic::quic::{CongestionOption, transport_factory};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     const USERNAME: &str = "shadowquic-user";

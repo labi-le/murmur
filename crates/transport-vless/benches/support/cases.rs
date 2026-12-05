@@ -15,20 +15,20 @@ use murmur_common_net::io::OldConnAsStream;
 use murmur_common_pool::{get as pool_get, put as pool_put};
 use murmur_constant::metadata::Metadata;
 use murmur_constant::rule::{Rule, RuleMatchHelper};
-use murmur_transport_vless::encryption::common::{encode_header, AEAD};
+use murmur_transport_vless::encryption::common::{AEAD, encode_header};
 use murmur_transport_vless::vision::conn::Conn as VisionConn;
 use murmur_transport_vless::vision::vision::TlsConnCheck;
-use murmur_transport_vless::vless::{new_client, DstAddr};
+use murmur_transport_vless::vless::{DstAddr, new_client};
 
 use super::fixture::{
-    assert_vision_wire, drain_exact, one_first_write, read_payload, runtime, vision_decode_once, vision_encode_frames,
-    vision_encode_once, vision_new_conn, vision_replay_segments, vless_header_len, MemoryStream, ReplayStream,
-    UUID_STR,
+    MemoryStream, ReplayStream, UUID_STR, assert_vision_wire, drain_exact, one_first_write, read_payload, runtime,
+    vision_decode_once, vision_encode_frames, vision_encode_once, vision_new_conn, vision_replay_segments,
+    vless_header_len,
 };
 use super::metric_fixture::{
-    checksum_bytes, checksum_ip, domain_map_10k, dst_domain, dst_ipv4, dst_mux, fakeip_cold_hosts,
-    fakeip_cold_hosts_mixed, fakeip_hit_hosts, fakeip_hit_hosts_mixed, fakeip_pool, ip_cidr_trie_256, rule_chain_256,
-    rule_helper_populated, rule_metadata_miss, vision_boxed, DOMAIN_EXACT_KEY, DOMAIN_VALUE, FAKEIP_MISS_POOL_SIZE,
+    DOMAIN_EXACT_KEY, DOMAIN_VALUE, FAKEIP_MISS_POOL_SIZE, checksum_bytes, checksum_ip, domain_map_10k, dst_domain,
+    dst_ipv4, dst_mux, fakeip_cold_hosts, fakeip_cold_hosts_mixed, fakeip_hit_hosts, fakeip_hit_hosts_mixed,
+    fakeip_pool, ip_cidr_trie_256, rule_chain_256, rule_helper_populated, rule_metadata_miss, vision_boxed,
 };
 
 /// One operation; the argument is the iteration index. The return value is folded into the run

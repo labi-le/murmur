@@ -1,6 +1,6 @@
 use std::net::IpAddr;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use byteorder::{BigEndian, ByteOrder};
 use tokio::io::{AsyncRead, AsyncReadExt};
 

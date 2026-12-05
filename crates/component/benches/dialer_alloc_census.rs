@@ -46,12 +46,12 @@ use murmur_component::dialer::dialer::new_dialer;
 use murmur_component::dialer::options::{
     is_zero_options, with_interface, with_option, with_prefer_ipv4, with_routing_mark,
 };
-use murmur_component::resolver::host::{new_hosts, HostValue, Hosts};
+use murmur_component::resolver::host::{HostValue, Hosts, new_hosts};
 use murmur_component::resolver::ip4p::lookup_ip4p;
+use murmur_component::resolver::resolver::{Resolver, ResolverError};
 use murmur_component::resolver::resolver::{
     lookup_ipv4_with_resolver, set_default_hosts, set_disable_ipv6, sortation_addr,
 };
-use murmur_component::resolver::resolver::{Resolver, ResolverError};
 use murmur_component_trie::domain::DomainTrie;
 
 use murmur_common::net_addr::split_host_port;

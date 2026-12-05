@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use tokio::net::UdpSocket;
 
 pub fn get_orig_dst(_oob: &[u8]) -> Result<std::net::SocketAddr> {

@@ -7,23 +7,23 @@ use std::net::SocketAddr;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use byteorder::{BigEndian, ByteOrder};
-use hmac::digest::Reset;
 use hmac::Mac as _;
+use hmac::digest::Reset;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq as _;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
 
-use murmur_common_net::io::{old_addr_to_socket_addr, ExtendedStream, Stream as NetStream};
+use murmur_common_net::io::{ExtendedStream, Stream as NetStream, old_addr_to_socket_addr};
 use murmur_std_compat::net::Conn as NetConn;
 
 use super::protocol::{
-    read_frame, ALERT, APPLICATION_DATA, CLIENT_HELLO, HANDSHAKE, HMAC_SIZE, MAX_TLS_PLAINTEXT,
-    SESSION_ID_LENGTH_INDEX, TLS_HEADER_SIZE, TLS_HMAC_HEADER_SIZE, TLS_RANDOM_SIZE, TLS_SESSION_ID_SIZE,
+    ALERT, APPLICATION_DATA, CLIENT_HELLO, HANDSHAKE, HMAC_SIZE, MAX_TLS_PLAINTEXT, SESSION_ID_LENGTH_INDEX,
+    TLS_HEADER_SIZE, TLS_HMAC_HEADER_SIZE, TLS_RANDOM_SIZE, TLS_SESSION_ID_SIZE, read_frame,
 };
 use super::server::User;
-use super::v2::{new_hmac_sha1, HmacSha1};
+use super::v2::{HmacSha1, new_hmac_sha1};
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && bool::from(a.ct_eq(b))
@@ -646,7 +646,7 @@ pub(crate) mod tests {
 
     impl AsyncWrite for WriteSpyConn {
         fn poll_write(self: Pin<&mut Self>, _cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
-            let mut state = self.0 .0.lock();
+            let mut state = self.0.0.lock();
             state.writes += 1;
             state.data.extend_from_slice(buf);
             Poll::Ready(Ok(buf.len()))

@@ -14,8 +14,8 @@
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
@@ -27,8 +27,8 @@ use h2::{RecvStream, SendStream};
 use http::{Method, Request, Response, StatusCode, Uri};
 use parking_lot::Mutex;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::sync::mpsc;
 use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::session::{MuxConn, MuxStream, Session};
@@ -74,7 +74,7 @@ impl RecvHalf {
                     self.pending = chunk;
                 }
                 Poll::Ready(Some(Err(err))) => {
-                    return Poll::Ready(Err(crate::error::wrap_error(io::Error::other(err))))
+                    return Poll::Ready(Err(crate::error::wrap_error(io::Error::other(err))));
                 }
                 Poll::Ready(None) => return Poll::Ready(Ok(())),
                 Poll::Pending => return Poll::Pending,
@@ -429,11 +429,11 @@ impl Session for H2MuxClientSession {
 mod tests {
     use std::time::Duration;
 
-    use tokio::io::{duplex, AsyncReadExt, AsyncWriteExt};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 
     use super::{
-        client, Bytes, H2MuxClientSession, H2MuxServerSession, Method, Request, ResponseFuture, SendStream, Uri,
-        ACCEPT_BACKLOG, MAX_CONCURRENT_STREAMS,
+        ACCEPT_BACKLOG, Bytes, H2MuxClientSession, H2MuxServerSession, MAX_CONCURRENT_STREAMS, Method, Request,
+        ResponseFuture, SendStream, Uri, client,
     };
     use crate::padding::new_padding_conn;
     use crate::session::MuxConn;

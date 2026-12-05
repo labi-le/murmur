@@ -23,8 +23,8 @@ mod tests;
 use std::sync::Arc;
 
 use murmur_jls_tls::{JlsUser, ServerConfig as JlsServerConfig};
-use murmur_quic::jls::{EarlyListener, TransportFactory};
 use murmur_quic::Config;
+use murmur_quic::jls::{EarlyListener, TransportFactory};
 use murmur_std_compat::net::PacketConn;
 use rustls::RootCertStore;
 

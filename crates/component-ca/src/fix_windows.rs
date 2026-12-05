@@ -1,6 +1,6 @@
 use murmur_constant_features as features;
 
-use super::config::{set_disable_system_ca, CA_CERTIFICATES};
+use super::config::{CA_CERTIFICATES, set_disable_system_ca};
 
 /// Called by [`super::config`] before it builds the certificate pool: there is no package
 /// initialiser that would run it automatically.

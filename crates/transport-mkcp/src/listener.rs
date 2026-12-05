@@ -9,12 +9,12 @@ use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
 use tokio_util::sync::CancellationToken;
 
-use murmur_common_net::io::{old_addr_to_socket_addr, StreamAsOldConn};
+use murmur_common_net::io::{StreamAsOldConn, old_addr_to_socket_addr};
 use murmur_std_compat::net::{Addr, Conn as NetConn, Listener as NetListener, PacketConn};
 
 use super::auth::Aead;
 use super::config::Config;
-use super::conn::{err_net_closed, new_conn, Conn};
+use super::conn::{Conn, err_net_closed, new_conn};
 use super::packet::{PacketReader, PacketWriter};
 use super::segment::COMMAND_TERMINATE;
 

@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use murmur_common::utils::slice::filter;
 use murmur_component_trie::domain::DomainTrie;
 
-use super::host::{new_hosts, parse_addr, unmap_addr, Hosts};
+use super::host::{Hosts, new_hosts, parse_addr, unmap_addr};
 
 /// A `Resolver` trait object, the Rust form of the interface value.
 pub type ResolverRef = dyn Resolver + Send + Sync;

@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
 
-use super::auth::{new_simple_authenticator, Aead, GcmAead};
-use super::header::{new_packet_header, PacketHeader};
+use super::auth::{Aead, GcmAead, new_simple_authenticator};
+use super::header::{PacketHeader, new_packet_header};
 
 #[derive(Debug, Clone, Default)]
 pub struct Config {

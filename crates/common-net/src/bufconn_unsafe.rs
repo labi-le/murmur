@@ -123,7 +123,7 @@ mod tests {
     use async_trait::async_trait;
     use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
 
-    use crate::bufconn::{fill, is_bufio_error, new_buffered_conn, BufioError, BufioReader};
+    use crate::bufconn::{BufioError, BufioReader, fill, is_bufio_error, new_buffered_conn};
     use crate::sing::{ExtendedConn, UpstreamNode};
     use murmur_compat::sing_buf::Buffer;
     use murmur_std_compat::net::{Addr, Conn, ExtendedConn as NetExtendedConn, TcpAddr};

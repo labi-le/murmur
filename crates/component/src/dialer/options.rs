@@ -6,8 +6,8 @@ use futures::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
 use crate::resolver::resolver::SharedResolver;
-use murmur_common::atomic::type_::{new_int32, Int32};
-use murmur_common::atomic::value::{new_typed_value, option_arc_ptr_eq, TypedValue};
+use murmur_common::atomic::type_::{Int32, new_int32};
+use murmur_common::atomic::value::{TypedValue, new_typed_value, option_arc_ptr_eq};
 use murmur_common_net::io::Stream;
 
 use super::control::StdDialer;

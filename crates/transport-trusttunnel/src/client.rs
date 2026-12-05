@@ -1,9 +1,9 @@
 use portable_atomic::AtomicI64;
 use std::io;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use bytes::Bytes;
 use futures::StreamExt as _;
 use http_body_util::StreamBody;
@@ -22,9 +22,9 @@ use murmur_transport_vmess as vmess;
 use super::icmp::IcmpConn;
 use super::packet::ClientPacketConn;
 use super::protocol::{
-    build_auth, BodyReader, BodyWriter, DeferredBodyWriter, HttpConn, DEFAULT_HEALTH_CHECK_TIMEOUT,
-    HEALTH_CHECK_MAGIC_ADDRESS, HEALTH_CHECK_USER_AGENT, ICMP_MAGIC_ADDRESS, ICMP_USER_AGENT, TCP_USER_AGENT,
-    UDP_MAGIC_ADDRESS, UDP_USER_AGENT,
+    BodyReader, BodyWriter, DEFAULT_HEALTH_CHECK_TIMEOUT, DeferredBodyWriter, HEALTH_CHECK_MAGIC_ADDRESS,
+    HEALTH_CHECK_USER_AGENT, HttpConn, ICMP_MAGIC_ADDRESS, ICMP_USER_AGENT, TCP_USER_AGENT, UDP_MAGIC_ADDRESS,
+    UDP_USER_AGENT, build_auth,
 };
 use super::quic;
 
@@ -90,10 +90,10 @@ impl H2RoundTripper {
 
     async fn connection(&self) -> Result<hyper::client::conn::http2::SendRequest<ReqBody>> {
         let mut guard = self.send_request.lock().await;
-        if let Some(send_request) = guard.as_ref() {
-            if send_request.is_ready() {
-                return Ok(send_request.clone());
-            }
+        if let Some(send_request) = guard.as_ref()
+            && send_request.is_ready()
+        {
+            return Ok(send_request.clone());
         }
         let ctx = CancellationToken::new();
         let conn = self.dialer.dial_context(&ctx, "tcp", &self.server).await?;
@@ -424,11 +424,7 @@ impl PoolClient {
             }
         }
         drop(guard);
-        if errs.is_empty() {
-            Ok(())
-        } else {
-            Err(anyhow!(errs.join("; ")))
-        }
+        if errs.is_empty() { Ok(()) } else { Err(anyhow!(errs.join("; "))) }
     }
 
     #[expect(

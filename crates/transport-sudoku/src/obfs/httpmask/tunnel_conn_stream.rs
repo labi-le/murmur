@@ -3,12 +3,12 @@
 use portable_atomic::AtomicU64;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use bytes::{Bytes, BytesMut};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
@@ -18,11 +18,11 @@ use tokio_util::sync::CancellationToken;
 use murmur_common_net::io::Stream;
 
 use super::early_handshake::apply_early_handshake_or_upgrade;
-use super::tunnel_api::{apply_tunnel_headers, TunnelDialOptions, TunnelMode};
+use super::tunnel_api::{TunnelDialOptions, TunnelMode, apply_tunnel_headers};
 use super::tunnel_conn_queue::QueuedConn;
 use super::tunnel_dial::{
-    best_effort_close_session, dial_session, dial_session_with_client, read_body_limited, session_preconnect_count,
-    upload_url, HttpClientTarget, SessionDialInfo, TunnelHttpTransport, TUNNEL_STREAM_EOF_HEADER,
+    HttpClientTarget, SessionDialInfo, TUNNEL_STREAM_EOF_HEADER, TunnelHttpTransport, best_effort_close_session,
+    dial_session, dial_session_with_client, read_body_limited, session_preconnect_count, upload_url,
 };
 use super::tunnel_retry::{
     close_idle_connections, is_retryable_http_transport_error, is_retryable_status_code, next_backoff, status_error,
@@ -271,19 +271,19 @@ async fn pull_body(c: &StreamSplitConn, resp: &mut http::Response<Incoming>) -> 
         };
         match frame {
             Some(Ok(frame)) => {
-                if let Some(data) = frame.data_ref() {
-                    if !data.is_empty() {
-                        read_any = true;
-                        if !pull_send_chunk(c, data).await {
-                            return PullBody::Stop;
-                        }
-                    }
-                }
-                if let Some(trailers) = frame.trailers_ref() {
-                    if trailers.get(TUNNEL_STREAM_EOF_HEADER).map(http::HeaderValue::as_bytes) == Some(b"1") {
-                        c.0.queued_conn.mark_read_eof();
+                if let Some(data) = frame.data_ref()
+                    && !data.is_empty()
+                {
+                    read_any = true;
+                    if !pull_send_chunk(c, data).await {
                         return PullBody::Stop;
                     }
+                }
+                if let Some(trailers) = frame.trailers_ref()
+                    && trailers.get(TUNNEL_STREAM_EOF_HEADER).map(http::HeaderValue::as_bytes) == Some(b"1")
+                {
+                    c.0.queued_conn.mark_read_eof();
+                    return PullBody::Stop;
                 }
             }
             Some(Err(rerr)) => {
@@ -378,14 +378,13 @@ async fn push_loop(c: StreamSplitConn) {
                         if b.is_empty() {
                             continue;
                         }
-                        if buf.len() + b.len() > MAX_BATCH_BYTES {
-                            if let Err(err) = push_flush(&mut buf, &c).await {
+                        if buf.len() + b.len() > MAX_BATCH_BYTES
+                            && let Err(err) = push_flush(&mut buf, &c).await {
                                 write_err = Some(anyhow!("stream push flush failed: {err}"));
                                 c.close_with_error(anyhow!("stream push flush failed: {err}"));
                                 c.0.queued_conn.complete_write(write_err.take());
                                 return;
                             }
-                        }
                         buf.extend_from_slice(&b);
                     } else {
                         if let Err(err) = push_flush(&mut buf, &c).await {
@@ -411,23 +410,21 @@ async fn push_loop(c: StreamSplitConn) {
                 if b.is_empty() {
                     continue;
                 }
-                if buf.len() + b.len() > MAX_BATCH_BYTES {
-                    if let Err(err) = push_flush(&mut buf, &c).await {
+                if buf.len() + b.len() > MAX_BATCH_BYTES
+                    && let Err(err) = push_flush(&mut buf, &c).await {
                         write_err = Some(anyhow!("stream push flush failed: {err}"));
                         c.close_with_error(anyhow!("stream push flush failed: {err}"));
                         c.0.queued_conn.complete_write(write_err.take());
                         return;
                     }
-                }
                 buf.extend_from_slice(&b);
-                if buf.len() >= MAX_BATCH_BYTES {
-                    if let Err(err) = push_flush(&mut buf, &c).await {
+                if buf.len() >= MAX_BATCH_BYTES
+                    && let Err(err) = push_flush(&mut buf, &c).await {
                         write_err = Some(anyhow!("stream push flush failed: {err}"));
                         c.close_with_error(anyhow!("stream push flush failed: {err}"));
                         c.0.queued_conn.complete_write(write_err.take());
                         return;
                     }
-                }
             }
             _ = timer.tick() => {
                 if let Err(err) = push_flush(&mut buf, &c).await {

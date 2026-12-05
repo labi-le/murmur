@@ -3,13 +3,13 @@
 use std::fmt;
 use std::ops::Deref;
 
-use anyhow::{bail, Result};
-use rand::rngs::OsRng;
+use anyhow::{Result, bail};
 use rand::TryRngCore as _;
+use rand::rngs::OsRng;
 use tokio::time::Instant;
 
 use super::control::RELIABLE_ACK_SIZE;
-use super::tlscrypt::{be_u32, clone_bytes, TLS_CRYPT_HEADER_SIZE};
+use super::tlscrypt::{TLS_CRYPT_HEADER_SIZE, be_u32, clone_bytes};
 
 pub trait ControlCryptor: Send + Sync {
     fn wrap(&self, header: &[u8], packet_id: u32, unix_time: u32, plaintext: &[u8]) -> Result<Vec<u8>>;

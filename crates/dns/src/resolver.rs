@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use chrono::Utc;
 use hickory_proto::op::{Message, Query};
 use hickory_proto::rr::rdata::svcb::SvcParamValue;
@@ -15,11 +15,11 @@ use tokio_util::sync::CancellationToken;
 use murmur_common::arc::arc as goarc;
 use murmur_common::lru::lrucache as golru;
 use murmur_common::singleflight::singleflight;
-use murmur_component::resolver::resolver::{default_dns_timeout, ResolverError, SharedResolver};
+use murmur_component::resolver::resolver::{ResolverError, SharedResolver, default_dns_timeout};
 use murmur_component_trie::domain::DomainTrie;
 use murmur_constant::adapters::ProxyAdapter;
 use murmur_constant::matcher::{DomainMatcher, IpMatcher};
-use murmur_log::{tracing, warnln, Instrument};
+use murmur_log::{Instrument, tracing, warnln};
 
 use super::policy::{DnsPolicy, DomainMatcherPolicy, DomainTriePolicy};
 use super::util::{
@@ -296,12 +296,11 @@ impl Resolver {
                     let retry_num2 = Arc::clone(&retry_num);
                     tokio::spawn(async move {
                         let rx = resolver.spawn_exchange_call(&key2, m2.clone(), q2.clone(), Arc::clone(&retry_num2));
-                        if let Ok(res) = rx.await {
-                            if res.err.is_some() && !res.shared && retry_num2.load(Ordering::SeqCst) < RETRY_MAX {
+                        if let Ok(res) = rx.await
+                            && res.err.is_some() && !res.shared && retry_num2.load(Ordering::SeqCst) < RETRY_MAX {
                                 retry_num2.fetch_add(1, Ordering::SeqCst);
                                 let _ = resolver.spawn_exchange_call(&key2, m2, q2, retry_num2).await;
                             }
-                        }
                     });
                     Err(anyhow::Error::new(CtxDoneError))
                 }
@@ -801,10 +800,10 @@ fn make_policy(
                 trie_policy = Some(DomainTrie::new());
             }
             let dns_clients = cache_transform(cache, default_resolver, &policy.name_servers);
-            if let Some(trie) = trie_policy.as_mut() {
-                if let Err(err) = trie.insert(&policy.domain, dns_clients) {
-                    warnln!("[DNS] skip invalid nameserver policy: {err}");
-                }
+            if let Some(trie) = trie_policy.as_mut()
+                && let Err(err) = trie.insert(&policy.domain, dns_clients)
+            {
+                warnln!("[DNS] skip invalid nameserver policy: {err}");
             }
         }
     }
@@ -913,7 +912,7 @@ mod tests {
 
     use murmur_constant::matcher::{DomainMatcher, IpMatcher};
 
-    use super::{fqdn_name, question, Config, DnsClient, NameServer, NsNetType, Policy, Resolver, Resolvers};
+    use super::{Config, DnsClient, NameServer, NsNetType, Policy, Resolver, Resolvers, fqdn_name, question};
 
     struct SuffixMatcher(&'static str);
 

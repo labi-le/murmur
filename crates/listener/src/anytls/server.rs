@@ -23,21 +23,21 @@
 use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use arc_swap::ArcSwapOption;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use crate::jls::listener as jls;
 use crate::shadowtls::listener::{self as shadowtls, Builder as ShadowTlsBuilder};
-use murmur_adapter_inbound::addition::{with_in_name, with_in_user, with_special_rules, Addition};
-use murmur_common_net::io::{close_stream, Acceptor, Stream as NetStream};
+use murmur_adapter_inbound::addition::{Addition, with_in_name, with_in_user, with_special_rules};
+use murmur_common_net::io::{Acceptor, Stream as NetStream, close_stream};
 use murmur_common_net::new_cached_conn;
 use murmur_compat::sing_buf;
-use murmur_component_ca::auth::{client_auth_type_from_string, NO_CLIENT_CERT};
+use murmur_component_ca::auth::{NO_CLIENT_CERT, client_auth_type_from_string};
 use murmur_component_ca::keypair::{load_certificates, new_tls_key_pair_loader};
 use murmur_component_ech::load_ech_key;
 use murmur_component_tls::utls::{self as tls, ClientAuthType, ClientHelloInfo};
@@ -45,12 +45,12 @@ use murmur_constant::listener::{InboundListenConfig, MultiAddrListener};
 use murmur_constant::metadata::Type;
 use murmur_constant::tunnel::Tunnel;
 use murmur_listener_config::anytls::AnyTLSServer;
-use murmur_listener_sing::context::{with_additions, SingContext};
-use murmur_listener_sing::sing::{new_listener_handler, ListenerConfig, ListenerHandler, MuxOption, SingMetadata};
+use murmur_listener_sing::context::{SingContext, with_additions};
+use murmur_listener_sing::sing::{ListenerConfig, ListenerHandler, MuxOption, SingMetadata, new_listener_handler};
 use murmur_ntp::time::now as ntp_now;
 use murmur_sing::metadata::Socksaddr;
 use murmur_std_compat::net::{Addr, Conn as NetConn, TcpAddr};
-use murmur_transport_anytls::padding::padding::{update_padding_scheme, PaddingFactory, DEFAULT_PADDING_SCHEME};
+use murmur_transport_anytls::padding::padding::{DEFAULT_PADDING_SCHEME, PaddingFactory, update_padding_scheme};
 use murmur_transport_anytls::session::session::Session;
 use murmur_transport_anytls::session::stream::{Stream, StreamConn};
 

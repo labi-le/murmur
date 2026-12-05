@@ -451,10 +451,10 @@ impl Node {
 
     /// Records successful physical output on `key`.
     pub(crate) fn note_wire_path_send_locked(&mut self, key: PathKey, now: SystemTime) {
-        if let Some(activity) = self.wire_paths.get_mut(&key) {
-            if activity.last_send < Some(now) {
-                activity.last_send = Some(now);
-            }
+        if let Some(activity) = self.wire_paths.get_mut(&key)
+            && activity.last_send < Some(now)
+        {
+            activity.last_send = Some(now);
         }
     }
 
@@ -462,30 +462,30 @@ impl Node {
     /// the authenticated receive time of a path not installed through
     /// [`Node::add_peer_path_locked`].
     pub(crate) fn wire_path_age(&self, key: PathKey, path: &PeerPathState, now: SystemTime) -> Duration {
-        if let Some(activity) = self.wire_paths.get(&key) {
-            if let Some(last_receive) = activity.last_receive() {
-                return now.duration_since(last_receive).unwrap_or_default();
-            }
+        if let Some(activity) = self.wire_paths.get(&key)
+            && let Some(last_receive) = activity.last_receive()
+        {
+            return now.duration_since(last_receive).unwrap_or_default();
         }
         path.last_receive.and_then(|last_receive| now.duration_since(last_receive).ok()).unwrap_or_default()
     }
 
     /// The canonical physical receive time reported by peer diagnostics.
     pub(crate) fn wire_path_last_receive(&self, key: PathKey, path: &PeerPathState) -> Option<SystemTime> {
-        if let Some(activity) = self.wire_paths.get(&key) {
-            if let Some(last_receive) = activity.last_receive() {
-                return Some(last_receive);
-            }
+        if let Some(activity) = self.wire_paths.get(&key)
+            && let Some(last_receive) = activity.last_receive()
+        {
+            return Some(last_receive);
         }
         path.last_receive
     }
 
     /// The canonical physical send time reported by peer diagnostics.
     pub(crate) fn wire_path_last_send(&self, key: PathKey, path: &PeerPathState) -> Option<SystemTime> {
-        if let Some(activity) = self.wire_paths.get(&key) {
-            if activity.last_send.is_some() {
-                return activity.last_send;
-            }
+        if let Some(activity) = self.wire_paths.get(&key)
+            && activity.last_send.is_some()
+        {
+            return activity.last_send;
         }
         path.last_send
     }

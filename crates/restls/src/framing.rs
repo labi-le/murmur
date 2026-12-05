@@ -8,7 +8,7 @@
 //! Merkle-tree hash over the concatenation of everything fed to it, so the segmentation does not
 //! change the MAC.
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 // `subtle` is not a direct dependency of this crate; `p256` re-exports it.
 use p256::elliptic_curve::subtle::ConstantTimeEq;
 
@@ -36,11 +36,7 @@ pub fn derive_restls_secret(password: &[u8]) -> [u8; 32] {
 }
 
 fn direction_label(to_client: bool) -> &'static [u8] {
-    if to_client {
-        b"server-to-client"
-    } else {
-        b"client-to-server"
-    }
+    if to_client { b"server-to-client" } else { b"client-to-server" }
 }
 
 fn xor_with_mac(buf: &mut [u8], mac: &[u8]) {

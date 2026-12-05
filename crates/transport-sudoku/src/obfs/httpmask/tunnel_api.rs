@@ -7,10 +7,10 @@ use murmur_common_net::io::Stream;
 use murmur_component::dialer::options::NetDialer;
 
 use super::early_handshake::{ClientEarlyHandshake, WrapConnFn};
-use super::masker::{random_choice, ACCEPTS, ACCEPT_LANGUAGES, USER_AGENTS};
+use super::masker::{ACCEPT_LANGUAGES, ACCEPTS, USER_AGENTS, random_choice};
 use super::tunnel_conn_poll::{dial_poll, dial_poll_with_client};
 use super::tunnel_conn_stream::{dial_stream, dial_stream_with_client};
-use super::tunnel_dial::{new_http_client, HttpClientTarget, TunnelHttpClient};
+use super::tunnel_dial::{HttpClientTarget, TunnelHttpClient, new_http_client};
 use super::tunnel_preconnect::with_timeout;
 use super::tunnel_retry::close_idle_connections;
 use super::tunnel_ws::dial_ws;

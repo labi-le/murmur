@@ -20,7 +20,7 @@ use wasmtime::{AsContext, AsContextMut, Caller, Extern, Linker, Memory};
 
 use murmur_std_compat::net::{Addr, UdpAddr};
 
-use crate::crypto::{aead_open, aead_seal, CryptoStatus};
+use crate::crypto::{CryptoStatus, aead_open, aead_seal};
 use crate::reactor::{Reactor, ReactorError, ReadCapacity, TakeOutcome};
 use crate::store::HostState;
 use crate::wire;

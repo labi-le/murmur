@@ -2,13 +2,13 @@
 //! three schemes Restls's ClientHello advertises: `ecdsa_secp256r1_sha256`, `rsa_pss_rsae_sha256`
 //! and `ed25519`.
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use ed25519_dalek::{Signature as EdSignature, Verifier as _, VerifyingKey as EdVerifyingKey};
 use p256::ecdsa::{Signature as P256Signature, VerifyingKey as P256VerifyingKey};
+use rsa::RsaPublicKey;
 use rsa::pkcs1::DecodeRsaPublicKey;
 use rsa::pss::{Signature as RsaPssSignature, VerifyingKey as RsaPssVerifyingKey};
 use rsa::signature::Verifier as _;
-use rsa::RsaPublicKey;
 
 use crate::consts::{SIG_ECDSA_SECP256R1_SHA256, SIG_ED25519, SIG_RSA_PSS_RSAE_SHA256};
 use murmur_component_tls::utls::{CertificatePublicKeyBytes, Ed25519PublicKey};

@@ -23,10 +23,10 @@ use tokio_util::sync::CancellationToken;
 
 use murmur_common_net::io::Stream as NetStream;
 
-use crate::frame::{version_byte, Frame, UpdHeader, CMD_FIN, CMD_PSH, CMD_UPD, INITIAL_PEER_WINDOW};
-use crate::session::{SessionInner, OPEN_CLOSE_TIMEOUT};
-use crate::shaper::Class;
 use crate::Config;
+use crate::frame::{CMD_FIN, CMD_PSH, CMD_UPD, Frame, INITIAL_PEER_WINDOW, UpdHeader, version_byte};
+use crate::session::{OPEN_CLOSE_TIMEOUT, SessionInner};
+use crate::shaper::Class;
 
 /// `data_notify`/`write_notify` stand in for the reader-wakeup and update channels: capacity-1
 /// channels fed by a non-blocking send, so a signal raised while no waiter is parked is held

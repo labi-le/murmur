@@ -9,7 +9,7 @@ use murmur_quic::congestion::{
 };
 use murmur_quic::monotime;
 
-use super::pacer::{new_pacer, Pacer};
+use super::pacer::{Pacer, new_pacer};
 
 pub(crate) const INIT_MAX_DATAGRAM_SIZE: ByteCount = 1252;
 
@@ -286,11 +286,7 @@ const _: fn() = || {
 };
 
 pub(crate) fn max_duration(a: Duration, b: Duration) -> Duration {
-    if a > b {
-        a
-    } else {
-        b
-    }
+    if a > b { a } else { b }
 }
 
 /// The sampling table's slot count expressed in the `i64` second domain; the table holds five

@@ -12,7 +12,7 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use murmur_common::shared_conn::SharedConn;
 // `subtle` is not a direct dependency of this crate; `p256` re-exports it.
 use p256::elliptic_curve::subtle::ConstantTimeEq;
@@ -22,7 +22,7 @@ use sha2::Digest;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use murmur_component_ca as ca;
-use murmur_component_tls::utls::{generate_x25519, x25519_diffie_hellman, CertPool, VerifyOptions, X509Certificate};
+use murmur_component_tls::utls::{CertPool, VerifyOptions, X509Certificate, generate_x25519, x25519_diffie_hellman};
 use murmur_std_compat::net::{Addr, Conn as NetConn};
 
 use crate::config::{Config, VersionHint};
@@ -32,21 +32,21 @@ use crate::consts::{
     HANDSHAKE_TYPE_FINISHED, HANDSHAKE_TYPE_KEY_UPDATE, HANDSHAKE_TYPE_NEW_SESSION_TICKET,
     HANDSHAKE_TYPE_SERVER_HELLO_DONE, HANDSHAKE_TYPE_SERVER_KEY_EXCHANGE, HELLO_RETRY_REQUEST_RANDOM, MAX_PLAINTEXT,
     RECORD_HEADER_LEN, RECORD_TYPE_ALERT, RECORD_TYPE_APPLICATION_DATA, RECORD_TYPE_CHANGE_CIPHER_SPEC,
-    RECORD_TYPE_HANDSHAKE, RESTLS12_CLIENT_AUTH_LAYOUT3, RESTLS_APP_DATA_AUTH_HEADER_LEN, RESTLS_HANDSHAKE_MAC_LEN,
+    RECORD_TYPE_HANDSHAKE, RESTLS_APP_DATA_AUTH_HEADER_LEN, RESTLS_HANDSHAKE_MAC_LEN, RESTLS12_CLIENT_AUTH_LAYOUT3,
     SIG_ECDSA_SECP256R1_SHA256, SIG_ED25519, SIG_RSA_PSS_RSAE_SHA256, TLS12_GCM_CIPHER_SUITES, VERSION_TLS12,
     VERSION_TLS13,
 };
 use crate::crypto;
 use crate::crypto::{
-    derive_secret, derive_traffic_keys, empty_hash, finished_verify_data, hkdf_extract, pad_inner_plaintext,
-    tls12_finished_verify_data, tls12_key_block, tls12_master_secret, unpad_inner_plaintext, CipherSuite,
-    RecordProtection, Tls12CipherSuite, Tls12PrfHash, Tls12RecordProtection, Transcript,
+    CipherSuite, RecordProtection, Tls12CipherSuite, Tls12PrfHash, Tls12RecordProtection, Transcript, derive_secret,
+    derive_traffic_keys, empty_hash, finished_verify_data, hkdf_extract, pad_inner_plaintext,
+    tls12_finished_verify_data, tls12_key_block, tls12_master_secret, unpad_inner_plaintext,
 };
 use crate::framing;
 use crate::messages::{
-    first_handshake_message, marshal_client_key_exchange, marshal_finished, marshal_finished12, parse_certificate,
-    parse_certificate_verify, parse_finished, parse_finished12, parse_server_hello, parse_server_key_exchange,
-    ClientHelloBuilder, KeyShareEntry,
+    ClientHelloBuilder, KeyShareEntry, first_handshake_message, marshal_client_key_exchange, marshal_finished,
+    marshal_finished12, parse_certificate, parse_certificate_verify, parse_finished, parse_finished12,
+    parse_server_hello, parse_server_key_exchange,
 };
 use crate::sigverify::verify_certificate_verify;
 use crate::wire::{read_tls_record, record_header, record_payload, record_type, write_tls_record};
@@ -1299,10 +1299,10 @@ impl NetConn for RestlsConn {
                 Ok::<(), io::Error>(())
             })
             .await;
-            if result.is_err() {
-                if let Some(drain) = pending {
-                    drain.abort();
-                }
+            if result.is_err()
+                && let Some(drain) = pending
+            {
+                drain.abort();
             }
             let _ = inner.close();
         });
@@ -1376,11 +1376,7 @@ mod tls12_client_tests {
             if !self.failure.load(Ordering::Acquire) {
                 return Poll::Pending;
             }
-            if self.kind == io::ErrorKind::WriteZero {
-                Poll::Ready(Ok(0))
-            } else {
-                Poll::Ready(Err(self.kind.into()))
-            }
+            if self.kind == io::ErrorKind::WriteZero { Poll::Ready(Ok(0)) } else { Poll::Ready(Err(self.kind.into())) }
         }
 
         fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -1500,7 +1496,7 @@ mod tls12_client_tests {
     #[tokio::test]
     async fn close_wakes_parked_reader_and_flush_without_losing_accepted_bytes() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         let (inner, mut peer) = tokio::io::duplex(1);
         let mut conn = std::sync::Arc::new(RestlsConn {
@@ -1578,7 +1574,7 @@ mod tls12_client_tests {
     #[tokio::test]
     async fn close_rejects_io_without_replaying_backpressured_zero_target_record() {
         use tokio::io::AsyncReadExt;
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         let (inner, mut peer) = tokio::io::duplex(1);
         let mut conn = RestlsConn {
@@ -1645,7 +1641,7 @@ mod tls12_client_tests {
     #[tokio::test]
     async fn close_rejects_new_write_without_interleaving_accepted_record() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         let (inner, mut peer) = tokio::io::duplex(1);
         let mut conn = RestlsConn {
@@ -1700,7 +1696,7 @@ mod tls12_client_tests {
     #[tokio::test]
     async fn accepted_write_delivers_full_record_without_a_followup_flush() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         let (inner, mut peer) = tokio::io::duplex(1);
         let mut conn = RestlsConn {
@@ -1749,7 +1745,7 @@ mod tls12_client_tests {
     #[tokio::test]
     async fn zero_target_filler_record_uses_the_reference_padding_range() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         async fn read_one(peer: &mut tokio::io::DuplexStream) -> io::Result<Vec<u8>> {
             let mut header = [0; RECORD_HEADER_LEN];
@@ -1814,7 +1810,7 @@ mod tls12_client_tests {
     #[tokio::test]
     async fn closing_after_accepted_write_delivers_complete_record() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         for cleanup in 0..3 {
             let (inner, mut peer) = tokio::io::duplex(1);
@@ -1871,7 +1867,7 @@ mod tls12_client_tests {
     #[tokio::test]
     async fn dropping_backpressured_client_stops_drain_after_timeout() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         let (inner, mut peer) = tokio::io::duplex(1);
         let mut conn = RestlsConn {
@@ -1911,7 +1907,7 @@ mod tls12_client_tests {
     #[tokio::test]
     async fn cancelled_pending_write_never_claims_or_drops_next_payload() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         for (abandoned, next) in [(vec![0x55; 300], vec![0x77]), (vec![0x55; 300], vec![0x55; 300])] {
             let (inner, mut peer) = tokio::io::duplex(1);
@@ -1975,7 +1971,7 @@ mod tls12_client_tests {
     #[tokio::test]
     async fn split_read_draining_frame_wakes_parked_writer() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         let (inner, mut peer) = tokio::io::duplex(1);
         let mut conn = RestlsConn {
@@ -2049,7 +2045,7 @@ mod tls12_client_tests {
     #[tokio::test]
     async fn split_writer_finishing_drain_wakes_parked_reader() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         let (inner, mut peer) = tokio::io::duplex(1);
         let mut conn = RestlsConn {
@@ -2139,7 +2135,7 @@ mod tls12_client_tests {
     #[tokio::test]
     async fn relayed_tls13_record_is_dropped_and_still_consumes_a_to_client_counter() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         let suite = CipherSuite::Aes128GcmSha256;
         let app_secret = [5; crypto::HASH_LEN];
@@ -2184,7 +2180,7 @@ mod tls12_client_tests {
     #[tokio::test]
     async fn relayed_encrypted_alert_ends_the_client_stream() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         let suite = CipherSuite::Aes128GcmSha256;
         let app_secret = [5; crypto::HASH_LEN];
@@ -2217,7 +2213,7 @@ mod tls12_client_tests {
     #[tokio::test]
     async fn plaintext_close_notify_is_a_clean_eof() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         let (inner, mut peer) = tokio::io::duplex(64);
         let mut conn = relay_test_conn(SharedConn::from_boxed(Box::new(TinySocket(inner))), None);

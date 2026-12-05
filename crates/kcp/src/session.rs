@@ -4,8 +4,8 @@
 //! Linux batching and the out-of-band channel are out of scope: neither is part of the required
 //! trait surface, and an out-of-band packet from a peer is simply dropped.
 
-use std::collections::hash_map::Entry;
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex as StdMutex, Weak};
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -23,9 +23,9 @@ use tokio_util::sync::CancellationToken;
 use murmur_common_net::io::Datagram;
 use murmur_common_net::io::Stream as NetStream;
 
-use crate::core::{Kcp, PacketType, IKCP_MTU_DEF, IKCP_OVERHEAD, IKCP_SN_OFFSET};
+use crate::core::{IKCP_MTU_DEF, IKCP_OVERHEAD, IKCP_SN_OFFSET, Kcp, PacketType};
 use crate::crypt::{self, BlockCrypt, CryptoMode};
-use crate::fec::{FecDecoder, FecEncoder, FEC_HEADER_SIZE_PLUS2, TYPE_DATA, TYPE_OOB, TYPE_PARITY};
+use crate::fec::{FEC_HEADER_SIZE_PLUS2, FecDecoder, FecEncoder, TYPE_DATA, TYPE_OOB, TYPE_PARITY};
 
 const CONV_SIZE: usize = 4;
 /// The per-session outbound queue depth. A full queue drops the newest buffer; KCP retransmits it.
@@ -93,22 +93,9 @@ fn apply_dscp(conn: &dyn Datagram, dscp: i32) -> io::Result<()> {
         return Err(err_invalid_operation());
     };
     let tos = u32::try_from(dscp).ok().and_then(|v| v.checked_shl(2));
-    let mut applied = false;
-    if let Some(tos) = tos {
-        if sock.set_tos_v4(tos).is_ok() {
-            applied = true;
-        }
-    }
-    if let Ok(tclass) = u32::try_from(dscp) {
-        if set_tclass_v6(&sock, tclass).is_ok() {
-            applied = true;
-        }
-    }
-    if applied {
-        Ok(())
-    } else {
-        Err(err_invalid_operation())
-    }
+    let applied_v4 = tos.is_some_and(|tos| sock.set_tos_v4(tos).is_ok());
+    let applied_v6 = u32::try_from(dscp).is_ok_and(|tclass| set_tclass_v6(&sock, tclass).is_ok());
+    if applied_v4 || applied_v6 { Ok(()) } else { Err(err_invalid_operation()) }
 }
 
 /// `IPV6_TCLASS` is absent from `socket2`'s public surface outside the platforms its
@@ -284,10 +271,10 @@ impl Engine {
                 if data.len() < FEC_HEADER_SIZE_PLUS2 {
                     return;
                 }
-                if fec_flag == TYPE_DATA {
-                    if let Some(payload) = data.get(FEC_HEADER_SIZE_PLUS2..) {
-                        self.kcp.input(payload, PacketType::Regular, self.ack_no_delay);
-                    }
+                if fec_flag == TYPE_DATA
+                    && let Some(payload) = data.get(FEC_HEADER_SIZE_PLUS2..)
+                {
+                    self.kcp.input(payload, PacketType::Regular, self.ack_no_delay);
                 }
                 if let Some(dec) = &mut self.fec_decoder {
                     for recovered in dec.decode(data) {
@@ -295,10 +282,11 @@ impl Engine {
                             continue;
                         };
                         let sz = usize::from(prefix);
-                        if sz >= 2 && sz <= recovered.len() {
-                            if let Some(payload) = recovered.get(2..sz) {
-                                self.kcp.input(payload, PacketType::Fec, self.ack_no_delay);
-                            }
+                        if sz >= 2
+                            && sz <= recovered.len()
+                            && let Some(payload) = recovered.get(2..sz)
+                        {
+                            self.kcp.input(payload, PacketType::Fec, self.ack_no_delay);
                         }
                     }
                 }
@@ -394,10 +382,10 @@ impl Shared {
             // meanwhile.
             let this = std::ptr::from_ref(self);
             let mut sessions = listener.sessions.lock();
-            if let Entry::Occupied(entry) = sessions.entry(self.remote) {
-                if std::ptr::eq(Arc::as_ptr(&entry.get().0), this) {
-                    entry.remove();
-                }
+            if let Entry::Occupied(entry) = sessions.entry(self.remote)
+                && std::ptr::eq(Arc::as_ptr(&entry.get().0), this)
+            {
+                entry.remove();
             }
         } else if self.own_conn {
             let _ = self.conn.close();
@@ -888,19 +876,19 @@ async fn client_read_loop(weak: Weak<Shared>) {
         }
         let Some(packet) = buf.get(..n) else { continue };
         let mode = mode_of(shared.block.as_ref());
-        if let Some(data) = crypt::open_packet(&mode, packet.to_vec()) {
-            if data.len() >= MIN_PACKET_SIZE {
-                let mut eng = shared.engine.lock();
-                eng.kcp_input(&data);
-                let readable = eng.kcp.peek_size() > 0;
-                let writable = eng.kcp.wait_snd() < eng.kcp.snd_wnd as usize;
-                drop(eng);
-                if readable {
-                    shared.wakers.wake_read();
-                }
-                if writable {
-                    shared.wakers.wake_write();
-                }
+        if let Some(data) = crypt::open_packet(&mode, packet.to_vec())
+            && data.len() >= MIN_PACKET_SIZE
+        {
+            let mut eng = shared.engine.lock();
+            eng.kcp_input(&data);
+            let readable = eng.kcp.peek_size() > 0;
+            let writable = eng.kcp.wait_snd() < eng.kcp.snd_wnd as usize;
+            drop(eng);
+            if readable {
+                shared.wakers.wake_read();
+            }
+            if writable {
+                shared.wakers.wake_write();
             }
         }
     }

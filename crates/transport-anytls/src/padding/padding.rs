@@ -4,7 +4,7 @@ use arc_swap::ArcSwapOption;
 use md5::{Digest, Md5};
 use rand::Rng;
 
-use crate::util::string_map::{string_map_from_bytes, StringMap};
+use crate::util::string_map::{StringMap, string_map_from_bytes};
 
 pub const CHECK_MARK: i32 = -1;
 

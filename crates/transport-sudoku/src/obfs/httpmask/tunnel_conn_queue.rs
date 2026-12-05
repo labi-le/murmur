@@ -16,7 +16,7 @@ use std::task::{Context, Poll};
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use tokio::sync::{mpsc, Mutex as AsyncMutex};
+use tokio::sync::{Mutex as AsyncMutex, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use std::net::SocketAddr;
@@ -177,10 +177,10 @@ impl QueuedConn {
         let mut read_buf = self.read_buf.lock();
         let mut rxc_rx = self.rxc_rx.lock();
 
-        if read_buf.is_empty() {
-            if let Ok(chunk) = rxc_rx.try_recv() {
-                *read_buf = chunk;
-            }
+        if read_buf.is_empty()
+            && let Ok(chunk) = rxc_rx.try_recv()
+        {
+            *read_buf = chunk;
         }
 
         if read_buf.is_empty() {

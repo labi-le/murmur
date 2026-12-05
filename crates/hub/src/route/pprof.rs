@@ -27,7 +27,7 @@ use http_body_util::BodyExt as _;
 use hyper::header::{self, HeaderName, HeaderValue};
 use hyper::{Method, Response, StatusCode};
 
-use super::common::{empty_body, finish_response, full_body, status_only, Req, RespBody};
+use super::common::{Req, RespBody, empty_body, finish_response, full_body, status_only};
 #[cfg(feature = "diagnostic-profiling")]
 use super::server::query_param;
 
@@ -241,12 +241,11 @@ async fn symbol(req: Req) -> Response<RespBody> {
     };
 
     for word in input.split(|byte| *byte == b'+') {
-        if let Some(pc) = parse_program_counter(word) {
-            if pc != 0 {
-                if let Some(name) = resolve_program_counter(pc) {
-                    let _ = writeln!(body, "{pc:#x} {name}");
-                }
-            }
+        if let Some(pc) = parse_program_counter(word)
+            && pc != 0
+            && let Some(name) = resolve_program_counter(pc)
+        {
+            let _ = writeln!(body, "{pc:#x} {name}");
         }
     }
     symbol_response(body)
@@ -376,8 +375,8 @@ mod protobuf {
     use std::io::Write as _;
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-    use flate2::write::GzEncoder;
     use flate2::Compression;
+    use flate2::write::GzEncoder;
     use prost::Message as _;
 
     /// The default CPU sampling frequency.
@@ -638,7 +637,7 @@ mod protobuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::route::server::test_http::{exchange, RawResponse};
+    use crate::route::server::test_http::{RawResponse, exchange};
 
     async fn pprof_request(rest: &'static str, method: &str, target: &str, extra: &str) -> RawResponse {
         let request = format!("{method} {target} HTTP/1.1\r\nHost: test\r\n{extra}Connection: close\r\n\r\n");
@@ -666,11 +665,7 @@ mod tests {
 
     #[cfg(feature = "diagnostic-profiling")]
     fn marker() -> &'static str {
-        if cfg!(unix) {
-            "num_symbols: 1\n"
-        } else {
-            "num_symbols: 0\n"
-        }
+        if cfg!(unix) { "num_symbols: 1\n" } else { "num_symbols: 0\n" }
     }
 
     #[cfg(feature = "diagnostic-profiling")]

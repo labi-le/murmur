@@ -10,9 +10,9 @@ use tokio::net::TcpStream;
 use murmur_transport::socks5::socks5;
 
 #[cfg(target_arch = "x86")]
-use super::tcp_linux_386::{socketcall, GETSOCKOPT};
+use super::tcp_linux_386::{GETSOCKOPT, socketcall};
 #[cfg(not(target_arch = "x86"))]
-use super::tcp_linux_other::{socketcall, GETSOCKOPT};
+use super::tcp_linux_other::{GETSOCKOPT, socketcall};
 
 /// `SO_ORIGINAL_DST`, from `linux/include/uapi/linux/netfilter_ipv4.h`.
 const SO_ORIGINAL_DST: i32 = 80;

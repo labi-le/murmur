@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 
 use crate::anytls::server as anytls_server;
-use crate::inbound::base::{config_equal, option_to_string, upcast_config, Base, BaseOption};
+use crate::inbound::base::{Base, BaseOption, config_equal, option_to_string, upcast_config};
 use crate::inbound::jls::JLSConfig;
 use crate::inbound::restls::ResTLS;
 use crate::inbound::shadowtls::ShadowTLS;
@@ -129,8 +129,8 @@ mod tests {
     use murmur_adapter_outbound::ech::ECHOptions;
     use murmur_constant::adapters::ProxyAdapter;
     use murmur_testsupport::{
-        ech_config_base64, ech_key_pem, tls_auth_certificate, tls_auth_private_key, tls_certificate, tls_fingerprint,
-        tls_private_key, HttpTestTunnel, USER_UUID,
+        HttpTestTunnel, USER_UUID, ech_config_base64, ech_key_pem, tls_auth_certificate, tls_auth_private_key,
+        tls_certificate, tls_fingerprint, tls_private_key,
     };
 
     async fn test_inbound_anytls(inbound_options: AnyTLSOption, mut outbound_options: OutAnyTLSOption) {

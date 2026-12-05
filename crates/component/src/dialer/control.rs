@@ -21,7 +21,7 @@ use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio_util::sync::CancellationToken;
 
 use crate::keepalive::tcp_keepalive::tcp_keep_alive;
-use crate::keepalive::tcp_keepalive_config::{tcp_keep_alive_stream, KeepAliveConfig, KeepAliveFields};
+use crate::keepalive::tcp_keepalive_config::{KeepAliveConfig, KeepAliveFields, tcp_keep_alive_stream};
 use crate::mptcp::MultipathTcpFlag;
 use crate::resolver::resolver::{lookup_ip_with_resolver, proxy_server_host_resolver};
 #[cfg(unix)]
@@ -216,7 +216,7 @@ pub(crate) fn socket_fd(_socket: &Socket) -> usize {
     reason = "`WSAIoctl` is a raw FFI call; the SAFETY comment below states the handle and buffer invariants"
 )]
 pub(crate) fn disable_udp_icmp_resets(socket: &Socket) -> io::Result<()> {
-    use windows_sys::Win32::Networking::WinSock::{WSAIoctl, SIO_UDP_CONNRESET, SIO_UDP_NETRESET};
+    use windows_sys::Win32::Networking::WinSock::{SIO_UDP_CONNRESET, SIO_UDP_NETRESET, WSAIoctl};
 
     // SAFETY: `sysfd` is the raw handle of `socket`, kept alive by the `&Socket` borrow for the
     // calls' duration. `flag` is a valid 4-byte input buffer and `returned` a valid 4-byte
@@ -237,11 +237,7 @@ pub(crate) fn disable_udp_icmp_resets(socket: &Socket) -> io::Result<()> {
                 None,
             )
         };
-        if rc != 0 {
-            Err(io::Error::last_os_error())
-        } else {
-            Ok(())
-        }
+        if rc != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
     };
 
     ioctl(SIO_UDP_CONNRESET)?;
@@ -333,11 +329,7 @@ fn ctrl_network(network: &str, remote: SocketAddr) -> String {
     if network.ends_with('4') || network.ends_with('6') {
         return network.to_owned();
     }
-    if remote.is_ipv4() {
-        format!("{network}4")
-    } else {
-        format!("{network}6")
-    }
+    if remote.is_ipv4() { format!("{network}4") } else { format!("{network}6") }
 }
 
 /// The address family to dial.
@@ -436,11 +428,7 @@ fn listener_backlog() -> i32 {
 /// `max_ack_backlog`, the same fallback used for a literal zero.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn listener_backlog_from_somaxconn(value: i64) -> i32 {
-    if value == 0 || value >= 0xFFFFFF {
-        128
-    } else {
-        max_ack_backlog(value)
-    }
+    if value == 0 || value >= 0xFFFFFF { 128 } else { max_ack_backlog(value) }
 }
 
 /// The kernel stores the listen backlog as a `u16` before kernel 4.1 and a `u32` from 4.1
@@ -671,10 +659,10 @@ impl StdDialer {
     ) -> anyhow::Result<Box<dyn Stream>> {
         let plain_protocol = if is_udp { Protocol::UDP } else { Protocol::TCP };
 
-        if let Some(protocol) = mptcp_protocol(self.multipath_tcp && !is_udp) {
-            if let Ok(conn) = self.dial_addr_proto(ctx, network, remote, address, is_udp, protocol).await {
-                return Ok(conn);
-            }
+        if let Some(protocol) = mptcp_protocol(self.multipath_tcp && !is_udp)
+            && let Ok(conn) = self.dial_addr_proto(ctx, network, remote, address, is_udp, protocol).await
+        {
+            return Ok(conn);
         }
 
         self.dial_addr_proto(ctx, network, remote, address, is_udp, plain_protocol).await
@@ -785,10 +773,10 @@ impl StdListenConfig {
             _ => return Err(anyhow::anyhow!("listen {network} {address}: unknown network {network}")),
         }
 
-        if let Some(protocol) = mptcp_protocol(self.multipath_tcp) {
-            if let Ok(listener) = self.listen_proto(network, address, protocol).await {
-                return Ok(listener);
-            }
+        if let Some(protocol) = mptcp_protocol(self.multipath_tcp)
+            && let Ok(listener) = self.listen_proto(network, address, protocol).await
+        {
+            return Ok(listener);
         }
 
         self.listen_proto(network, address, Protocol::TCP).await
@@ -1129,7 +1117,7 @@ mod resolve_remote_tests {
     use hickory_proto::op::Message;
 
     use super::*;
-    use crate::resolver::resolver::{set_proxy_server_host_resolver, Resolver, SharedResolver};
+    use crate::resolver::resolver::{Resolver, SharedResolver, set_proxy_server_host_resolver};
 
     /// Answers one canned address and records every host it was asked for.
     struct RecordingResolver {
@@ -1217,11 +1205,7 @@ mod mptcp_fallback_tests {
             let calls = Arc::clone(&calls);
             Box::pin(async move {
                 let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
-                if fail_first && n == 1 {
-                    Err(anyhow::anyhow!("synthetic mptcp control failure"))
-                } else {
-                    Ok(())
-                }
+                if fail_first && n == 1 { Err(anyhow::anyhow!("synthetic mptcp control failure")) } else { Ok(()) }
             })
         })
     }
@@ -1319,14 +1303,14 @@ mod mptcp_fallback_tests {
 mod listener_tfo_tests {
     use std::os::fd::AsRawFd;
     use std::sync::{
-        atomic::{AtomicI32, Ordering},
         Arc,
+        atomic::{AtomicI32, Ordering},
     };
 
-    use super::{listener_backlog, set_tfo_listener, StdListenConfig};
+    use super::{StdListenConfig, listener_backlog, set_tfo_listener};
     use socket2::{Domain, Protocol, SockAddr, Socket, Type};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::time::{timeout, Duration};
+    use tokio::time::{Duration, timeout};
     use tokio_util::sync::CancellationToken;
 
     #[expect(

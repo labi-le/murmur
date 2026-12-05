@@ -1,13 +1,13 @@
 use std::sync::{Arc, Weak};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
 
 use murmur_constant::adapters::{
-    AdapterType, Conn as CConn, PacketConn as CPacketConn, Proxy, ProxyAdapter as CProxyAdapter, ProxyInfo,
-    DEFAULT_TEST_URL,
+    AdapterType, Conn as CConn, DEFAULT_TEST_URL, PacketConn as CPacketConn, Proxy, ProxyAdapter as CProxyAdapter,
+    ProxyInfo,
 };
 use murmur_constant::metadata::Metadata;
 use murmur_constant::provider::interface::ProxyProvider;
@@ -93,10 +93,11 @@ impl Selector {
         let selected = self.selected.lock();
         let mut resolved = self.resolved.lock();
 
-        if let Some(entry) = resolved.as_ref() {
-            if entry.name == *selected && Arc::ptr_eq(&entry.snapshot, &proxies) {
-                return Arc::clone(&entry.proxy);
-            }
+        if let Some(entry) = resolved.as_ref()
+            && entry.name == *selected
+            && Arc::ptr_eq(&entry.snapshot, &proxies)
+        {
+            return Arc::clone(&entry.proxy);
         }
 
         let proxy = proxies

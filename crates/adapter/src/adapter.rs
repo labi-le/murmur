@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll};
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::Utc;
@@ -28,13 +28,13 @@ use serde_json::{Map as JsonMap, Value as JsonValue};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_util::sync::CancellationToken;
 
-use murmur_common::atomic::type_::{new_bool, Bool};
+use murmur_common::atomic::type_::{Bool, new_bool};
 use murmur_common::queue::{self, Queue};
 use murmur_common::utils::ranges::IntRanges;
 use murmur_common::xsync::map::Map as XMap;
 use murmur_common_net::io::Stream;
 use murmur_component::dialer::bind::join_host_port;
-use murmur_component_ca::config::{get_tls_config, Option as CaOption};
+use murmur_component_ca::config::{Option as CaOption, get_tls_config};
 use murmur_component_tls::utls::client as tls_client;
 use murmur_constant::adapters::{
     AdapterType, Conn as CConn, DelayHistory, PacketConn as CPacketConn, Proxy as CProxy,
@@ -567,10 +567,10 @@ mod tests {
                         if line == "\r\n" {
                             break;
                         }
-                        if let Some((name, value)) = line.split_once(':') {
-                            if name.eq_ignore_ascii_case("host") {
-                                hosts.push(value.trim().to_owned());
-                            }
+                        if let Some((name, value)) = line.split_once(':')
+                            && name.eq_ignore_ascii_case("host")
+                        {
+                            hosts.push(value.trim().to_owned());
                         }
                     }
                     let valid = request_line == format!("HEAD {target} HTTP/1.1\r\n") && hosts == [expected_host];

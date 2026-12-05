@@ -5,11 +5,11 @@ use std::ops::{Deref, DerefMut};
 use std::slice::SliceIndex;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use murmur_common_net::io::Stream;
-use murmur_component::auth::auth::{Authenticator, ALWAYS_VALID};
+use murmur_component::auth::auth::{ALWAYS_VALID, Authenticator};
 use murmur_std_compat::net::UdpAddr;
 
 const IPV4_LEN: usize = 4;
@@ -555,11 +555,7 @@ fn ip_string(ip: &[u8]) -> String {
 
 /// Joins a host and port, bracketing an IPv6 host.
 fn join_host_port(host: &str, port: &str) -> String {
-    if host.contains(':') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
-    }
+    if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") }
 }
 
 /// Splits a host:port string into its host and port.

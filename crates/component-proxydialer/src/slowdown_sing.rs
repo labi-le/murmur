@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
 
 use super::sing::SingDialer;
-use murmur_component::slowdown::slowdown::{do_, SlowDown};
+use murmur_component::slowdown::slowdown::{SlowDown, do_};
 use murmur_sing::metadata::Socksaddr;
 use murmur_std_compat::net::{Conn as NetConn, PacketConn as NetPacketConn};
 

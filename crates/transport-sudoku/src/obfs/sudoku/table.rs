@@ -3,9 +3,9 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use super::ascii_mode::{parse_ascii_mode, ASCII_MODE_TOKEN_ENTROPY};
-use super::grid::{generate_all_grids, Grid};
-use super::layout::{resolve_layout, ByteLayout};
+use super::ascii_mode::{ASCII_MODE_TOKEN_ENTROPY, parse_ascii_mode};
+use super::grid::{Grid, generate_all_grids};
+use super::layout::{ByteLayout, resolve_layout};
 
 #[derive(Debug, thiserror::Error)]
 pub enum SudokuError {

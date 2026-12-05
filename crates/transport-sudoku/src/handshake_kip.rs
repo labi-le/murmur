@@ -1,14 +1,14 @@
 use std::sync::LazyLock;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use chrono::TimeDelta;
-use rand::rngs::OsRng;
 use rand::TryRngCore;
+use rand::rngs::OsRng;
 use tokio::io::AsyncWriteExt;
 
 use super::kip::{
-    decode_kip_server_hello_payload, new_kip_client_hello, read_kip_message, write_kip_message, KIP_HELLO_NONCE_SIZE,
-    KIP_HELLO_PUB_SIZE, KIP_TYPE_CLIENT_HELLO, KIP_TYPE_SERVER_HELLO,
+    KIP_HELLO_NONCE_SIZE, KIP_HELLO_PUB_SIZE, KIP_TYPE_CLIENT_HELLO, KIP_TYPE_SERVER_HELLO,
+    decode_kip_server_hello_payload, new_kip_client_hello, read_kip_message, write_kip_message,
 };
 use super::session_keys::{derive_session_directional_bases, generate_x25519_ephemeral, x25519_shared_secret};
 use crate::crypto::record_conn::RecordConn;
@@ -69,9 +69,9 @@ mod tests {
     use crate::address::encode_address;
     use crate::config::default_config;
     use crate::crypto::record_conn::new_record_conn;
-    use crate::handshake::{build_client_obfs_conn, read_server_session, server_handshake, SessionType};
+    use crate::handshake::{SessionType, build_client_obfs_conn, read_server_session, server_handshake};
     use crate::init::client_aead_seed;
-    use crate::kip::{kip_user_hash_from_key, write_kip_message, KIP_FEAT_ALL, KIP_TYPE_OPEN_TCP};
+    use crate::kip::{KIP_FEAT_ALL, KIP_TYPE_OPEN_TCP, kip_user_hash_from_key, write_kip_message};
     use crate::obfs::sudoku::table::new_table_with_custom;
     use crate::session_keys::derive_psk_directional_bases;
     use crate::tables::new_server_tables_with_custom_patterns;

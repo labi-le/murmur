@@ -16,7 +16,7 @@
 
 use std::sync::Arc;
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use bytes::Bytes;
 use http::{HeaderMap, HeaderValue, StatusCode};
 use tokio::io::AsyncWriteExt as _;
@@ -30,10 +30,10 @@ use murmur_std_compat::net::Conn as NetConn;
 use murmur_transport::socks5::socks5;
 
 use super::hack::{
-    is_chunked, join_host_port, parse_content_length, pump_body, read_body, read_header_block, split_host_port,
-    BodySink, Request,
+    BodySink, Request, is_chunked, join_host_port, parse_content_length, pump_body, read_body, read_header_block,
+    split_host_port,
 };
-use super::proxy::{write_response, RawResponse, ResponseBody};
+use super::proxy::{RawResponse, ResponseBody, write_response};
 use super::utils::{remove_extra_http_host_port, remove_proxy_headers};
 
 const MAX_HEADERS: usize = 128;

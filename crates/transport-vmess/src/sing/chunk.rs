@@ -8,8 +8,8 @@
 use std::io;
 use std::sync::Arc;
 
-use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::Aes128Gcm;
+use aes_gcm::aead::{Aead, Payload};
 use chacha20poly1305::ChaCha20Poly1305;
 use md5::{Digest as _, Md5};
 use parking_lot::Mutex as SyncMutex;

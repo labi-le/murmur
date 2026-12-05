@@ -1,6 +1,6 @@
 use std::any::Any;
 use std::fmt;
-use std::future::{poll_fn, Future};
+use std::future::{Future, poll_fn};
 use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -14,10 +14,10 @@ use tokio::sync::{mpsc, oneshot};
 
 use murmur_compat::sing_buf::Buffer;
 use murmur_sing::network::{ReadWaitOptions, ReadWaitable, ReadWaiter};
-use murmur_std_compat::net::{deadline_time, Addr, Conn};
+use murmur_std_compat::net::{Addr, Conn, deadline_time};
 
 use super::conn::err_deadline_exceeded;
-use super::pipe::{is_closed_chan, make_pipe_deadline, CloseSignal, CloseSignalWaiter, PipeDeadline};
+use super::pipe::{CloseSignal, CloseSignalWaiter, PipeDeadline, is_closed_chan, make_pipe_deadline};
 
 pub(crate) fn err_closed_pipe() -> io::Error {
     io::Error::new(io::ErrorKind::BrokenPipe, "io: read/write on closed pipe")
@@ -384,8 +384,8 @@ pub fn is_pipe(conn: &dyn Any) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Weak;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::task::{Context, Wake, Waker};
     use std::time::Duration;
 

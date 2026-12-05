@@ -1,7 +1,7 @@
 //! The cursor methods this file uses have no crate equivalent in this workspace and are
 //! implemented inline as `CryptobyteString`.
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 const EXTENSION_ENCRYPTED_CLIENT_HELLO: u16 = 0xfe0d;
 

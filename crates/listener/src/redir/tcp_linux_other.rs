@@ -18,9 +18,5 @@ pub(crate) fn socketcall(
     // Safety: `call` is `SYS_getsockopt` and `a0..a5` are the `getsockopt(2)` arguments in the
     // exact order the kernel's C ABI expects them.
     let rc = unsafe { libc::syscall(call, a0, a1, a2, a3, a4, a5) };
-    if rc == -1 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
+    if rc == -1 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }

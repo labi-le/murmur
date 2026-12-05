@@ -8,14 +8,14 @@
 use std::fmt;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use serde::Deserialize;
 use yaml_serde::{Mapping, Value};
 
 use murmur_adapter_outbound::base::{self, BasicOption, ProxyAdapter as OutboundProxyAdapter};
 pub use murmur_adapter_outbound::feature_gated::FeatureGated;
 use murmur_common::structure::structure::{
-    drop_null_fields, new_decoder, Decoder, Option as StructureOption, DEFAULT_KEY_REPLACER,
+    DEFAULT_KEY_REPLACER, Decoder, Option as StructureOption, drop_null_fields, new_decoder,
 };
 use murmur_constant::adapters::{Dialer as CDialer, Proxy as CProxy};
 
@@ -359,7 +359,7 @@ pub fn parse_proxy(mapping: &Mapping, options: &[ProxyOption]) -> Result<Arc<dyn
         )?,
         #[cfg(not(all(feature = "zerotier", not(feature = "no_zerotier"))))]
         "zerotier" => {
-            return Err(anyhow!("zerotier support is disabled: requires feature \"zerotier\" without \"no_zerotier\""))
+            return Err(anyhow!("zerotier support is disabled: requires feature \"zerotier\" without \"no_zerotier\""));
         }
         other => return Err(anyhow!("unsupport proxy type: {other}")),
     };

@@ -1,6 +1,6 @@
 use std::sync::{Arc, Weak};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -10,9 +10,9 @@ use murmur_constant::adapters::{
     Conn as CConn, Dialer as CDialer, PacketConn as CPacketConn, Proxy, ProxyAdapter as CProxyAdapter, ProxyInfo,
 };
 use murmur_constant::metadata::Metadata;
-use murmur_transport::gost::relay::{new_relay_dialer, RelayOption};
+use murmur_transport::gost::relay::{RelayOption, new_relay_dialer};
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
 use super::util::safe_conn_close;
 
 #[derive(Clone, Default, Serialize, Deserialize)]

@@ -182,10 +182,10 @@ impl ReservedBind {
     pub async fn recv_from(&self, buffer: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
         // cancel-safe: the reserved bytes are zeroed only once a message has been received.
         let (size, source) = self.inner.recv_from(buffer).await?;
-        if size > 3 {
-            if let Some(reserved) = buffer.get_mut(1..4) {
-                reserved.fill(0);
-            }
+        if size > 3
+            && let Some(reserved) = buffer.get_mut(1..4)
+        {
+            reserved.fill(0);
         }
         Ok((size, source))
     }

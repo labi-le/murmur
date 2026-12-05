@@ -1,7 +1,7 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 use super::address::{decode_address, encode_address};
-use super::kip::{write_kip_message, KIP_TYPE_START_MUX};
+use super::kip::{KIP_TYPE_START_MUX, write_kip_message};
 use crate::multiplex::session::Session;
 use murmur_common_net::io::Stream;
 
@@ -125,7 +125,7 @@ mod tests {
 
     use super::*;
     use crate::config::default_config;
-    use crate::handshake::{client_handshake, read_server_session, server_handshake, SessionType};
+    use crate::handshake::{SessionType, client_handshake, read_server_session, server_handshake};
     use crate::obfs::sudoku::table::new_table;
 
     #[tokio::test]

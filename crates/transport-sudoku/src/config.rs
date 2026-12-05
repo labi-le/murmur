@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 use crate::obfs::sudoku::ascii_mode::normalize_ascii_mode;
 use crate::obfs::sudoku::table::Table;
@@ -85,7 +85,7 @@ impl ProtocolConfig {
             other => {
                 return Err(anyhow!(
                     "invalid aead-method: {other}, must be one of: aes-128-gcm, chacha20-poly1305, none"
-                ))
+                ));
             }
         }
 
@@ -106,7 +106,7 @@ impl ProtocolConfig {
         match self.http_mask_mode.trim().to_lowercase().as_str() {
             "" | "legacy" | "stream" | "poll" | "auto" | "ws" => {}
             other => {
-                return Err(anyhow!("invalid http-mask-mode: {other}, must be one of: legacy, stream, poll, auto, ws"))
+                return Err(anyhow!("invalid http-mask-mode: {other}, must be one of: legacy, stream, poll, auto, ws"));
             }
         }
 

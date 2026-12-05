@@ -7,10 +7,10 @@
 
 use std::fmt;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use fancy_regex::Regex;
-use serde::de::{Deserializer, Visitor};
 use serde::Deserialize;
+use serde::de::{Deserializer, Visitor};
 use yaml_serde::{Mapping, Number, Value};
 
 use murmur_common::structure::structure::TEXT_UNMARSHALER;

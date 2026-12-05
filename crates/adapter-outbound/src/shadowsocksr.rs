@@ -1,15 +1,15 @@
 use std::io;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
 
 use murmur_common::shared_conn::SharedConn;
 use murmur_common_net::io::{
-    old_addr_to_socket_addr, udp_addr_from_socket_addr, Datagram, OldConnAsStream, Stream as NetStream, StreamAsOldConn,
+    Datagram, OldConnAsStream, Stream as NetStream, StreamAsOldConn, old_addr_to_socket_addr, udp_addr_from_socket_addr,
 };
-use murmur_common_net::{setup_context_for_conn, EnhancePacketConn};
+use murmur_common_net::{EnhancePacketConn, setup_context_for_conn};
 use murmur_component::dialer::bind::join_host_port;
 use murmur_constant::adapters::{
     AdapterType, Conn as CConn, PacketConn as CPacketConn, Proxy, ProxyAdapter as CProxyAdapter, ProxyInfo,
@@ -17,12 +17,12 @@ use murmur_constant::adapters::{
 use murmur_constant::metadata::Metadata;
 use murmur_std_compat::net::Conn as NetConn;
 use murmur_transport::socks5::socks5 as socks5t;
-use murmur_transport_shadowsocks::core::cipher::{kdf, pick_cipher, Cipher as CoreCipher};
+use murmur_transport_shadowsocks::core::cipher::{Cipher as CoreCipher, kdf, pick_cipher};
 use murmur_transport_shadowsocks::shadowstream;
 use murmur_transport_ssr::obfs::{self, obfs::Obfs};
 use murmur_transport_ssr::protocol::{self, protocol::Protocol};
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter as BaseProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter as BaseProxyAdapter, new_conn, new_packet_conn};
 use super::util::{resolve_udp_addr, safe_conn_close, serializes_socks_addr};
 
 /// A stream cipher picked for SSR, retaining what's needed to construct a fresh

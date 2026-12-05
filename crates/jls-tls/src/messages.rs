@@ -1,7 +1,7 @@
 //! TLS 1.3 handshake message bodies (RFC 8446 §4), fixed to exactly:
 //! `TLS_AES_128_GCM_SHA256`, X25519, `ecdsa_secp256r1_sha256`.
 
-use crate::cursor::{build_handshake_message, Reader, Writer};
+use crate::cursor::{Reader, Writer, build_handshake_message};
 use crate::error::{Result, TlsError};
 
 pub(crate) const MSG_CLIENT_HELLO: u8 = 1;

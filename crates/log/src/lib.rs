@@ -24,9 +24,9 @@ pub mod level;
 pub mod log;
 pub mod sing;
 
-pub use self::level::{LogLevel, LOG_LEVEL_MAPPING};
+pub use self::level::{LOG_LEVEL_MAPPING, LogLevel};
 
 pub use tracing;
 pub use tracing::Instrument;
 
-pub use self::log::{enabled, init, level, set_level, subscribe, un_subscribe, Event, Field};
+pub use self::log::{Event, Field, enabled, init, level, set_level, subscribe, un_subscribe};

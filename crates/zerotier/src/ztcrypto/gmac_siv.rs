@@ -15,8 +15,8 @@
 //! AES-GCM-SIV (RFC 8452) and must not be used as a general-purpose AEAD; the
 //! XOR fold leaves a 64-bit authenticator, so the forgery bound is 64 bits.
 
-use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use aes::Aes256;
+use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use hmac::{Hmac, Mac};

@@ -1,7 +1,7 @@
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use hickory_proto::op::Message;
 use ipnet::IpNet;
@@ -89,10 +89,8 @@ impl DhcpClient {
     async fn resolve(&self, ctx: &CancellationToken) -> Result<Vec<Arc<dyn DnsClient>>> {
         match self.invalidate().await {
             Ok(should_spawn) => {
-                if should_spawn {
-                    if let Some(strong) = self.self_ref.upgrade() {
-                        spawn_resolve(strong);
-                    }
+                if should_spawn && let Some(strong) = self.self_ref.upgrade() {
+                    spawn_resolve(strong);
                 }
             }
             Err(err) => {
@@ -138,10 +136,10 @@ impl DhcpClient {
         let now = Instant::now();
 
         let iface_invalidate = self.state.lock().iface_invalidate;
-        if let Some(iface_invalidate) = iface_invalidate {
-            if now < iface_invalidate {
-                return Ok(false);
-            }
+        if let Some(iface_invalidate) = iface_invalidate
+            && now < iface_invalidate
+        {
+            return Ok(false);
         }
 
         let iface_obj = resolve_interface(&self.iface_name).await?;
@@ -150,10 +148,11 @@ impl DhcpClient {
         let mut state = self.state.lock();
         state.iface_invalidate = Some(now + IFACE_TTL);
 
-        if let Some(dns_invalidate) = state.dns_invalidate {
-            if now < dns_invalidate && state.iface_addr == Some(addr) {
-                return Ok(false);
-            }
+        if let Some(dns_invalidate) = state.dns_invalidate
+            && now < dns_invalidate
+            && state.iface_addr == Some(addr)
+        {
+            return Ok(false);
         }
 
         state.dns_invalidate = Some(now + DHCP_TTL);

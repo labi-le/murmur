@@ -23,11 +23,11 @@
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, Waker};
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use parking_lot::Mutex;
 use rand::Rng;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -37,11 +37,12 @@ use murmur_std_compat::net::{Addr, Conn as NetConn};
 
 use crate::config::ServerConfig;
 use crate::consts::{
-    tls12_curve_index, EXT_KEY_SHARE, EXT_PRE_SHARED_KEY, EXT_SESSION_TICKET, HANDSHAKE_TYPE_CLIENT_KEY_EXCHANGE,
+    EXT_KEY_SHARE, EXT_PRE_SHARED_KEY, EXT_SESSION_TICKET, HANDSHAKE_TYPE_CLIENT_KEY_EXCHANGE,
     HANDSHAKE_TYPE_SERVER_HELLO_DONE, HANDSHAKE_TYPE_SERVER_KEY_EXCHANGE, HELLO_RETRY_REQUEST_RANDOM, MAX_PLAINTEXT,
     RECORD_HEADER_LEN, RECORD_TYPE_ALERT, RECORD_TYPE_APPLICATION_DATA, RECORD_TYPE_CHANGE_CIPHER_SPEC,
-    RECORD_TYPE_HANDSHAKE, RESTLS12_CLIENT_AUTH_LAYOUT3, RESTLS12_CLIENT_AUTH_LAYOUT4, RESTLS_APP_DATA_AUTH_HEADER_LEN,
-    RESTLS_CCS_RECORD, RESTLS_HANDSHAKE_MAC_LEN, TLS12_GCM_CIPHER_SUITES, VERSION_TLS12, VERSION_TLS13,
+    RECORD_TYPE_HANDSHAKE, RESTLS_APP_DATA_AUTH_HEADER_LEN, RESTLS_CCS_RECORD, RESTLS_HANDSHAKE_MAC_LEN,
+    RESTLS12_CLIENT_AUTH_LAYOUT3, RESTLS12_CLIENT_AUTH_LAYOUT4, TLS12_GCM_CIPHER_SUITES, VERSION_TLS12, VERSION_TLS13,
+    tls12_curve_index,
 };
 use crate::framing;
 use crate::script::Command;
@@ -512,12 +513,11 @@ async fn handshake_tls13(
                         write_all(&mut target_w, &record).await?;
                     }
                     RECORD_TYPE_APPLICATION_DATA => {
-                        if let Some(prev) = &previous_client_record {
-                            if is_first_restls_client_record(&secret, &server_random, &record, prev) {
+                        if let Some(prev) = &previous_client_record
+                            && is_first_restls_client_record(&secret, &server_random, &record, prev) {
                                 let expected: u64 = if client_handshake_records > 1 { 4 } else { 3 };
                                 return Ok((prev.clone(), record, server_flight_records.saturating_sub(expected)));
                             }
-                        }
                         write_all(&mut target_w, &record).await?;
                         previous_client_record = Some(record);
                         client_handshake_records += 1;
@@ -594,10 +594,11 @@ fn process_handshake_record(
     record: &[u8],
 ) -> Result<()> {
     messages.add_record(record, |msg| {
-        if let Some([msg_type, _, _, _, major, hi, lo]) = msg.get(..7) {
-            if *msg_type == HANDSHAKE_TYPE_SERVER_KEY_EXCHANGE && *major == 3 {
-                *selected_curve = u16::from_be_bytes([*hi, *lo]);
-            }
+        if let Some([msg_type, _, _, _, major, hi, lo]) = msg.get(..7)
+            && *msg_type == HANDSHAKE_TYPE_SERVER_KEY_EXCHANGE
+            && *major == 3
+        {
+            *selected_curve = u16::from_be_bytes([*hi, *lo]);
         }
         if msg.first() == Some(&HANDSHAKE_TYPE_SERVER_HELLO_DONE) {
             *server_hello_done = true;
@@ -614,15 +615,15 @@ fn mask_server_auth_tls12(secret: &[u8; 32], server_random: &[u8; 32], record: &
     let mac = &mac.as_bytes()[..RESTLS_HANDSHAKE_MAC_LEN];
 
     let mut offset = RECORD_HEADER_LEN;
-    let mut parrot_gcm = false;
-    if is_tls12_gcm {
-        if let Some(nonce) = u64_at(record, RECORD_HEADER_LEN) {
-            if nonce == 0 {
-                offset += 8;
-                parrot_gcm = true;
-            }
-        }
-    }
+    let parrot_gcm = if is_tls12_gcm
+        && let Some(nonce) = u64_at(record, RECORD_HEADER_LEN)
+        && nonce == 0
+    {
+        offset += 8;
+        true
+    } else {
+        false
+    };
     if let Some(tail) = record.get_mut(offset..) {
         for (b, mask_byte) in tail.iter_mut().zip(mac) {
             *b ^= mask_byte;
@@ -1003,11 +1004,7 @@ impl RestlsConn {
             return (line.target_len.len(), line.command);
         }
         let floor = self.min_record_len + rand::rng().random_range(0..100);
-        if data_len < floor {
-            (floor, Command::Noop)
-        } else {
-            (data_len, Command::Noop)
-        }
+        if data_len < floor { (floor, Command::Noop) } else { (data_len, Command::Noop) }
     }
 
     /// The sizing rule applied to `fake` (data-less keep-alive) records: pads up to
@@ -1039,10 +1036,10 @@ impl RestlsConn {
 
     fn poll_fill_record(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         loop {
-            if let Some(payload_len) = record_payload_len(&self.pending_raw) {
-                if self.pending_raw.len() >= RECORD_HEADER_LEN + payload_len {
-                    return Poll::Ready(Ok(()));
-                }
+            if let Some(payload_len) = record_payload_len(&self.pending_raw)
+                && self.pending_raw.len() >= RECORD_HEADER_LEN + payload_len
+            {
+                return Poll::Ready(Ok(()));
             }
             let mut scratch = [0u8; 4096];
             let mut read_buf = ReadBuf::new(&mut scratch);
@@ -1277,12 +1274,12 @@ impl AsyncRead for RestlsConn {
 
             match this.poll_take_client_record(cx) {
                 Poll::Ready(Ok(Some((data, command)))) => {
-                    if let Command::Response(n) = command {
-                        if n > 0 {
-                            this.pending_fake_count = u32::from(n);
-                            this.pending_read_payload = data;
-                            continue;
-                        }
+                    if let Command::Response(n) = command
+                        && n > 0
+                    {
+                        this.pending_fake_count = u32::from(n);
+                        this.pending_read_payload = data;
+                        continue;
                     }
                     this.compact_read_buf();
                     this.read_buf.extend_from_slice(&data);
@@ -1744,7 +1741,7 @@ mod tests {
     #[tokio::test]
     async fn server_write_completes_under_backpressure_without_caller_flush() {
         use tokio::io::AsyncWriteExt;
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
         let (mut conn, mut peer) = tiny_connection("");
         let payload = vec![37; 300];
         let (written, received) = timeout(Duration::from_secs(2), async {
@@ -1758,7 +1755,7 @@ mod tests {
 
     #[tokio::test]
     async fn close_drains_a_queued_partial_record() {
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
         let (mut conn, mut peer) = tiny_connection("");
         let payload = vec![77; 300];
         std::future::poll_fn(|cx| {
@@ -1776,7 +1773,7 @@ mod tests {
     #[tokio::test]
     async fn zero_target_response_waits_for_client_record_without_consuming_payload() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         let (conn, mut peer) = connection("0<1,250", false).await;
         let (mut reader, mut writer) = tokio::io::split(conn);
@@ -1807,7 +1804,7 @@ mod tests {
     #[tokio::test]
     async fn read_drains_pending_zero_target_response_under_backpressure() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
         let (mut conn, mut peer) = tiny_connection("0<1");
         std::future::poll_fn(|cx| {
             assert!(matches!(Pin::new(&mut conn).poll_write(cx, b"hello"), Poll::Pending));
@@ -1845,7 +1842,7 @@ mod tests {
     #[tokio::test]
     async fn cancelled_backpressured_write_accepts_each_subsequent_buffer_once() {
         use tokio::io::AsyncWriteExt;
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
         for next in [vec![37; 300], b"z".to_vec()] {
             let (mut conn, mut peer) = tiny_connection("");
             let first = vec![37; 300];
@@ -1871,7 +1868,7 @@ mod tests {
     #[tokio::test]
     async fn reader_draining_frame_wakes_blocked_writer() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
         let (mut conn, mut peer) = tiny_connection("");
         let first = vec![39; 300];
         assert_eq!(conn.write(&first).await.unwrap(), first.len());
@@ -1890,7 +1887,7 @@ mod tests {
     #[tokio::test]
     async fn reader_draining_zero_target_record_wakes_original_writer() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
         let (conn, mut peer) = tiny_connection("0,250");
         let (mut reader, mut writer) = tokio::io::split(conn);
         let (first_poll, seen) = tokio::sync::oneshot::channel();
@@ -1936,7 +1933,7 @@ mod tests {
     #[tokio::test]
     async fn flush_or_shutdown_wakes_reader_parked_on_shared_record() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
         for shutdown in [false, true] {
             let (conn, mut peer) = tiny_connection("0,250");
             let (mut reader, mut writer) = tokio::io::split(conn);
@@ -1995,7 +1992,7 @@ mod tests {
     }
 
     async fn reader_draining_frame_wakes_parked_drain(shutdown: bool) {
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         let (conn, mut peer) = tiny_connection("0,250");
         let (mut reader, mut writer) = tokio::io::split(conn);
@@ -2051,7 +2048,7 @@ mod tests {
 
     #[tokio::test]
     async fn reader_write_error_wakes_parked_flush_or_shutdown() {
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         for shutdown in [false, true] {
             for failure_kind in [1, 2] {
@@ -2115,7 +2112,7 @@ mod tests {
     #[tokio::test]
     async fn writer_flush_does_not_duplicate_backpressured_fake_response() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
         let (conn, mut peer) = tiny_connection("250");
         let (mut reader, mut writer) = tokio::io::split(conn);
         let (polled, seen) = tokio::sync::oneshot::channel();
@@ -2151,7 +2148,7 @@ mod tests {
     #[tokio::test]
     async fn failed_background_drain_does_not_panic_on_subsequent_flush_or_close() {
         use tokio::io::AsyncWriteExt;
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         let (mut conn, peer) = tiny_connection("");
         assert_eq!(conn.write(&vec![57; 300]).await.unwrap(), 300);
@@ -2171,7 +2168,7 @@ mod tests {
     #[tokio::test]
     async fn cancelled_background_drain_does_not_panic_on_subsequent_flush() {
         use tokio::io::AsyncWriteExt;
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         let (mut conn, _peer) = tiny_connection("");
         let drain = tokio::spawn(std::future::pending::<io::Result<()>>());
@@ -2187,7 +2184,7 @@ mod tests {
     #[tokio::test]
     async fn close_wakes_write_waiting_for_scripted_client_response() {
         use tokio::io::AsyncWriteExt;
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         let (conn, mut peer) = connection("1<1,1", false).await;
         let conn = SharedConn::from_boxed(Box::new(conn));
@@ -2221,7 +2218,7 @@ mod tests {
     #[tokio::test]
     async fn close_wakes_split_drain_waiters_when_clone_steals_pending_drain() {
         use tokio::io::AsyncWriteExt;
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         for operation in 0..3 {
             let (mut conn, _peer) = tiny_connection("");
@@ -2289,7 +2286,7 @@ mod tests {
     #[tokio::test]
     async fn close_does_not_replay_queued_record() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
         let (mut conn, mut peer) = connection("", false).await;
         let payload = vec![71; 300];
         conn.write_buf = framing::write_record(&[7; 32], &[9; 32], true, 0, None, &payload, 300, Command::Noop);
@@ -2304,7 +2301,7 @@ mod tests {
     #[tokio::test]
     async fn close_under_socket_backpressure_finishes_within_bound() {
         use tokio::io::AsyncReadExt;
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
         let (mut conn, mut peer) = connection("", false).await;
         let filler = [27; 16384];
         let filled = std::future::poll_fn(|cx| {
@@ -2334,7 +2331,7 @@ mod tests {
     #[tokio::test]
     async fn malformed_target_initial_response_is_relayed_verbatim() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         let incoming = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let target = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -2381,7 +2378,7 @@ mod tests {
     #[tokio::test]
     async fn unsupported_tls_version_relays_probe_and_disguise_response_without_payload() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::time::{timeout, Duration};
+        use tokio::time::{Duration, timeout};
 
         let incoming = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let target = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

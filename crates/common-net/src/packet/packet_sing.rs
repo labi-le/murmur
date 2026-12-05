@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use murmur_compat::sing_buf::{new_size, Buffer, UDP_BUFFER_SIZE};
+use murmur_compat::sing_buf::{Buffer, UDP_BUFFER_SIZE, new_size};
 use murmur_sing::metadata::Socksaddr;
 use murmur_sing::network::{
     NetPacketReader, NetPacketWriter, PacketConn as SingPacketConnBase, PacketReadWaiter, PacketReader, PacketWriter,

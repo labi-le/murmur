@@ -5,7 +5,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::quic::Conn as QuicConn;
 use crate::types;
-use murmur_adapter_inbound::addition::{with_in_user, Addition};
+use murmur_adapter_inbound::addition::{Addition, with_in_user};
 use murmur_common::atomic::type_::Bool as AtomicBoolValue;
 use murmur_common::atomic::value::TypedValue;
 use murmur_common::xsync;

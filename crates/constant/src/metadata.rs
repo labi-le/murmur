@@ -294,11 +294,7 @@ pub fn parse_int(s: &str) -> i64 {
         };
     }
     if neg {
-        if n > CUTOFF {
-            i64::MIN
-        } else {
-            n.cast_signed().wrapping_neg()
-        }
+        if n > CUTOFF { i64::MIN } else { n.cast_signed().wrapping_neg() }
     } else if n >= CUTOFF {
         i64::MAX
     } else {
@@ -456,11 +452,7 @@ impl Metadata {
 
     #[must_use]
     pub fn rule_host(&self) -> &str {
-        if self.sniff_host.is_empty() {
-            &self.host
-        } else {
-            &self.sniff_host
-        }
+        if self.sniff_host.is_empty() { &self.host } else { &self.sniff_host }
     }
 
     /// Returns the receiver itself when it is already pure; here a clone is answered in both
@@ -509,22 +501,22 @@ impl Metadata {
         let Some(addr) = addr else {
             return Ok(());
         };
-        if let Some(raw_addr) = addr.raw_addr() {
-            if self.set_remote_addr(Some(raw_addr)).is_ok() {
+        if let Some(raw_addr) = addr.raw_addr()
+            && self.set_remote_addr(Some(raw_addr)).is_ok()
+        {
+            return Ok(());
+        }
+        if let Some(addr_port) = addr.addr_port()
+            && addr_port.port != 0
+        {
+            self.dst_port = addr_port.port;
+            if let Some(ip) = addr_port.ip {
+                self.dst_ip = unmap_addr(Some(ip));
                 return Ok(());
             }
-        }
-        if let Some(addr_port) = addr.addr_port() {
-            if addr_port.port != 0 {
-                self.dst_port = addr_port.port;
-                if let Some(ip) = addr_port.ip {
-                    self.dst_ip = unmap_addr(Some(ip));
-                    return Ok(());
-                }
-                if let Some(fqdn) = addr_port.fqdn {
-                    self.host = fqdn;
-                    return Ok(());
-                }
+            if let Some(fqdn) = addr_port.fqdn {
+                self.host = fqdn;
+                return Ok(());
             }
         }
         self.set_remote_address(&addr.string())

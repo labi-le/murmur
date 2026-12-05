@@ -8,8 +8,8 @@
 use std::sync::Arc;
 
 use tokio::runtime::Handle;
-use wasmtime_wasi::p1::WasiP1Ctx;
 use wasmtime_wasi::WasiCtxBuilder;
+use wasmtime_wasi::p1::WasiP1Ctx;
 
 use crate::reactor::Reactor;
 

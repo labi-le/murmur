@@ -121,11 +121,7 @@ impl quinn::AsyncUdpSocket for PacketConnSocket {
                 Poll::Pending => break,
             }
         }
-        if filled > 0 {
-            Poll::Ready(Ok(filled))
-        } else {
-            Poll::Pending
-        }
+        if filled > 0 { Poll::Ready(Ok(filled)) } else { Poll::Pending }
     }
 
     fn local_addr(&self) -> io::Result<SocketAddr> {

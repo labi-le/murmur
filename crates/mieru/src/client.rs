@@ -5,7 +5,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::cipher;
 use crate::io::{ClientDialer, SystemDialer};
-use crate::model::{AddrSpec, ModelError, Request, Response, CMD_CONNECT, CMD_UDP_ASSOCIATE, REPLY_SUCCESS};
+use crate::model::{AddrSpec, CMD_CONNECT, CMD_UDP_ASSOCIATE, ModelError, REPLY_SUCCESS, Request, Response};
 use crate::mux::ClientMux;
 use crate::session::{self, SessionStream, Transport};
 use crate::trafficpattern::{self, Config, PatternError};

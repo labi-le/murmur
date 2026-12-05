@@ -8,7 +8,7 @@
 //! implementation errors instead, matching this crate's "no silent degradation" convention
 //! and the stricter of the two prior behaviours (the other independent copy already treated a
 //! non-UTF-8 result as a hard failure via `Option::None`).
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 pub fn path_unescape(value: &str) -> Result<String> {
     if !value.contains('%') {

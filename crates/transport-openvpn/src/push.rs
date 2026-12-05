@@ -4,9 +4,9 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
 use anyhow::anyhow;
-use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig};
-use base64::engine::DecodePaddingMode;
 use base64::Engine as _;
+use base64::engine::DecodePaddingMode;
+use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig};
 use ipnet::IpNet;
 use tokio::time::Instant;
 
@@ -147,26 +147,25 @@ pub(crate) fn parse_push_reply_inner(message: &str) -> anyhow::Result<PushReply>
                 }
             }
             "route" => {
-                if let [network, mask, ..] = args {
-                    if let Ok(prefix) = parse_ipv4_route(network, mask) {
-                        reply.routes.push(prefix);
-                    }
+                if let [network, mask, ..] = args
+                    && let Ok(prefix) = parse_ipv4_route(network, mask)
+                {
+                    reply.routes.push(prefix);
                 }
             }
             "route-ipv6" => {
-                if let [network, ..] = args {
-                    if let Ok(prefix) = network.parse::<IpNet>() {
-                        reply.routes.push(prefix);
-                    }
+                if let [network, ..] = args
+                    && let Ok(prefix) = network.parse::<IpNet>()
+                {
+                    reply.routes.push(prefix);
                 }
             }
             "dhcp-option" => {
-                if let [kind, address, ..] = args {
-                    if *kind == "DNS" {
-                        if let Ok(addr) = address.parse::<IpAddr>() {
-                            reply.dns.push(addr);
-                        }
-                    }
+                if let [kind, address, ..] = args
+                    && *kind == "DNS"
+                    && let Ok(addr) = address.parse::<IpAddr>()
+                {
+                    reply.dns.push(addr);
                 }
             }
             "peer-id" => {

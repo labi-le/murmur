@@ -1,10 +1,10 @@
-use std::ffi::{c_void, CStr};
+use std::ffi::{CStr, c_void};
 use std::ptr;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
 
-use super::event::{Type, RESUME, RESUMEAUTOMATIC, SUSPEND};
+use super::event::{RESUME, RESUMEAUTOMATIC, SUSPEND, Type};
 
 type Handle = *mut c_void;
 

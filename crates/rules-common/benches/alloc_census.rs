@@ -60,8 +60,8 @@
 use std::hint::black_box;
 use std::net::IpAddr;
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use murmur_component_trie::domain_map::{DomainMap, DomainMapBuilder};
 use murmur_component_trie::domain_set::{DomainSet, DomainSetBuilder};

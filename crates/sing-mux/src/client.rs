@@ -5,13 +5,13 @@ use std::time::Duration;
 use async_trait::async_trait;
 
 use crate::brutal::{
-    read_brutal_response, set_brutal_options, write_brutal_request, RawSocket, BRUTAL_EXCHANGE_DOMAIN,
+    BRUTAL_EXCHANGE_DOMAIN, RawSocket, read_brutal_response, set_brutal_options, write_brutal_request,
 };
 use crate::client_conn::{new_client_conn, new_client_packet_conn};
 use crate::padding::new_padding_conn;
-use crate::protocol::{self, Request, PROTOCOL_H2MUX, PROTOCOL_SMUX, PROTOCOL_YAMUX, VERSION_0, VERSION_1};
+use crate::protocol::{self, PROTOCOL_H2MUX, PROTOCOL_SMUX, PROTOCOL_YAMUX, Request, VERSION_0, VERSION_1};
 use crate::protocol_conn::new_protocol_conn;
-use crate::session::{new_client_session, MuxConn, Session};
+use crate::session::{MuxConn, Session, new_client_session};
 use murmur_log::warnln;
 use murmur_sing::metadata::Socksaddr;
 use tokio::io::AsyncWriteExt;
@@ -236,11 +236,11 @@ impl Client {
         let conn = new_protocol_conn(conn, Request { version, protocol: self.protocol, padding: self.padding });
         let conn: Box<dyn MuxConn> = if self.padding { new_padding_conn(conn) } else { conn };
         let session = new_client_session(conn, self.protocol).await?;
-        if self.brutal.enabled {
-            if let Err(err) = self.brutal_exchange(&session, socket).await {
-                let _ = session.close().await;
-                return Err(err);
-            }
+        if self.brutal.enabled
+            && let Err(err) = self.brutal_exchange(&session, socket).await
+        {
+            let _ = session.close().await;
+            return Err(err);
         }
         connections.push(Arc::clone(&session));
         Ok(session)

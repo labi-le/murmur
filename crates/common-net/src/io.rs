@@ -9,8 +9,8 @@ use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -21,7 +21,7 @@ use tokio::time::{Instant, Sleep};
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
 pub use murmur_common::net::{
-    close_stream, old_addr_to_socket_addr, socket_addr_from_udp_addr, Datagram, ExtendedStream, Stream,
+    Datagram, ExtendedStream, Stream, close_stream, old_addr_to_socket_addr, socket_addr_from_udp_addr,
 };
 
 use murmur_common::shared_conn::Conn as SharedConnConn;
@@ -361,10 +361,10 @@ impl<C: Conn> AsyncWrite for OldConnAsStream<C> {
 #[must_use]
 pub fn udp_addr_from_socket_addr(addr: SocketAddr) -> UdpAddr {
     let mut udp = UdpAddr::from(addr);
-    if let SocketAddr::V6(v6) = addr {
-        if v6.scope_id() != 0 {
-            udp.zone = v6.scope_id().to_string();
-        }
+    if let SocketAddr::V6(v6) = addr
+        && v6.scope_id() != 0
+    {
+        udp.zone = v6.scope_id().to_string();
     }
     udp
 }
@@ -610,7 +610,7 @@ impl<S> CancellableStream<S> {
         }
         let ready = {
             // A stale generation drops the cached waiter, which the insert below rebuilds.
-            if !matches!(&self.read_cancel, Some((gen, _)) if *gen == generation) {
+            if !matches!(&self.read_cancel, Some((cached, _)) if *cached == generation) {
                 self.read_cancel = None;
             }
             let (_, cancel) = self.read_cancel.get_or_insert_with(|| (generation, Box::pin(token.cancelled_owned())));
@@ -631,7 +631,7 @@ impl<S> CancellableStream<S> {
         }
         let ready = {
             // A stale generation drops the cached waiter, which the insert below rebuilds.
-            if !matches!(&self.write_cancel, Some((gen, _)) if *gen == generation) {
+            if !matches!(&self.write_cancel, Some((cached, _)) if *cached == generation) {
                 self.write_cancel = None;
             }
             let (_, cancel) = self.write_cancel.get_or_insert_with(|| (generation, Box::pin(token.cancelled_owned())));
@@ -763,11 +763,7 @@ impl<S: Stream> CancellableStream<S> {
     const OLD_CONN_FALLBACK_GRACE: Duration = Duration::from_millis(20);
 
     fn fallback_deadline(deadline: Option<Instant>, forwarded: bool) -> Option<Instant> {
-        if forwarded {
-            deadline.map(|d| d + Self::OLD_CONN_FALLBACK_GRACE)
-        } else {
-            deadline
-        }
+        if forwarded { deadline.map(|d| d + Self::OLD_CONN_FALLBACK_GRACE) } else { deadline }
     }
 
     pub fn is_closed(&self) -> bool {
@@ -955,10 +951,10 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for IdleTimeout<S> {
             return Poll::Ready(Err(err));
         }
         let poll = Pin::new(&mut this.inner).poll_write(cx, buf);
-        if let Poll::Ready(Ok(n)) = poll {
-            if n > 0 {
-                this.bump_deadline();
-            }
+        if let Poll::Ready(Ok(n)) = poll
+            && n > 0
+        {
+            this.bump_deadline();
         }
         poll
     }

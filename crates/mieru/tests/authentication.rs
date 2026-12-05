@@ -29,7 +29,7 @@ use tokio_util::sync::CancellationToken;
 
 use murmur_mieru::client::{Client, ClientConfig, HandshakeMode, MultiplexLevel};
 use murmur_mieru::io::{ServerEndpoint, SystemDialer};
-use murmur_mieru::model::{AddrSpec, Request, Response, CMD_CONNECT};
+use murmur_mieru::model::{AddrSpec, CMD_CONNECT, Request, Response};
 use murmur_mieru::mux::ClientMux;
 use murmur_mieru::server::Server;
 use murmur_mieru::session::{SessionStream, Transport};

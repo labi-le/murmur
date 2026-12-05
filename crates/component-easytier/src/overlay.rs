@@ -1,6 +1,6 @@
 use std::net::{IpAddr, Ipv4Addr};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use ipnet::IpNet;
 
 use murmur_component::resolver::host::unmap_addr;

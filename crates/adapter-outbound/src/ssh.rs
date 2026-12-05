@@ -12,7 +12,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Weak};
 use std::task::{Context as TaskContext, Poll};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rand::Rng;
@@ -29,7 +29,7 @@ use murmur_constant::metadata::Metadata;
 use murmur_constant::path::PATH;
 use murmur_std_compat::net::Conn as NetConn;
 
-use super::base::{new_conn, Base, BaseOption, BasicOption, ProxyAdapter as BaseProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter as BaseProxyAdapter, new_conn};
 use super::util::safe_conn_close;
 
 /// Wraps a `russh` direct-tcpip channel stream as a `murmur_std_compat::net::Conn`; it carries no real socket
@@ -154,8 +154,8 @@ impl russh::client::Handler for RusshHandler {
     type Error = anyhow::Error;
 
     async fn check_server_key(&mut self, server_public_key: &russh::keys::PublicKeyOrCertificate) -> Result<bool> {
-        use base64::engine::general_purpose::STANDARD;
         use base64::Engine as _;
+        use base64::engine::general_purpose::STANDARD;
         let Some(host_keys) = &self.host_keys else {
             return Ok(true);
         };

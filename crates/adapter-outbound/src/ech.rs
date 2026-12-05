@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
 
 use murmur_component_ech::ech::Config as EchConfig;

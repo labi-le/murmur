@@ -2,13 +2,13 @@
 
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use tokio_util::sync::CancellationToken;
 
 use crate::statistic::manager::DEFAULT_MANAGER;
 use crate::statistic::tracker::{TcpTracker, UdpTracker};
 use murmur_component::dialer::{dialer, options::with_interface};
-use murmur_component::resolver::resolver::{resolve_ip_with_resolver, SharedResolver};
+use murmur_component::resolver::resolver::{SharedResolver, resolve_ip_with_resolver};
 use murmur_constant::adapters::ProxyAdapter;
 use murmur_constant::dns::DNSMode;
 use murmur_constant::metadata::{Metadata, NetWork, Type};

@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
 
-use murmur_adapter_inbound::addition::{with_in_user, Addition};
+use murmur_adapter_inbound::addition::{Addition, with_in_user};
 use murmur_sing::auth::{self, UserContext};
 use murmur_std_compat::net::Addr;
 

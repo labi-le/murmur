@@ -2,29 +2,29 @@
 //! separate sing-mux protocol (`sp.mux.sing-box.arpa`) remains unsupported.
 
 use std::convert::Infallible;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Empty};
 use hyper::body::Incoming;
-use hyper::header::{HeaderValue, CONNECTION, UPGRADE};
+use hyper::header::{CONNECTION, HeaderValue, UPGRADE};
 use hyper::service::service_fn;
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::server::conn::auto;
 use parking_lot::Mutex;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
-use tokio::sync::{mpsc, Mutex as TokioMutex, Notify};
+use tokio::sync::{Mutex as TokioMutex, Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use crate::jls::listener as jls;
 use crate::shadowsocks::utils::percent_decode;
 use crate::shadowtls;
 use crate::tlsmirror;
-use murmur_adapter_inbound::addition::{with_in_name, with_special_rules, Addition};
+use murmur_adapter_inbound::addition::{Addition, with_in_name, with_special_rules};
 use murmur_common::shared_conn::SharedConn;
 use murmur_common_net::io::{Acceptor, OldConnAsStream, Stream, StreamAsOldConn};
 use murmur_common_net::new_cached_conn;
@@ -32,7 +32,7 @@ use murmur_common_net::sing::ExtendedConn as SingExtendedConn;
 use murmur_common_net::websocket::get_websocket_sec_accept;
 use murmur_compat::sing_buf::Buffer as SingBuffer;
 use murmur_component_ca::auth::{
-    client_auth_type_from_string, NO_CLIENT_CERT, REQUIRE_AND_VERIFY_CLIENT_CERT, VERIFY_CLIENT_CERT_IF_GIVEN,
+    NO_CLIENT_CERT, REQUIRE_AND_VERIFY_CLIENT_CERT, VERIFY_CLIENT_CERT_IF_GIVEN, client_auth_type_from_string,
 };
 use murmur_component_ca::keypair::{load_certificates, new_tls_key_pair_loader};
 use murmur_component_ech::load_ech_key;
@@ -43,7 +43,7 @@ use murmur_constant::tunnel::Tunnel;
 use murmur_listener_config::vmess::{TLSMirrorConnectionEnrolment, VmessServer};
 use murmur_listener_sing::context::SingContext;
 use murmur_listener_sing::sing::{
-    new_listener_handler, ListenerConfig as SingListenerConfig, ListenerHandler, SingMetadata,
+    ListenerConfig as SingListenerConfig, ListenerHandler, SingMetadata, new_listener_handler,
 };
 use murmur_ntp::time::now as ntp_now;
 use murmur_sing::network::{
@@ -51,8 +51,8 @@ use murmur_sing::network::{
 };
 use murmur_std_compat::net::{Addr, Conn as NetConn, Listener as NetListener, TcpAddr};
 use murmur_transport::gun::server::{
-    new_server_handler as gun_new_server_handler, ConnHandler as GunConnHandler, Handler as GunHandler,
-    ServerOption as GunServerOption,
+    ConnHandler as GunConnHandler, Handler as GunHandler, ServerOption as GunServerOption,
+    new_server_handler as gun_new_server_handler,
 };
 use murmur_transport_mekya as mekya;
 use murmur_transport_mkcp as mkcp;
@@ -713,12 +713,11 @@ async fn handle_vmess_mux_connection(
     let result: Result<()> = loop {
         let frame = tokio::select! {
             event = completed.recv() => {
-                if let Some((id, version)) = event {
-                    if streams.get(&id).is_some_and(|entry| entry.generation == version) {
+                if let Some((id, version)) = event
+                    && streams.get(&id).is_some_and(|entry| entry.generation == version) {
                         if let Some(entry) = streams.remove(&id) { entry.close().await; }
                         if let Err(err) = mux_send_end(&outgoing, &ends, id) { break Err(err.into()); }
                     }
-                }
                 continue;
             }
             frame = frames.recv() => match frame {
@@ -764,10 +763,11 @@ async fn handle_vmess_mux_connection(
             4 => continue,
             other => break Err(anyhow!("vmess mux: bad session status {other}")),
         }
-        if frame.option & 1 != 0 && !frame.payload.is_empty() {
-            if let Err(err) = deliver_mux_payload(&mut streams, frame, &outgoing, &ends).await {
-                break Err(err.into());
-            }
+        if frame.option & 1 != 0
+            && !frame.payload.is_empty()
+            && let Err(err) = deliver_mux_payload(&mut streams, frame, &outgoing, &ends).await
+        {
+            break Err(err.into());
         }
     };
     mux_teardown(reader, writer, closing, outgoing, streams, result.is_ok()).await;

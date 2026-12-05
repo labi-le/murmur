@@ -110,11 +110,7 @@ impl Entry {
             }
             self.total = Some(offset + body.len());
         }
-        if self.total.is_some() {
-            Ok(self.complete().map(<[u8]>::to_vec))
-        } else {
-            Ok(None)
-        }
+        if self.total.is_some() { Ok(self.complete().map(<[u8]>::to_vec)) } else { Ok(None) }
     }
 
     /// Whether every byte from zero through the declared total is present.

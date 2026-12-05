@@ -5,8 +5,8 @@
 //! runtime-composed hash type — see [`nested_hmac_sha256`].
 
 use aes::cipher::{BlockCipherEncrypt, KeyInit};
-use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::Aes128Gcm;
+use aes_gcm::aead::{Aead, Payload};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 

@@ -8,7 +8,7 @@
 
 use std::sync::{Arc, Weak};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -17,8 +17,8 @@ use crate::ech::ECHOptions;
 use murmur_common_net::new_thread_safe_packet_conn;
 use murmur_component::dialer::bind::join_host_port;
 use murmur_component::dialer::options::{
-    with_interface, with_only_single_stack, with_prefer_ipv4, with_prefer_ipv6, with_routing_mark,
-    Option as DialerOption,
+    Option as DialerOption, with_interface, with_only_single_stack, with_prefer_ipv4, with_prefer_ipv6,
+    with_routing_mark,
 };
 use murmur_constant::adapters::{
     AdapterType, Conn as CConn, PacketConn as CPacketConn, Proxy, ProxyAdapter as CProxyAdapter, ProxyInfo,
@@ -29,7 +29,7 @@ use murmur_std_compat::net::PacketConn as NetPacketConn;
 use murmur_transport_trusttunnel::client::{ClientOptions, PoolClient};
 use murmur_transport_vmess::tls::TlsConfig;
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
 
 /// The dial options, rebuilt from plain fields on each call so
 /// `trusttunnel::client::DialOptionsFunc` (`Arc<dyn Fn() -> Vec<DialerOption>>`) never needs to

@@ -21,7 +21,7 @@ use crate::types;
 use murmur_common::atomic::type_::{Bool as AtomicBoolValue, Int64 as AtomicI64Value};
 use murmur_common::atomic::value::TypedValue;
 use murmur_common::xsync;
-use murmur_common_net::io::{close_stream, Datagram, StreamAsOldConn};
+use murmur_common_net::io::{Datagram, StreamAsOldConn, close_stream};
 use murmur_common_net::{new_buffered_conn, new_extended_conn, new_ref_conn, pipe};
 use murmur_common_pool as pool;
 use murmur_constant::adapters::{DEFAULT_TCP_TIMEOUT, DEFAULT_UDP_TIMEOUT};
@@ -193,10 +193,11 @@ impl ClientImpl {
         let mut assoc_id: u16 = 0;
         let result = self.handle_uni_stream_one_inner(&mut *stream, &mut assoc_id).await;
         self.defer_quic_conn(quic_conn, result.as_ref().err()).await;
-        if result.is_err() && assoc_id != 0 {
-            if let (Some(conn), true) = self.udp_input_map.load_and_delete(&assoc_id) {
-                let _ = conn.lock().await.close();
-            }
+        if result.is_err()
+            && assoc_id != 0
+            && let (Some(conn), true) = self.udp_input_map.load_and_delete(&assoc_id)
+        {
+            let _ = conn.lock().await.close();
         }
         stream.cancel_read(0);
     }
@@ -243,10 +244,11 @@ impl ClientImpl {
         let mut assoc_id: u16 = 0;
         let result = self.handle_message_one_inner(&message, &mut assoc_id).await;
         self.defer_quic_conn(quic_conn, result.as_ref().err()).await;
-        if result.is_err() && assoc_id != 0 {
-            if let (Some(conn), true) = self.udp_input_map.load_and_delete(&assoc_id) {
-                let _ = conn.lock().await.close();
-            }
+        if result.is_err()
+            && assoc_id != 0
+            && let (Some(conn), true) = self.udp_input_map.load_and_delete(&assoc_id)
+        {
+            let _ = conn.lock().await.close();
         }
     }
 
@@ -284,10 +286,10 @@ impl ClientImpl {
             Some(quic_conn) => Some(Arc::clone(quic_conn)),
             None => guard.clone(),
         };
-        if let (Some(quic_conn), Some(current)) = (&quic_conn, guard.as_ref()) {
-            if Arc::ptr_eq(quic_conn, current) {
-                *guard = None;
-            }
+        if let (Some(quic_conn), Some(current)) = (&quic_conn, guard.as_ref())
+            && Arc::ptr_eq(quic_conn, current)
+        {
+            *guard = None;
         }
         drop(guard);
 
@@ -491,7 +493,7 @@ pub struct Client(Arc<ClientOuter>);
 
 impl Client {
     fn inner(&self) -> &Arc<ClientImpl> {
-        &self.0 .0
+        &self.0.0
     }
 
     #[must_use]

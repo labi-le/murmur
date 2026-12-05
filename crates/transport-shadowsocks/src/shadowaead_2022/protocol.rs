@@ -5,13 +5,13 @@ use std::sync::Arc;
 
 use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit as _};
 use aes::{Aes128, Aes256};
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use chacha20::cipher::KeyIvInit as _;
 use chacha20::{ChaCha8, R20};
 use sha2::{Digest, Sha256};
 
 use crate::shadowaead::cipher::{
-    aes_ccm, aes_gcm, chacha20_poly1305, chacha8_poly1305, chacha_open, chacha_seal, xchacha20_poly1305, Aead,
+    Aead, aes_ccm, aes_gcm, chacha_open, chacha_seal, chacha8_poly1305, chacha20_poly1305, xchacha20_poly1305,
 };
 use murmur_sing::metadata::Socksaddr;
 
@@ -404,11 +404,7 @@ pub(crate) fn err_too_many_server_sessions() -> anyhow::Error {
 /// Error for a short fixed-size read: "EOF" when nothing was left, "unexpected EOF" when some
 /// bytes but not enough were read.
 pub(crate) fn err_short_read(remaining: usize) -> anyhow::Error {
-    if remaining == 0 {
-        anyhow!("EOF")
-    } else {
-        anyhow!("unexpected EOF")
-    }
+    if remaining == 0 { anyhow!("EOF") } else { anyhow!("unexpected EOF") }
 }
 
 pub(crate) fn err_packet_too_short() -> anyhow::Error {

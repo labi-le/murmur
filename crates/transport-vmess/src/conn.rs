@@ -12,10 +12,10 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use aes::cipher::{KeyInit, KeyIvInit};
 use aes::Aes128;
-use aes_gcm::aead::{Aead, Payload};
+use aes::cipher::{KeyInit, KeyIvInit};
 use aes_gcm::Aes128Gcm;
+use aes_gcm::aead::{Aead, Payload};
 use bytes::{BufMut, BytesMut};
 use cfb_mode::{Decryptor, Encryptor};
 use chacha20poly1305::ChaCha20Poly1305;
@@ -37,7 +37,7 @@ use super::chunk::{ChunkReader, ChunkWriter};
 use super::header;
 use super::user::Id;
 use super::vmess::{
-    DstAddr, Security, COMMAND_TCP, COMMAND_UDP, OPTION_CHUNK_STREAM, SECURITY_AES128GCM, SECURITY_CHACHA20POLY1305,
+    COMMAND_TCP, COMMAND_UDP, DstAddr, OPTION_CHUNK_STREAM, SECURITY_AES128GCM, SECURITY_CHACHA20POLY1305, Security,
 };
 
 #[allow(

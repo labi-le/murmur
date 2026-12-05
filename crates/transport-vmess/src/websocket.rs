@@ -16,13 +16,13 @@ use std::any::Any;
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 
-use anyhow::{anyhow, Result};
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use anyhow::{Result, anyhow};
 use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures::task::AtomicWaker;
 use parking_lot::Mutex as SyncMutex;
 use rand::Rng as _;
@@ -33,8 +33,8 @@ use tokio_util::sync::CancellationToken;
 use murmur_common::shared_conn::SharedConn;
 use murmur_common_net::io::{OldConnAsStream, StreamAsOldConn};
 use murmur_common_net::{
-    get_websocket_sec_accept, new_cached_conn, new_deadline_conn, new_early_conn, EarlyConnResponse,
-    ExtendedConn as CommonExtendedConn,
+    EarlyConnResponse, ExtendedConn as CommonExtendedConn, get_websocket_sec_accept, new_cached_conn,
+    new_deadline_conn, new_early_conn,
 };
 use murmur_compat::sing_buf::Buffer;
 use murmur_component_ech as ech;
@@ -43,8 +43,8 @@ use murmur_log as log;
 use murmur_std_compat::net::{Addr, Conn as NetConn, ExtendedConn as NetExtendedConn};
 use murmur_ws;
 use murmur_ws::{
-    ErrNoFrameAdvance, OpCode, Reader, State, OP_BINARY, OP_CLOSE, OP_TEXT, STATE_CLIENT_SIDE, STATE_SERVER_SIDE,
-    STATUS_NORMAL_CLOSURE,
+    ErrNoFrameAdvance, OP_BINARY, OP_CLOSE, OP_TEXT, OpCode, Reader, STATE_CLIENT_SIDE, STATE_SERVER_SIDE,
+    STATUS_NORMAL_CLOSURE, State,
 };
 
 #[derive(Clone, Default)]
@@ -790,11 +790,7 @@ async fn stream_websocket_conn(
 }
 
 fn ensure_leading_slash(path: &str) -> String {
-    if path.starts_with('/') {
-        path.to_owned()
-    } else {
-        format!("/{path}")
-    }
+    if path.starts_with('/') { path.to_owned() } else { format!("/{path}") }
 }
 
 enum WsedcState {
@@ -1029,34 +1025,31 @@ impl AsyncWrite for WebsocketWithEarlyDataConn {
 impl NetConn for WebsocketWithEarlyDataConn {
     fn close(&self) -> io::Result<()> {
         self.ctx.cancel();
-        if self.dialed_flag.load(Ordering::SeqCst) {
-            if let Ok(guard) = self.inner.try_lock() {
-                if let WsedcState::Dialed(conn) = &guard.state {
-                    return conn.close();
-                }
-            }
+        if self.dialed_flag.load(Ordering::SeqCst)
+            && let Ok(guard) = self.inner.try_lock()
+            && let WsedcState::Dialed(conn) = &guard.state
+        {
+            return conn.close();
         }
         self.underlay.close()
     }
 
     fn local_addr(&self) -> io::Result<Box<dyn Addr>> {
-        if self.dialed_flag.load(Ordering::SeqCst) {
-            if let Ok(guard) = self.inner.try_lock() {
-                if let WsedcState::Dialed(conn) = &guard.state {
-                    return conn.local_addr();
-                }
-            }
+        if self.dialed_flag.load(Ordering::SeqCst)
+            && let Ok(guard) = self.inner.try_lock()
+            && let WsedcState::Dialed(conn) = &guard.state
+        {
+            return conn.local_addr();
         }
         self.underlay.local_addr()
     }
 
     fn remote_addr(&self) -> io::Result<Box<dyn Addr>> {
-        if self.dialed_flag.load(Ordering::SeqCst) {
-            if let Ok(guard) = self.inner.try_lock() {
-                if let WsedcState::Dialed(conn) = &guard.state {
-                    return conn.remote_addr();
-                }
-            }
+        if self.dialed_flag.load(Ordering::SeqCst)
+            && let Ok(guard) = self.inner.try_lock()
+            && let WsedcState::Dialed(conn) = &guard.state
+        {
+            return conn.remote_addr();
         }
         self.underlay.remote_addr()
     }
@@ -1068,24 +1061,22 @@ impl NetConn for WebsocketWithEarlyDataConn {
 
     /// A no-op before dialing.
     fn set_read_deadline(&self, deadline: Option<tokio::time::Instant>) -> io::Result<()> {
-        if self.dialed_flag.load(Ordering::SeqCst) {
-            if let Ok(guard) = self.inner.try_lock() {
-                if let WsedcState::Dialed(conn) = &guard.state {
-                    return conn.set_read_deadline(deadline);
-                }
-            }
+        if self.dialed_flag.load(Ordering::SeqCst)
+            && let Ok(guard) = self.inner.try_lock()
+            && let WsedcState::Dialed(conn) = &guard.state
+        {
+            return conn.set_read_deadline(deadline);
         }
         Ok(())
     }
 
     /// A no-op before dialing.
     fn set_write_deadline(&self, deadline: Option<tokio::time::Instant>) -> io::Result<()> {
-        if self.dialed_flag.load(Ordering::SeqCst) {
-            if let Ok(guard) = self.inner.try_lock() {
-                if let WsedcState::Dialed(conn) = &guard.state {
-                    return conn.set_write_deadline(deadline);
-                }
-            }
+        if self.dialed_flag.load(Ordering::SeqCst)
+            && let Ok(guard) = self.inner.try_lock()
+            && let WsedcState::Dialed(conn) = &guard.state
+        {
+            return conn.set_write_deadline(deadline);
         }
         Ok(())
     }
@@ -1141,21 +1132,20 @@ pub async fn stream_websocket_conn_public(
     conn: Box<dyn NetConn>,
     mut c: WebsocketConfig,
 ) -> Result<Box<dyn NetConn>> {
-    if let Ok(u) = url::Url::parse(&format!("ws://placeholder{}", ensure_leading_slash(&c.path))) {
-        if let Some((_, ed_value)) = u.query_pairs().find(|(k, _)| k == "ed") {
-            if let Ok(ed) = ed_value.parse::<i64>() {
-                c.max_early_data = ed;
-                "Sec-WebSocket-Protocol".clone_into(&mut c.early_data_header_name);
-                let filtered: Vec<(String, String)> =
-                    u.query_pairs().filter(|(k, _)| k != "ed").map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
-                let mut path = u.path().to_owned();
-                if !filtered.is_empty() {
-                    let query = filtered.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&");
-                    path = format!("{path}?{query}");
-                }
-                c.path = path;
-            }
+    if let Ok(u) = url::Url::parse(&format!("ws://placeholder{}", ensure_leading_slash(&c.path)))
+        && let Some((_, ed_value)) = u.query_pairs().find(|(k, _)| k == "ed")
+        && let Ok(ed) = ed_value.parse::<i64>()
+    {
+        c.max_early_data = ed;
+        "Sec-WebSocket-Protocol".clone_into(&mut c.early_data_header_name);
+        let filtered: Vec<(String, String)> =
+            u.query_pairs().filter(|(k, _)| k != "ed").map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+        let mut path = u.path().to_owned();
+        if !filtered.is_empty() {
+            let query = filtered.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&");
+            path = format!("{path}?{query}");
         }
+        c.path = path;
     }
 
     if c.max_early_data > 0 {
@@ -1179,10 +1169,10 @@ pub fn stream_upgraded_websocket_conn(
         conn = Box::new(StreamAsOldConn::new(new_deadline_conn(OldConnAsStream(conn))));
     }
 
-    if let Some(ed_buf) = decode_xray_0rtt(sec_websocket_protocol) {
-        if !ed_buf.is_empty() {
-            conn = Box::new(new_cached_conn(OldConnAsStream(conn), ed_buf));
-        }
+    if let Some(ed_buf) = decode_xray_0rtt(sec_websocket_protocol)
+        && !ed_buf.is_empty()
+    {
+        conn = Box::new(new_cached_conn(OldConnAsStream(conn), ed_buf));
     }
 
     conn
@@ -1707,7 +1697,7 @@ mod tests {
         use hyper_util::rt::{TokioExecutor, TokioIo};
         use hyper_util::server::conn::auto;
         use murmur_common_net::websocket::get_websocket_sec_accept;
-        use murmur_component_ca::keypair::{new_random_tls_key_pair, new_tls_key_pair_loader, KeyPairType};
+        use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair, new_tls_key_pair_loader};
         use tokio_util::sync::CancellationToken;
 
         const HANG_DEADLINE: Duration = Duration::from_secs(60);
@@ -1830,7 +1820,7 @@ mod tests {
         use hyper_util::rt::{TokioExecutor, TokioIo};
         use hyper_util::server::conn::auto;
         use murmur_common_net::websocket::get_websocket_sec_accept;
-        use murmur_component_ca::keypair::{new_random_tls_key_pair, new_tls_key_pair_loader, KeyPairType};
+        use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair, new_tls_key_pair_loader};
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::{TcpListener, TcpStream};
         use tokio_util::sync::CancellationToken;
@@ -1964,7 +1954,7 @@ mod tests {
         use hyper_util::rt::{TokioExecutor, TokioIo};
         use hyper_util::server::conn::auto;
         use murmur_common_net::websocket::get_websocket_sec_accept;
-        use murmur_component_ca::keypair::{new_random_tls_key_pair, new_tls_key_pair_loader, KeyPairType};
+        use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair, new_tls_key_pair_loader};
         use tokio::net::{TcpListener, TcpStream};
         use tokio_util::sync::CancellationToken;
 

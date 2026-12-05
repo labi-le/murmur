@@ -5,15 +5,15 @@ use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use hmac::Mac as _;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_util::sync::CancellationToken;
 
 use murmur_common::shared_conn::SharedConn;
-use murmur_common_net::io::{close_stream, OldConnAsStream, Stream};
+use murmur_common_net::io::{OldConnAsStream, Stream, close_stream};
 use murmur_common_net::sing::UpstreamNode;
-use murmur_common_net::{find_upstream, new_cached_conn, new_extended_conn, relay_context, ExtendedConn};
+use murmur_common_net::{ExtendedConn, find_upstream, new_cached_conn, new_extended_conn, relay_context};
 use murmur_log::{debugln, warnln};
 use murmur_std_compat::net::{Addr, Conn as NetConn, ExtendedConn as NetExtendedConn, TcpAddr};
 
@@ -21,7 +21,7 @@ use super::protocol::{
     copy_until_handshake_finished, extract_server_name, extract_server_random, is_server_hello_support_tls13,
     read_frame,
 };
-use super::v2::{copy_until_handshake_finished_v2, HashWriteConn, ShadowConn};
+use super::v2::{HashWriteConn, ShadowConn, copy_until_handshake_finished_v2};
 use super::v3::{
     copy_by_frame_until_hmac_matches, copy_by_frame_with_modification, new_verified_conn, verify_client_hello,
 };
@@ -290,10 +290,10 @@ impl ServerConfig {
     }
 
     fn select_handshake(&self, client_hello: &[u8]) -> HandshakeConfig {
-        if let Ok(server_name) = extract_server_name(client_hello) {
-            if let Some(custom) = self.handshake_for_server_name.get(&server_name) {
-                return custom.clone();
-            }
+        if let Ok(server_name) = extract_server_name(client_hello)
+            && let Some(custom) = self.handshake_for_server_name.get(&server_name)
+        {
+            return custom.clone();
         }
         self.handshake.clone()
     }
@@ -608,11 +608,7 @@ fn join_copy_errors(copy_errors: &[Option<io::Error>]) -> Option<anyhow::Error> 
         }
         messages.push(text);
     }
-    if messages.is_empty() {
-        None
-    } else {
-        Some(anyhow!(messages.join("\n")))
-    }
+    if messages.is_empty() { None } else { Some(anyhow!(messages.join("\n"))) }
 }
 
 async fn relay_handshake(client_conn: SharedConn, server_conn: SharedConn) -> Result<()> {
@@ -660,7 +656,7 @@ use crate::client::DEFAULT_ALPN;
 #[cfg(test)]
 use murmur_common_net::io::Acceptor;
 #[cfg(test)]
-use murmur_component_ca::keypair::{new_random_tls_key_pair, new_tls_key_pair_loader, KeyPairType};
+use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair, new_tls_key_pair_loader};
 #[cfg(test)]
 use murmur_component_tls::utls;
 #[cfg(test)]
@@ -725,7 +721,7 @@ mod tests {
     use tokio_util::sync::CancellationToken;
 
     use super::*;
-    use crate::client::{new_shadow_tls, ShadowTLSOption, WS_ALPN};
+    use crate::client::{ShadowTLSOption, WS_ALPN, new_shadow_tls};
     use crate::protocol::{
         APPLICATION_DATA, CLIENT_HELLO, HANDSHAKE, HMAC_SIZE, SERVER_HELLO, SESSION_ID_LENGTH_INDEX, TLS_HEADER_SIZE,
         TLS_SESSION_ID_SIZE,

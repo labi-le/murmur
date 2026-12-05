@@ -1,12 +1,12 @@
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
 
-use murmur_common::singledo::singledo::{new_single, Single};
+use murmur_common::singledo::singledo::{Single, new_single};
 use murmur_common::utils::ranges::IntRanges;
 use murmur_common_callback::callback::new_first_write_call_back_conn;
 use murmur_constant::adapters::{
@@ -17,7 +17,7 @@ use murmur_constant::provider::interface::ProxyProvider;
 
 use super::groupbase::{GroupBase, GroupBaseOption};
 use super::parser::GroupCommonOption;
-use super::util::{need_handshake, ProxyGroup, SelectAble};
+use super::util::{ProxyGroup, SelectAble, need_handshake};
 
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct URLTestOption {
@@ -165,10 +165,10 @@ impl URLTest {
 
                 for proxy in rest {
                     let current_fast_node = self.fast_node.lock().clone();
-                    if let Some(fast_node) = current_fast_node {
-                        if proxy.name() == fast_node.name() {
-                            fast_not_exist = false;
-                        }
+                    if let Some(fast_node) = current_fast_node
+                        && proxy.name() == fast_node.name()
+                    {
+                        fast_not_exist = false;
                     }
 
                     if !proxy.alive_for_test_url(&self.test_url) {

@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use bytes::{Bytes, BytesMut};
 use parking_lot::Mutex;
 use rand::Rng;
@@ -33,7 +33,7 @@ use crate::obfs::Obfs;
 use crate::packet::{QuicDatagrams, UdpPacketConn};
 use crate::protocol::{self, AuthRequest, UdpMessage};
 use crate::quic::{
-    poll_write_header, transport_config, CongestionOption, PacketConnSocket, QuicConfig, QuicConn, QuicStream,
+    CongestionOption, PacketConnSocket, QuicConfig, QuicConn, QuicStream, poll_write_header, transport_config,
 };
 
 const MIN_HOP_INTERVAL: Duration = Duration::from_secs(5);
@@ -88,11 +88,7 @@ impl ClientOptions {
 
     #[must_use]
     pub fn resolved_udp_mtu(&self) -> usize {
-        if self.udp_mtu == 0 {
-            Self::DEFAULT_UDP_MTU
-        } else {
-            self.udp_mtu
-        }
+        if self.udp_mtu == 0 { Self::DEFAULT_UDP_MTU } else { self.udp_mtu }
     }
 
     /// the `start`/`end` clamping of the configured `hop-interval`.
@@ -173,10 +169,10 @@ impl Client {
         if let Some(endpoint) = self.0.endpoint.get() {
             endpoint.close(quinn::VarInt::from_u32(0), reason.as_bytes());
         }
-        if let Ok(guard) = self.0.conn.try_lock() {
-            if let Some(conn) = guard.clone() {
-                conn.close_with_error(reason);
-            }
+        if let Ok(guard) = self.0.conn.try_lock()
+            && let Some(conn) = guard.clone()
+        {
+            conn.close_with_error(reason);
         }
         Ok(())
     }
@@ -195,10 +191,10 @@ impl ClientInner {
             () = self.lifetime.cancelled() => return Err(cancelled()),
             guard = lock => guard,
         };
-        if let Some(conn) = guard.as_ref() {
-            if conn.active() {
-                return Ok(Arc::clone(conn));
-            }
+        if let Some(conn) = guard.as_ref()
+            && conn.active()
+        {
+            return Ok(Arc::clone(conn));
         }
         let conn = tokio::select! {
             biased;
@@ -507,7 +503,7 @@ impl ClientStream {
                     return Poll::Ready(Ok(()));
                 }
                 Ok((false, message)) => {
-                    return Poll::Ready(Err(io::Error::other(format!("hysteria2: remote error: {message}"))))
+                    return Poll::Ready(Err(io::Error::other(format!("hysteria2: remote error: {message}"))));
                 }
                 Err(_) => {
                     let mut scratch = [0u8; 512];
@@ -655,7 +651,7 @@ fn cancelled() -> io::Error {
 #[cfg(test)]
 mod tests {
     use base64::Engine as _;
-    use murmur_component_ca::keypair::{new_random_tls_key_pair, KeyPairType};
+    use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair};
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
     use tokio::io::AsyncWriteExt;
 
@@ -775,11 +771,7 @@ mod tests {
         // The adapter resolves the name before the client is built: the `sni` option when set,
         // else the server.
         fn adapter_server_name(sni: &str, server: &str) -> String {
-            if sni.is_empty() {
-                server.to_owned()
-            } else {
-                sni.to_owned()
-            }
+            if sni.is_empty() { server.to_owned() } else { sni.to_owned() }
         }
 
         let mut options = base().await;

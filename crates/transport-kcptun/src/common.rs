@@ -181,11 +181,15 @@ impl Config {
                 .ok()
                 .map(|c| -> Arc<dyn kcp::BlockCrypt> { Arc::new(c) }),
             "blowfish" => {
-                errorln!("kcptun: crypt \"blowfish\" is unavailable: crate blowfish is not a dependency, no encryption is used");
+                errorln!(
+                    "kcptun: crypt \"blowfish\" is unavailable: crate blowfish is not a dependency, no encryption is used"
+                );
                 None
             }
             "twofish" => {
-                errorln!("kcptun: crypt \"twofish\" is unavailable: crate twofish is not a dependency, no encryption is used");
+                errorln!(
+                    "kcptun: crypt \"twofish\" is unavailable: crate twofish is not a dependency, no encryption is used"
+                );
                 None
             }
             "cast5" => {

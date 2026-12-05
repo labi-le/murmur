@@ -14,7 +14,7 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::ops::Range;
 
-use anyhow::{anyhow, bail, ensure, Result};
+use anyhow::{Result, anyhow, bail, ensure};
 
 use murmur_component_easytier::platform::platform::{
     DNSQuery, IPVersion, SocketContext, Srv, TCPBindOptions, TCPConnectOptions, TCPConnectPurpose, TCPListenOptions,
@@ -84,23 +84,22 @@ fn host_socket_address_bytes(ip: IpAddr, port: u16, scope_id: u32) -> [u8; SOCKE
 /// unencodable addresses instead of silently producing "absent" (e.g. result encoders in §4.6)
 /// go through [`require_encodable_socket_address`].
 ///
-/// **Judgment call**: the assignment fixes this signature as infallible (`-> [u8; 27]`, no
-/// `Result`), so an address with no IP (e.g. a hostname-only `Addr`) cannot be reported as an
-/// error here; every real call site in this ABI only ever passes a [`TcpAddr`]/[`UdpAddr`]
-/// produced by `platform::SocketFactory`/`ConnectorEnvironment`, so this fallback is unreachable
-/// in practice.
+/// **Judgment call**: the signature is infallible (`-> [u8; 27]`, no `Result`), so an address with
+/// no IP (e.g. a hostname-only `Addr`) cannot be reported as an error here; every real call site in
+/// this ABI only ever passes a [`TcpAddr`]/[`UdpAddr`] produced by
+/// `platform::SocketFactory`/`ConnectorEnvironment`, so this fallback is unreachable in practice.
 pub fn encode_socket_address(addr: &dyn Addr) -> [u8; SOCKET_ADDRESS_LEN] {
-    let mut out = [0u8; SOCKET_ADDRESS_LEN];
-    if let Some(addr_port) = addr.addr_port() {
-        if let Some(ip) = addr_port.ip {
-            let scope_id = match addr.as_sock_addr() {
-                Some(SockAddr::Udp(udp)) => udp.zone.parse::<u32>().unwrap_or(0),
-                _ => 0,
-            };
-            out = host_socket_address_bytes(ip, addr_port.port, scope_id);
-        }
+    if let Some(addr_port) = addr.addr_port()
+        && let Some(ip) = addr_port.ip
+    {
+        let scope_id = match addr.as_sock_addr() {
+            Some(SockAddr::Udp(udp)) => udp.zone.parse::<u32>().unwrap_or(0),
+            _ => 0,
+        };
+        host_socket_address_bytes(ip, addr_port.port, scope_id)
+    } else {
+        [0u8; SOCKET_ADDRESS_LEN]
     }
-    out
 }
 
 /// Decodes a `SocketAddress` (§4.1).
@@ -435,10 +434,10 @@ fn decode_secondary_ip(bytes: &[u8]) -> Result<Option<SecondaryIp>> {
 /// socket address has no flow-label field to populate it from in the first place, so this is
 /// believed unobservable in practice either way).
 pub fn encode_udp_metadata(peer: HostSocketAddress, secondary: Option<SecondaryIp>) -> Result<[u8; UDP_METADATA_LEN]> {
-    if let Some(secondary) = &secondary {
-        if secondary.ip.is_ipv4() {
-            ensure!(secondary.if_index == 0, "secondary IPv4 cannot carry an interface index");
-        }
+    if let Some(secondary) = &secondary
+        && secondary.ip.is_ipv4()
+    {
+        ensure!(secondary.if_index == 0, "secondary IPv4 cannot carry an interface index");
     }
     let mut out = [0u8; UDP_METADATA_LEN];
     out[..SOCKET_ADDRESS_LEN].copy_from_slice(&host_socket_address_bytes(peer.ip, peer.port, peer.scope_id));

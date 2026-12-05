@@ -2,7 +2,7 @@ use std::io;
 
 use socket2::{SockRef, TcpKeepalive};
 
-use murmur_common::time::{duration_from_nanos, TimeDuration};
+use murmur_common::time::{TimeDuration, duration_from_nanos};
 use murmur_common_net::io::Stream;
 use murmur_log::warnln;
 use murmur_std_compat::net::Conn;
@@ -128,7 +128,7 @@ mod keep_alive_socket_tests {
 
     use socket2::{Domain, Protocol, SockRef, Socket, Type};
 
-    use super::{set_socket_keep_alive, KeepAliveConfig};
+    use super::{KeepAliveConfig, set_socket_keep_alive};
 
     const SECOND: i64 = 1_000_000_000;
 

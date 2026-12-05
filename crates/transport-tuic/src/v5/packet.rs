@@ -12,7 +12,7 @@ use crate::quic::Conn as QuicConn;
 use crate::types;
 use murmur_common::atomic::type_::Bool as AtomicBoolValue;
 use murmur_common_net::bufconn::BufferedConn;
-use murmur_common_net::io::{old_addr_to_socket_addr, socket_addr_from_udp_addr, Datagram};
+use murmur_common_net::io::{Datagram, old_addr_to_socket_addr, socket_addr_from_udp_addr};
 use murmur_common_net::packet::datagram::WaitReadFromDatagram;
 use murmur_common_pool as pool;
 use murmur_std_compat::net::Conn as NetConn;
@@ -172,18 +172,18 @@ impl QuicStreamPacketConn {
                 packet.write_to(&mut buf);
                 self.quic_conn.send_datagram(&buf[..])
             };
-            if let Err(err) = &send_result {
-                if let Some(too_large) = err.downcast_ref::<DatagramTooLargeError>() {
-                    // A frame budget at or below the TUIC overhead leaves no capacity to fragment
-                    // into, so the original too-large error is kept rather than retried with a
-                    // zero fragment size.
-                    let capacity = usize::try_from(too_large.max_datagram_payload_size)
-                        .unwrap_or(0)
-                        .checked_sub(*PACKET_OVER_HEAD)
-                        .filter(|frag_size| *frag_size > 0);
-                    if let Some(frag_size) = capacity {
-                        send_result = frag_write_native(&*self.quic_conn, packet.clone(), &mut buf, frag_size).await;
-                    }
+            if let Err(err) = &send_result
+                && let Some(too_large) = err.downcast_ref::<DatagramTooLargeError>()
+            {
+                // A frame budget at or below the TUIC overhead leaves no capacity to fragment
+                // into, so the original too-large error is kept rather than retried with a
+                // zero fragment size.
+                let capacity = usize::try_from(too_large.max_datagram_payload_size)
+                    .unwrap_or(0)
+                    .checked_sub(*PACKET_OVER_HEAD)
+                    .filter(|frag_size| *frag_size > 0);
+                if let Some(frag_size) = capacity {
+                    send_result = frag_write_native(&*self.quic_conn, packet.clone(), &mut buf, frag_size).await;
                 }
             }
             send_result?;
@@ -220,10 +220,10 @@ impl QuicStreamPacketConn {
     /// ever set from the same call sequence in this package (set-then-read, never concurrently from
     /// another task).
     pub(crate) fn set_read_deadline(&self, deadline: Option<tokio::time::Instant>) -> io::Result<()> {
-        if let Ok(guard) = self.input_conn.try_lock() {
-            if let Some(input_conn) = guard.as_ref() {
-                return input_conn.set_read_deadline(deadline);
-            }
+        if let Ok(guard) = self.input_conn.try_lock()
+            && let Some(input_conn) = guard.as_ref()
+        {
+            return input_conn.set_read_deadline(deadline);
         }
         Ok(())
     }
@@ -269,11 +269,11 @@ impl Datagram for QuicStreamPacketConn {
         if self.closed.load(Ordering::SeqCst) {
             return Err(closed_err());
         }
-        if let Some(write_closed) = &self.write_closed {
-            if write_closed.load() {
-                self.close_inner();
-                return Err(closed_err());
-            }
+        if let Some(write_closed) = &self.write_closed
+            && write_closed.load()
+        {
+            self.close_inner();
+            return Err(closed_err());
         }
         let result = self.write_to_inner(p, addr).await;
         if let Some(defer_quic_conn_fn) = &self.defer_quic_conn_fn {

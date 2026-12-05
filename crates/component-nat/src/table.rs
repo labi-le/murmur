@@ -112,8 +112,8 @@ pub fn new() -> Table {
 #[cfg(test)]
 mod tests {
     use std::net::{IpAddr, Ipv4Addr};
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Barrier;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use murmur_constant::adapters::{PacketAdapter, PacketConn, WriteBackProxy};
     use murmur_constant::metadata::Metadata;

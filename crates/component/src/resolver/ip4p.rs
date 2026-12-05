@@ -22,11 +22,7 @@ fn addr_as_slice(addr: IpAddr) -> Vec<u8> {
 }
 
 fn join_host_port(host: &str, port: &str) -> String {
-    if host.contains(':') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
-    }
+    if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") }
 }
 
 /// An IPv4-embedded address yields the IPv4 address and port it encodes.

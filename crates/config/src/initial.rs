@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 use murmur_constant::path::PATH;
 use murmur_log::infoln;

@@ -17,14 +17,14 @@ use std::borrow::Cow;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use ipnet::IpNet;
 use parking_lot::Mutex;
 
 use murmur_component_profile::cachefile::cache::cache as profile_cachefile_cache;
 
-use super::cachefile::{new_cachefile_store, CachefileStore};
-use super::memory::{new_memory_store, MemoryStore};
+use super::cachefile::{CachefileStore, new_cachefile_store};
+use super::memory::{MemoryStore, new_memory_store};
 
 const OFFSET_KEY: &str = "key-offset-fake-ip";
 const CYCLE_KEY: &str = "key-cycle-fake-ip";

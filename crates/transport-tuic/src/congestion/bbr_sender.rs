@@ -2,8 +2,8 @@
 //! src from <https://quiche.googlesource.com/quiche.git/+/66dea072431f94095dfc3dd2743cb94ef365f7ef/quic/core/congestion_control/bbr_sender.cc>
 
 use portable_atomic::AtomicI64;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use murmur_common::time::duration_to_nanos;
@@ -11,10 +11,10 @@ use murmur_quic::congestion;
 use murmur_quic::congestion::CongestionControl as _;
 use murmur_quic::monotime;
 
-use super::bandwidth::{bandwidth_from_delta, Bandwidth, INF_BANDWIDTH};
-use super::bandwidth_sampler::{new_bandwidth_sampler, BandwidthSampler};
-use super::pacer::{new_pacer, Pacer};
-use super::windowed_filter::{max_filter, new_windowed_filter, WindowedFilter};
+use super::bandwidth::{Bandwidth, INF_BANDWIDTH, bandwidth_from_delta};
+use super::bandwidth_sampler::{BandwidthSampler, new_bandwidth_sampler};
+use super::pacer::{Pacer, new_pacer};
+use super::windowed_filter::{WindowedFilter, max_filter, new_windowed_filter};
 
 /// The default maximum packet size used in QUIC for congestion window computations in bytes.
 pub const INITIAL_MAX_DATAGRAM_SIZE: congestion::ByteCount = 1280;
@@ -785,11 +785,7 @@ impl BbrSender {
 
     /// The minimum RTT, or the default initial RTT if none was sampled.
     pub fn get_min_rtt(&self) -> Duration {
-        if self.min_rtt > Duration::ZERO {
-            self.min_rtt
-        } else {
-            INITIAL_RTT
-        }
+        if self.min_rtt > Duration::ZERO { self.min_rtt } else { INITIAL_RTT }
     }
 
     /// The current bandwidth estimate.
@@ -967,43 +963,23 @@ impl congestion::CongestionControlEx for BbrSender {
 }
 
 fn min_rtt(a: Duration, b: Duration) -> Duration {
-    if a < b {
-        a
-    } else {
-        b
-    }
+    if a < b { a } else { b }
 }
 
 pub(crate) const fn min_bandwidth(a: Bandwidth, b: Bandwidth) -> Bandwidth {
-    if a < b {
-        a
-    } else {
-        b
-    }
+    if a < b { a } else { b }
 }
 
 const fn max_bandwidth(a: Bandwidth, b: Bandwidth) -> Bandwidth {
-    if a > b {
-        a
-    } else {
-        b
-    }
+    if a > b { a } else { b }
 }
 
 const fn max_byte_count(a: congestion::ByteCount, b: congestion::ByteCount) -> congestion::ByteCount {
-    if a > b {
-        a
-    } else {
-        b
-    }
+    if a > b { a } else { b }
 }
 
 const fn min_byte_count(a: congestion::ByteCount, b: congestion::ByteCount) -> congestion::ByteCount {
-    if a < b {
-        a
-    } else {
-        b
-    }
+    if a < b { a } else { b }
 }
 
 #[expect(

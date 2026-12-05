@@ -2,14 +2,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use serde::Deserialize;
 
-use murmur_common::structure::structure::{new_decoder, Option as StructureOption};
+use murmur_common::structure::structure::{Option as StructureOption, new_decoder};
 use murmur_component_resource::fetcher::BundleFile;
-use murmur_component_resource::vehicle::{FileVehicle, HTTPVehicle, DEFAULT_HTTP_TIMEOUT};
+use murmur_component_resource::vehicle::{DEFAULT_HTTP_TIMEOUT, FileVehicle, HTTPVehicle};
 use murmur_constant::path::PATH;
-use murmur_constant::provider::interface::{parse_behavior, parse_rule_format, RuleProvider, Vehicle};
+use murmur_constant::provider::interface::{RuleProvider, Vehicle, parse_behavior, parse_rule_format};
 use murmur_rules_common::base::ParseRuleFunc;
 
 use super::provider::{new_inline_provider, new_rule_set_provider};

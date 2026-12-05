@@ -9,13 +9,13 @@ use std::task::{Context, Poll};
 use async_trait::async_trait;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use murmur_common::once::once_native::{done, Once};
+use murmur_common::once::once_native::{Once, done};
 use murmur_compat::sing_buf::Buffer;
 use murmur_std_compat::net::{Addr, Conn, ExtendedConn as NetExtendedConn, TcpAddr};
 
-use crate::io::{close_stream, ExtendedStream, Stream};
+use crate::io::{ExtendedStream, Stream, close_stream};
 
-use super::sing::{new_extended_conn, ExtendedConn, UpstreamNode};
+use super::sing::{ExtendedConn, UpstreamNode, new_extended_conn};
 
 /// the response error kept for every later read; `anyhow::Error` is not `Clone`.
 #[derive(Debug, Clone)]

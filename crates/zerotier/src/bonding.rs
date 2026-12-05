@@ -16,7 +16,7 @@ use std::time::{Duration, SystemTime};
 
 use crate::address::Address;
 use crate::node::peer::{PathKey, Peer, PeerPathState};
-use crate::node::{elapsed, Node, MAX_PEER_PATHS, PEER_PATH_ACTIVE_TIME, PEER_PATH_EXPIRATION};
+use crate::node::{MAX_PEER_PATHS, Node, PEER_PATH_ACTIVE_TIME, PEER_PATH_EXPIRATION, elapsed};
 use crate::packet::{Packet, Verb};
 
 /// Marks packets for which a stable bonding flow cannot be derived.
@@ -461,10 +461,10 @@ impl Node {
         }
         if policy == BondingPolicy::ActiveBackup {
             let active = self.peers.get(&address).and_then(|peer| peer.bond_active);
-            if let Some(active) = active {
-                if paths.contains(&active) {
-                    return BondPaths::Single(active);
-                }
+            if let Some(active) = active
+                && paths.contains(&active)
+            {
+                return BondPaths::Single(active);
             }
             return BondPaths::single(paths.first().copied());
         }
@@ -499,10 +499,10 @@ impl Node {
         let known_flow = self.peers.get(&address).and_then(|peer| peer.bond_flows.get(&flow_id).copied());
         if let Some(flow) = known_flow {
             if paths.contains(&flow.path) && !policy_avoids_flow(self, flow.path) {
-                if let Some(peer) = self.peers.get_mut(&address) {
-                    if let Some(entry) = peer.bond_flows.get_mut(&flow_id) {
-                        entry.last_active = now;
-                    }
+                if let Some(peer) = self.peers.get_mut(&address)
+                    && let Some(entry) = peer.bond_flows.get_mut(&flow_id)
+                {
+                    entry.last_active = now;
                 }
                 return Some(flow.path);
             }
@@ -747,12 +747,12 @@ impl Node {
                 total += state.bond_quality;
             }
         }
-        if total > 0.0 {
-            if let Some(peer) = self.peers.get_mut(&address) {
-                for key in paths {
-                    if let Some(state) = peer.paths.get_mut(key) {
-                        state.bond_quality /= total;
-                    }
+        if total > 0.0
+            && let Some(peer) = self.peers.get_mut(&address)
+        {
+            for key in paths {
+                if let Some(state) = peer.paths.get_mut(key) {
+                    state.bond_quality /= total;
                 }
             }
         }
@@ -798,12 +798,11 @@ impl Node {
                 peer.bond_negotiated = None;
             }
         }
-        if let (Some(best), Some(active_key)) = (ordered.first().copied(), active) {
-            if active_key != best
-                && self.should_switch_bond_path(address, options, explicit_failover, best, active_key, now)
-            {
-                active = Some(best);
-            }
+        if let (Some(best), Some(active_key)) = (ordered.first().copied(), active)
+            && active_key != best
+            && self.should_switch_bond_path(address, options, explicit_failover, best, active_key, now)
+        {
+            active = Some(best);
         }
         let Some(active) = active else {
             return ordered;
@@ -888,10 +887,10 @@ impl Node {
                     if !bonding_link_prefers_address(target_link, target.endpoint.ip()) {
                         inherited -= 1;
                     }
-                    if self.bond_path_score_of(address, target) < inherited {
-                        if let Some(state) = self.peers.get_mut(&address).and_then(|peer| peer.paths.get_mut(target)) {
-                            state.bond_score = inherited;
-                        }
+                    if self.bond_path_score_of(address, target) < inherited
+                        && let Some(state) = self.peers.get_mut(&address).and_then(|peer| peer.paths.get_mut(target))
+                    {
+                        state.bond_score = inherited;
                     }
                 }
             }
@@ -1262,19 +1261,18 @@ impl Node {
                 return;
             };
             let _ = packet.append_u16(local_utility.cast_unsigned());
-            if self.send_packet_via_path_locked(address, packet, true, max_out_path, false).is_ok() {
-                if let Some(peer) = self.peers.get_mut(&address) {
-                    peer.bond_negotiation_tries += 1;
-                    peer.bond_last_negotiation_tx = Some(now);
-                }
+            if self.send_packet_via_path_locked(address, packet, true, max_out_path, false).is_ok()
+                && let Some(peer) = self.peers.get_mut(&address)
+            {
+                peer.bond_negotiation_tries += 1;
+                peer.bond_last_negotiation_tx = Some(now);
             }
         } else if tries >= BOND_NEGOTIATION_TRIES
             && utility == 0
             && last_tx.is_none_or(|tx| elapsed(now, tx) > 2 * BOND_OPTIMIZE_INTERVAL)
+            && let Some(peer) = self.peers.get_mut(&address)
         {
-            if let Some(peer) = self.peers.get_mut(&address) {
-                peer.bond_negotiated = Some(max_in_path);
-            }
+            peer.bond_negotiated = Some(max_in_path);
         }
     }
 
@@ -1326,12 +1324,12 @@ impl Node {
         }
         let remote_utility = i16::from_be_bytes([*low, *high]);
         let local_address = self.identity().address();
-        if remote_utility > local_utility || (remote_utility == local_utility && address > local_address) {
-            if let Some(peer) = self.peers.get_mut(&address) {
-                peer.bond_negotiated = Some(key);
-                if let Some(state) = peer.paths.get_mut(&key) {
-                    state.bond_negotiated = true;
-                }
+        if (remote_utility > local_utility || (remote_utility == local_utility && address > local_address))
+            && let Some(peer) = self.peers.get_mut(&address)
+        {
+            peer.bond_negotiated = Some(key);
+            if let Some(state) = peer.paths.get_mut(&key) {
+                state.bond_negotiated = true;
             }
         }
     }
@@ -1417,16 +1415,16 @@ pub fn select_bonded_link_paths(paths: &[PathKey], options: &BondingOptions) -> 
         let Some(first) = candidates.first().copied() else {
             continue;
         };
-        if let Some(link) = bonding_link_for_socket(options, first.local_socket) {
-            if matches!(link.ip_preference, 46 | 64) {
-                let preferred: Vec<PathKey> = candidates
-                    .iter()
-                    .copied()
-                    .filter(|key| bonding_link_prefers_address(link, key.endpoint.ip()))
-                    .collect();
-                if !preferred.is_empty() {
-                    candidates = preferred;
-                }
+        if let Some(link) = bonding_link_for_socket(options, first.local_socket)
+            && matches!(link.ip_preference, 46 | 64)
+        {
+            let preferred: Vec<PathKey> = candidates
+                .iter()
+                .copied()
+                .filter(|key| bonding_link_prefers_address(link, key.endpoint.ip()))
+                .collect();
+            if !preferred.is_empty() {
+                candidates = preferred;
             }
         }
         result.extend(candidates);

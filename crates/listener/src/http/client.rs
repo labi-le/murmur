@@ -43,7 +43,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use bytes::Bytes;
 use hyper::body::{Frame, Incoming};
@@ -60,7 +60,7 @@ use murmur_component::dialer::bind::join_host_port;
 use murmur_constant::tunnel::Tunnel;
 use murmur_transport::socks5::socks5;
 
-use super::hack::{pump_body, split_host_port, BodySink};
+use super::hack::{BodySink, pump_body, split_host_port};
 
 /// One item handed from [`ChannelSink`] to [`SignalingBody`]: a data chunk carrying its own
 /// completion ack, or the pump's terminal error. Each chunk gets its own [`oneshot`] rather than

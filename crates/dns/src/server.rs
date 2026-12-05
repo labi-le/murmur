@@ -12,13 +12,13 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
 use murmur_common::sockopt::reuse_common::raw_conn_reuseaddr;
-use murmur_common_net::io::{close_stream, Acceptor, Datagram, Stream};
+use murmur_common_net::io::{Acceptor, Datagram, Stream, close_stream};
 use murmur_common_net::split_host_port;
 use murmur_common_pool as pool;
 use murmur_component::resolver::relay::{request_udp_size, set_rcode, truncate};
 use murmur_component::resolver::service::SharedService;
 use murmur_constant::listener::InboundListenConfig;
-use murmur_log::{errorln, infoln, tracing, warnln, Instrument};
+use murmur_log::{Instrument, errorln, infoln, tracing, warnln};
 
 pub(crate) const DNS_DEFAULT_TTL: u32 = 600;
 
@@ -217,10 +217,10 @@ pub fn re_create_server(addr: &str, lc: Option<Arc<dyn InboundListenConfig>>, se
     tokio::spawn(async move {
         match udp_lc.listen_packet(&CancellationToken::new(), "udp", &addr_owned).await {
             Ok(conn) => {
-                if let Some(socket) = conn.as_socket() {
-                    if let Err(err) = raw_conn_reuseaddr(&*socket) {
-                        warnln!("Failed to Reuse UDP Address: {err}");
-                    }
+                if let Some(socket) = conn.as_socket()
+                    && let Err(err) = raw_conn_reuseaddr(&*socket)
+                {
+                    warnln!("Failed to Reuse UDP Address: {err}");
                 }
                 let local = conn.local_addr().map(|addr| addr.to_string()).unwrap_or_default();
                 infoln!("DNS server(UDP) listening at: {local}");
@@ -254,8 +254,8 @@ mod tests {
     use std::io;
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};
     use std::pin::Pin;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Arc as StdArc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::task::{Context, Poll};
 
     use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};

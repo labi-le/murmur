@@ -32,7 +32,7 @@ use tokio_util::sync::CancellationToken;
 use murmur_mieru::cipher::BlockCipher;
 use murmur_mieru::client::{Client, ClientConfig, HandshakeMode, MultiplexLevel};
 use murmur_mieru::io::ServerEndpoint;
-use murmur_mieru::model::{AddrSpec, Request, Response, CMD_CONNECT};
+use murmur_mieru::model::{AddrSpec, CMD_CONNECT, Request, Response};
 use murmur_mieru::padding::{PRINTABLE_CHAR_SUB, PRINTABLE_CHAR_SUP};
 use murmur_mieru::server::Server;
 use murmur_mieru::session::Transport;

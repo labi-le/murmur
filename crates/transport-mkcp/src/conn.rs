@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fmt;
-use std::future::poll_fn;
 use std::future::Future;
+use std::future::poll_fn;
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
@@ -14,15 +14,15 @@ use bytes::Bytes;
 use chrono::{DateTime, TimeDelta, Utc};
 use parking_lot::Mutex;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::sync::Notify;
 use tokio::sync::futures::OwnedNotified;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
-use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use murmur_common_net::deadline::pipe::{CloseSignal, CloseSignalWaiter};
-use murmur_common_net::io::{udp_addr_from_socket_addr, OldConnAsStream, Stream, StreamAsOldConn};
+use murmur_common_net::io::{OldConnAsStream, Stream, StreamAsOldConn, udp_addr_from_socket_addr};
 use murmur_std_compat::net::Conn as NetConn;
 
 use super::config::Config;
@@ -30,8 +30,8 @@ use super::header::rand_u16;
 use super::listener::{IoCloser, IoWriter};
 use super::packet::{PacketReader, PacketWriter};
 use super::segment::{
-    AckSegment, CmdOnlySegment, Command, DataSegment, Segment, SegmentOption, COMMAND_PING, COMMAND_TERMINATE,
-    DATA_SEGMENT_OVERHEAD, SEGMENT_OPTION_CLOSE,
+    AckSegment, COMMAND_PING, COMMAND_TERMINATE, CmdOnlySegment, Command, DATA_SEGMENT_OVERHEAD, DataSegment,
+    SEGMENT_OPTION_CLOSE, Segment, SegmentOption,
 };
 
 pub(crate) fn err_closed_pipe() -> io::Error {
@@ -1204,8 +1204,8 @@ impl IoCloser for Arc<SharedConn> {
 mod tests {
     use std::future::Future;
     use std::net::{IpAddr, Ipv4Addr};
-    use std::sync::atomic::AtomicUsize;
     use std::sync::Weak;
+    use std::sync::atomic::AtomicUsize;
     use std::task::{Wake, Waker};
 
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};

@@ -3,12 +3,12 @@
 
 use std::fmt;
 
-use anyhow::{bail, Result};
-use base64::engine::general_purpose::STANDARD;
+use anyhow::{Result, bail};
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 
 use super::packet::ControlCryptor;
-use super::tlscrypt::{clone_bytes, new_tls_crypt, TLSCrypt};
+use super::tlscrypt::{TLSCrypt, clone_bytes, new_tls_crypt};
 
 pub const TLS_CRYPT_V2_CLIENT_PEM_TYPE: &str = "OpenVPN tls-crypt-v2 client key";
 pub(crate) const TLS_CRYPT_V2_CLIENT_KEY_DATA_LENGTH: usize = 256;
@@ -150,11 +150,11 @@ mod tests {
     use std::sync::Arc;
 
     use async_trait::async_trait;
-    use tokio::sync::{mpsc, Mutex as AsyncMutex};
+    use tokio::sync::{Mutex as AsyncMutex, mpsc};
 
     use super::*;
     use crate::control::{CancelContext, ControlChannel, ControlIO};
-    use crate::packet::{self, decode_control_packet, Opcode, SessionID, OPCODE_SHIFT, P_CONTROL_HARD_RESET_CLIENT_V3};
+    use crate::packet::{self, OPCODE_SHIFT, Opcode, P_CONTROL_HARD_RESET_CLIENT_V3, SessionID, decode_control_packet};
     use crate::tlscrypt::new_tls_crypt;
 
     fn test_static_key() -> Vec<u8> {

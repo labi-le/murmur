@@ -38,4 +38,4 @@ pub use bind::{Bind, ConnectedBind, DatagramBind, ReservedBind};
 pub use cookie::{CookieChecker, CookieGenerator, MessageCookieReply};
 pub use device::{Device, DeviceConfig, PeerConfig, Tun};
 pub use keys::{PresharedKey, PublicKey, StaticKey};
-pub use stack::{Events, PacketDevice, PacketHandle, Stack, StackConfig, TcpConn, UdpConn, DEFAULT_MTU};
+pub use stack::{DEFAULT_MTU, Events, PacketDevice, PacketHandle, Stack, StackConfig, TcpConn, UdpConn};

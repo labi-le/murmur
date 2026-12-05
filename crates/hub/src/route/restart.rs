@@ -4,7 +4,7 @@ use tokio::sync::oneshot;
 use crate::executor::executor::shutdown;
 use murmur_log::{fatalln, infoln};
 
-use super::common::{json_response, json_response_with_completion, status_only, Req, RespBody};
+use super::common::{Req, RespBody, json_response, json_response_with_completion, status_only};
 use super::errors::HttpError;
 
 #[expect(
@@ -27,7 +27,7 @@ fn restart() -> Response<RespBody> {
     let exec_path = match std::env::current_exe() {
         Ok(path) => path,
         Err(err) => {
-            return json_response(StatusCode::INTERNAL_SERVER_ERROR, &HttpError::new(format!("getting path: {err}")))
+            return json_response(StatusCode::INTERNAL_SERVER_ERROR, &HttpError::new(format!("getting path: {err}")));
         }
     };
 

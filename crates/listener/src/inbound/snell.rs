@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use parking_lot::Mutex;
 
-use crate::inbound::base::{config_equal, option_to_string, upcast_config, Base, BaseOption};
+use crate::inbound::base::{Base, BaseOption, config_equal, option_to_string, upcast_config};
 use crate::inbound::jls::JLSConfig;
 use crate::inbound::restls::ResTLS;
 use crate::inbound::shadowtls::ShadowTLS;
@@ -126,15 +126,15 @@ mod tests {
 
     use std::sync::{Arc, LazyLock};
 
-    use base64::engine::general_purpose::STANDARD;
     use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
     use rand::RngCore;
 
     use super::*;
     use crate::inbound::shadowtls::ShadowTLSHandshakeOptions;
     use murmur_adapter_outbound::snell::{Snell as OutSnell, SnellOption as OutSnellOption};
     use murmur_constant::adapters::ProxyAdapter;
-    use murmur_testsupport::{tls_fingerprint, HttpTestTunnel, REALITY_DEST, USER_UUID};
+    use murmur_testsupport::{HttpTestTunnel, REALITY_DEST, USER_UUID, tls_fingerprint};
     use murmur_transport_shadowtls::client::MODE as SHADOW_TLS_MODE;
 
     static PASSWORD16: LazyLock<String> = LazyLock::new(|| {

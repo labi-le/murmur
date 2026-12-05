@@ -4,7 +4,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 
-use crate::inbound::base::{config_equal, option_to_string, upcast_config, Base, BaseOption};
+use crate::inbound::base::{Base, BaseOption, config_equal, option_to_string, upcast_config};
 use crate::inbound::mux::MuxOption;
 use crate::shadowquic::server as shadowquic_server;
 use murmur_constant::listener::{InboundConfig, InboundListener};
@@ -174,8 +174,8 @@ mod tests {
     //! never reaches the JLS backend, so the v2 case pins the outbound's version selection.
 
     use std::net::SocketAddr;
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use super::*;
     use murmur_adapter_outbound::shadowquic::{ShadowQuic as OutShadowQuic, ShadowQuicOption as OutShadowQuicOption};

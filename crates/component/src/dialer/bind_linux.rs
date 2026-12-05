@@ -2,17 +2,17 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 use super::bind::{is_global_unicast, parse_addr_port};
-use super::control::{add_control_to_dialer, add_control_to_listen_config, ControlFn, StdDialer, StdListenConfig};
+use super::control::{ControlFn, StdDialer, StdListenConfig, add_control_to_dialer, add_control_to_listen_config};
 
 fn bind_control(iface_name: &str) -> ControlFn {
     let iface_name = iface_name.to_owned();
     Arc::new(move |_ctx, _network, address, fd| {
         let iface_name = iface_name.clone();
         Box::pin(async move {
-            if let Some(addr_port) = parse_addr_port(&address) {
-                if !is_global_unicast(Some(addr_port.ip())) {
-                    return Ok(());
-                }
+            if let Some(addr_port) = parse_addr_port(&address)
+                && !is_global_unicast(Some(addr_port.ip()))
+            {
+                return Ok(());
             }
 
             bind_to_device(fd, &iface_name)

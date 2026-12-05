@@ -99,7 +99,7 @@ fn ipv6_defaults(table: &str) -> Vec<DefaultRoute> {
 
 #[cfg(test)]
 mod tests {
-    use super::{describe_routes, ipv4_defaults, ipv6_defaults, DefaultRoute};
+    use super::{DefaultRoute, describe_routes, ipv4_defaults, ipv6_defaults};
 
     /// A table carries one default plus connected and gateway routes; only the zero
     /// destination *and* zero mask pair is a default, and the metric is hex.

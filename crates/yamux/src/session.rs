@@ -1,21 +1,21 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use bytes::BytesMut;
 use parking_lot::Mutex;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
-use tokio::sync::{mpsc, oneshot, Notify, Semaphore};
+use tokio::sync::{Notify, Semaphore, mpsc, oneshot};
 use tokio::task::JoinHandle;
 
-use crate::config::{verify_config, Config};
+use crate::config::{Config, verify_config};
 use crate::error::{
-    err_connection_write_timeout, err_duplicate_stream, err_keepalive_timeout, err_session_shutdown,
-    err_streams_exhausted, err_timeout, go_away_error, ErrInfo,
+    ErrInfo, err_connection_write_timeout, err_duplicate_stream, err_keepalive_timeout, err_session_shutdown,
+    err_streams_exhausted, err_timeout, go_away_error,
 };
 use crate::frame::{
-    Header, FLAG_ACK, FLAG_RST, FLAG_SYN, HEADER_SIZE, TYPE_DATA, TYPE_GO_AWAY, TYPE_PING, TYPE_WINDOW_UPDATE,
+    FLAG_ACK, FLAG_RST, FLAG_SYN, HEADER_SIZE, Header, TYPE_DATA, TYPE_GO_AWAY, TYPE_PING, TYPE_WINDOW_UPDATE,
 };
 use crate::stream::{Stream, StreamShared};
 
@@ -142,10 +142,10 @@ impl SessionCore {
             return;
         }
         let mut active = self.active_ping.lock();
-        if active.as_ref().is_some_and(|(id, _)| *id == ping_id) {
-            if let Some((_, tx)) = active.take() {
-                let _ = tx.send(());
-            }
+        if active.as_ref().is_some_and(|(id, _)| *id == ping_id)
+            && let Some((_, tx)) = active.take()
+        {
+            let _ = tx.send(());
         }
     }
 }

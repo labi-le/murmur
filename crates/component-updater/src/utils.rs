@@ -3,7 +3,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use futures_util::StreamExt;
 use tokio_util::sync::CancellationToken;
 
@@ -101,11 +101,7 @@ fn lexical_clean(path: &Path) -> PathBuf {
     for component in out {
         buf.push(component.as_os_str());
     }
-    if buf.as_os_str().is_empty() {
-        PathBuf::from(".")
-    } else {
-        buf
-    }
+    if buf.as_os_str().is_empty() { PathBuf::from(".") } else { buf }
 }
 
 // cancel-safe: it reads one response body into memory and touches no shared state.

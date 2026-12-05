@@ -1,6 +1,6 @@
 use std::sync::{Arc, LazyLock};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use parking_lot::RwLock;
 
 use murmur_common::singleflight::singleflight::Group;
@@ -10,8 +10,8 @@ use murmur_log::{infoln, warnln};
 use super::attr::parse_attrs;
 use super::geodata::get_geo_data_loader;
 use super::router::condition::{
-    new_geo_ip_matcher, new_mph_matcher_group, new_not_domain_matcher_group, new_not_ip_matcher_group,
-    new_succinct_matcher_group, DomainMatcher, IPMatcher,
+    DomainMatcher, IPMatcher, new_geo_ip_matcher, new_mph_matcher_group, new_not_domain_matcher_group,
+    new_not_ip_matcher_group, new_succinct_matcher_group,
 };
 use super::router::config_pb::Domain;
 

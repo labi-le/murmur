@@ -190,11 +190,7 @@ pub mod metadata {
             };
         }
         if neg {
-            if n > CUTOFF {
-                i64::MIN
-            } else {
-                n.cast_signed().wrapping_neg()
-            }
+            if n > CUTOFF { i64::MIN } else { n.cast_signed().wrapping_neg() }
         } else if n >= CUTOFF {
             i64::MAX
         } else {
@@ -314,11 +310,7 @@ pub mod metadata {
 
         #[must_use]
         pub fn addr_port_len(&self, destination: &Socksaddr) -> usize {
-            if destination.is_valid() {
-                self.address_len(destination) + 2
-            } else {
-                self.address_len(destination)
-            }
+            if destination.is_valid() { self.address_len(destination) + 2 } else { self.address_len(destination) }
         }
     }
 
@@ -344,7 +336,7 @@ pub mod network {
 
     use crate::metadata::Socksaddr;
     use murmur_compat::sing_buf::UDP_BUFFER_SIZE;
-    use murmur_compat::sing_buf::{new_size, Buffer, BUFFER_SIZE};
+    use murmur_compat::sing_buf::{BUFFER_SIZE, Buffer, new_size};
     use murmur_std_compat::net::{Addr, Conn as NetConn, PacketConn as NetPacketConn};
 
     /// The dialer contract: its returns are the connection/packet-conn traits aliased in from
@@ -524,9 +516,9 @@ pub mod bufio {
     use async_trait::async_trait;
     use tokio::io::{AsyncWrite, AsyncWriteExt};
 
-    use crate::metadata::{socksaddr_from_net, Socksaddr};
+    use crate::metadata::{Socksaddr, socksaddr_from_net};
     use crate::network::{NetPacketWriter, PacketReadWaiter, PacketReader, PacketWriter};
-    use murmur_compat::sing_buf::{as_ as buffer_as, Buffer};
+    use murmur_compat::sing_buf::{Buffer, as_ as buffer_as};
     use murmur_std_compat::net::Addr;
 
     pub fn create_packet_read_waiter(reader: Arc<dyn PacketReader>) -> Box<dyn PacketReadWaiter> {
@@ -605,7 +597,7 @@ pub mod uot {
     use tokio::io::{AsyncRead, AsyncReadExt};
 
     use crate::bufio::create_vectorised_writer;
-    use crate::metadata::{Serializer, Socksaddr, ADDRESS_FAMILY_FQDN, ADDRESS_FAMILY_IPV4, ADDRESS_FAMILY_IPV6};
+    use crate::metadata::{ADDRESS_FAMILY_FQDN, ADDRESS_FAMILY_IPV4, ADDRESS_FAMILY_IPV6, Serializer, Socksaddr};
     use crate::network::{PacketReader, PacketWriter};
     use murmur_common::shared_conn::SharedConn;
     use murmur_compat::sing_buf::Buffer;
@@ -669,7 +661,7 @@ pub mod uot {
                 Socksaddr::fqdn(String::from_utf8_lossy(&fqdn).into_owned(), 0)
             }
             other => {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, format!("uot: unknown address family {other}")))
+                return Err(io::Error::new(io::ErrorKind::InvalidData, format!("uot: unknown address family {other}")));
             }
         };
         let mut port = [0u8; 2];
@@ -911,7 +903,7 @@ mod uot_tests {
     use std::net::Ipv4Addr;
     use std::time::Duration;
 
-    use murmur_compat::sing_buf::{new_packet, new_size, Buffer};
+    use murmur_compat::sing_buf::{Buffer, new_packet, new_size};
     use tokio::io::AsyncReadExt;
     use tokio::net::{TcpListener, TcpStream};
 

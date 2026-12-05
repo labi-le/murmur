@@ -1,8 +1,8 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use super::domain_map::{DomainMap, DomainMapIndex};
-use super::domain_set_bin::{read_domain_set_bin, read_i64_bin, MAX_BIN_COUNT};
+use super::domain_set_bin::{MAX_BIN_COUNT, read_domain_set_bin, read_i64_bin};
 
 impl<T> DomainMap<T> {
     /// The wire format is unchanged. `write_value` appends the encoding of one

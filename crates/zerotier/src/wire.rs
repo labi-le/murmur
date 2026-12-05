@@ -173,7 +173,7 @@ async fn receive_loop(socket: Arc<UdpSocket>, outbound: mpsc::Sender<(Vec<u8>, S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::time::{timeout, Duration};
+    use tokio::time::{Duration, timeout};
 
     fn any_ipv4(port: u16) -> SocketAddr {
         SocketAddr::from(([127, 0, 0, 1], port))

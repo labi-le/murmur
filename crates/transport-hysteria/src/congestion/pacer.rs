@@ -4,7 +4,7 @@ use std::time::Duration;
 use murmur_quic::congestion::ByteCount;
 use murmur_quic::monotime;
 
-use super::brutal::{max_duration, INIT_MAX_DATAGRAM_SIZE};
+use super::brutal::{INIT_MAX_DATAGRAM_SIZE, max_duration};
 
 const MAX_BURST_PACKETS: ByteCount = 10;
 const MIN_PACING_DELAY: Duration = Duration::from_millis(1);
@@ -111,17 +111,9 @@ fn delay_nanos(bytes: ByteCount, bandwidth: ByteCount) -> u64 {
 }
 
 const fn max_byte_count(a: ByteCount, b: ByteCount) -> ByteCount {
-    if a < b {
-        b
-    } else {
-        a
-    }
+    if a < b { b } else { a }
 }
 
 const fn min_byte_count(a: ByteCount, b: ByteCount) -> ByteCount {
-    if a < b {
-        a
-    } else {
-        b
-    }
+    if a < b { a } else { b }
 }

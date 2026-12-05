@@ -1,5 +1,5 @@
-use std::collections::hash_map::Entry;
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv6Addr};
 use std::sync::LazyLock;
@@ -326,9 +326,5 @@ pub(crate) fn has_upper_case(s: &str) -> bool {
 /// them apart, so the heuristic is: a name without a dot (like "localhost") keeps none, any other
 /// name gets one.
 pub(crate) fn abs_domain_name(s: &str) -> String {
-    if s.contains('.') && !s.ends_with('.') {
-        format!("{s}.")
-    } else {
-        s.to_owned()
-    }
+    if s.contains('.') && !s.ends_with('.') { format!("{s}.") } else { s.to_owned() }
 }

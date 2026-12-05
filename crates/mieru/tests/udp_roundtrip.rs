@@ -26,7 +26,7 @@ use tokio_util::sync::CancellationToken;
 
 use murmur_mieru::client::{Client, ClientConfig, HandshakeMode, MultiplexLevel};
 use murmur_mieru::io::ServerEndpoint;
-use murmur_mieru::model::{AddrSpec, Response, UdpAssociateWrapper, CMD_UDP_ASSOCIATE};
+use murmur_mieru::model::{AddrSpec, CMD_UDP_ASSOCIATE, Response, UdpAssociateWrapper};
 use murmur_mieru::server::Server;
 use murmur_mieru::session::Transport;
 

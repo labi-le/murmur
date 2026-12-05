@@ -3,8 +3,8 @@ use std::io;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rand::rngs::OsRng;
 use rand::TryRngCore as _;
+use rand::rngs::OsRng;
 
 use murmur_common_net::{EnhancePacketConn, WaitReadFrom};
 use murmur_common_pool as pool;

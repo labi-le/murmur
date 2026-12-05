@@ -4,15 +4,15 @@ use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
 use parking_lot::Mutex as SyncMutex;
-use tokio::sync::{mpsc, Mutex as AsyncMutex};
+use tokio::sync::{Mutex as AsyncMutex, mpsc};
 
 use crate::protocol::{
-    addr_from_net_addr, encode_datagram, read_udp_control, write_packet_stream_header, write_packet_stream_payload,
-    write_udp_control, ErrPacketTooLarge, MAX_UDP_PACKET_SIZE,
+    ErrPacketTooLarge, MAX_UDP_PACKET_SIZE, addr_from_net_addr, encode_datagram, read_udp_control,
+    write_packet_stream_header, write_packet_stream_payload, write_udp_control,
 };
 use crate::state::{ConnState, ReceivedPacket, UdpMode};
-use murmur_common_net::deadline::pipe::{make_pipe_deadline, CloseSignal, PipeDeadline};
 use murmur_common_net::WaitReadFrom;
+use murmur_common_net::deadline::pipe::{CloseSignal, PipeDeadline, make_pipe_deadline};
 use murmur_quic::{SendStream, Stream, StreamReadHalf, StreamWriteHalf};
 use murmur_std_compat::net::deadline_time;
 use murmur_std_compat::net::{Addr, PacketConn};

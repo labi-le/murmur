@@ -13,7 +13,7 @@ use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Weak};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -29,18 +29,18 @@ use murmur_constant::adapters::AdapterType;
 use murmur_constant::adapters::{Conn as CConn, PacketConn as CPacketConn, ProxyAdapter as CProxyAdapter, ProxyInfo};
 use murmur_constant::metadata::{Metadata, NetWork};
 use murmur_ntp as ntp;
-use murmur_sing::metadata::{parse_socksaddr_host_port, Socksaddr};
+use murmur_sing::metadata::{Socksaddr, parse_socksaddr_host_port};
 use murmur_std_compat::net::Conn as NetConn;
 use murmur_transport::gun;
 use murmur_transport_mekya as mekya;
 use murmur_transport_mkcp as mkcp;
 use murmur_transport_shadowtls as shadowtls;
-use murmur_transport_vmess::h2::{stream_h2_conn, H2Config};
-use murmur_transport_vmess::http::{stream_http_conn, HttpConfig};
-use murmur_transport_vmess::tls::{stream_tls_conn, TlsConfig};
-use murmur_transport_vmess::websocket::{stream_websocket_conn_public, WebsocketConfig};
+use murmur_transport_vmess::h2::{H2Config, stream_h2_conn};
+use murmur_transport_vmess::http::{HttpConfig, stream_http_conn};
+use murmur_transport_vmess::tls::{TlsConfig, stream_tls_conn};
+use murmur_transport_vmess::websocket::{WebsocketConfig, stream_websocket_conn_public};
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
 use super::ech::ECHOptions;
 use super::shadowtls::ShadowTLSOptions;
 use super::tlsmirror::TLSMirrorOptions;
@@ -665,7 +665,7 @@ impl Vmess {
         // wave report); the handshake still observes `ctx` cancellation through the dial/stream
         // calls it awaits.
 
-        let result = if metadata.network == NetWork::UDP {
+        if metadata.network == NetWork::UDP {
             if self.option.xudp {
                 let global = if metadata.source_valid() { global_id(&metadata.source_address()) } else { [0u8; 8] };
                 let dest = socksaddr_from_udp(metadata);
@@ -694,14 +694,8 @@ impl Vmess {
             }
         } else {
             let dest = parse_socksaddr_host_port(&metadata.string(), metadata.dst_port);
-            if use_early {
-                Ok(self.client.dial_early_conn(c, dest))
-            } else {
-                self.client.dial_conn(c, dest).await
-            }
-        };
-
-        result
+            if use_early { Ok(self.client.dial_early_conn(c, dest)) } else { self.client.dial_conn(c, dest).await }
+        }
     }
 
     /// The typed stream helper with `is_h2 = false`. Returns the `TlsConn` identity so callers
@@ -886,21 +880,17 @@ impl CProxyAdapter for Vmess {
 
     fn close(&self) -> Result<()> {
         let mut errors = Vec::new();
-        if let Some(gun_client) = self.gun_client.get() {
-            if let Err(e) = gun_client.close() {
-                errors.push(e.to_string());
-            }
+        if let Some(gun_client) = self.gun_client.get()
+            && let Err(e) = gun_client.close()
+        {
+            errors.push(e.to_string());
         }
-        if let Some(mekya_client) = self.mekya_client.get() {
-            if let Err(e) = mekya_client.close() {
-                errors.push(e.to_string());
-            }
+        if let Some(mekya_client) = self.mekya_client.get()
+            && let Err(e) = mekya_client.close()
+        {
+            errors.push(e.to_string());
         }
-        if errors.is_empty() {
-            Ok(())
-        } else {
-            Err(anyhow!(errors.join("\n")))
-        }
+        if errors.is_empty() { Ok(()) } else { Err(anyhow!(errors.join("\n"))) }
     }
 }
 

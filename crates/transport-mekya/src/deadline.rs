@@ -1,6 +1,6 @@
 use std::io;
 
-use murmur_common_net::deadline::pipe::{make_pipe_deadline, PipeDeadline};
+use murmur_common_net::deadline::pipe::{PipeDeadline, make_pipe_deadline};
 use murmur_std_compat::net::deadline_time;
 
 pub(crate) struct PipeDeadlines {

@@ -141,8 +141,8 @@ mod dhcpv4 {
     use std::io;
 
     use anyhow::anyhow;
-    use rand::rngs::OsRng;
     use rand::TryRngCore;
+    use rand::rngs::OsRng;
 
     const MIN_PACKET_LEN: usize = 236;
     const MAX_HW_ADDR_LEN: usize = 16;

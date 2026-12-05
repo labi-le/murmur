@@ -28,7 +28,7 @@ pub mod buffer_standard;
 pub mod pool;
 pub mod sing;
 
-pub use alloc::{DefaultAllocator, DEFAULT_ALLOCATOR};
+pub use alloc::{DEFAULT_ALLOCATOR, DefaultAllocator};
 pub use buffer::{get_buffer, put_buffer};
 #[cfg(feature = "with_low_memory")]
 pub use buffer_low_memory::{RELAY_BUFFER_SIZE, UDP_BUFFER_SIZE};

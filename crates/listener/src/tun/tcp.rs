@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use ipnet::IpNet;
 
 use murmur_adapter_inbound::addition::Addition;

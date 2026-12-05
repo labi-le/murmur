@@ -1,7 +1,7 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use curve25519_dalek::{EdwardsPoint, Scalar};
-use rand::rngs::OsRng;
 use rand::TryRngCore;
+use rand::rngs::OsRng;
 
 /// `KeyPair` holds the scalar private key and point public key
 #[derive(Debug, Clone)]

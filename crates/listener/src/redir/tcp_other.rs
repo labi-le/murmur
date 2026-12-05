@@ -1,6 +1,6 @@
 #![cfg(not(any(target_os = "macos", target_os = "linux", target_os = "freebsd")))]
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use tokio::net::TcpStream;
 
 use murmur_transport::socks5::socks5;

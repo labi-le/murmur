@@ -1,7 +1,7 @@
 use std::mem::size_of;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 use super::einval;
 

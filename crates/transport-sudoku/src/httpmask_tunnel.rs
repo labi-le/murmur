@@ -1,19 +1,19 @@
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use tokio_util::sync::CancellationToken;
 
 use super::config::ProtocolConfig;
 use super::early_handshake::{
-    new_http_mask_client_early_handshake, new_http_mask_server_early_handshake, EarlyCodecConfig,
+    EarlyCodecConfig, new_http_mask_client_early_handshake, new_http_mask_server_early_handshake,
 };
 use super::init::{client_aead_seed, server_aead_seed};
-use super::kip::{kip_user_hash_from_key, KIP_FEAT_ALL};
+use super::kip::{KIP_FEAT_ALL, kip_user_hash_from_key};
 use super::replay::GLOBAL_HANDSHAKE_REPLAY;
 use super::table_probe::pick_client_table;
 use crate::obfs::httpmask::early_handshake::{ClientEarlyHandshake, WrapConnFn};
-use crate::obfs::httpmask::tunnel_api::{dial_tunnel, HandleResult, TunnelDialOptions};
-use crate::obfs::httpmask::tunnel_server::{new_tunnel_server, TunnelServer, TunnelServerOptions};
+use crate::obfs::httpmask::tunnel_api::{HandleResult, TunnelDialOptions, dial_tunnel};
+use crate::obfs::httpmask::tunnel_server::{TunnelServer, TunnelServerOptions, new_tunnel_server};
 use murmur_common_net::io::Stream;
 
 pub struct HttpMaskTunnelServer {
@@ -192,9 +192,9 @@ mod tests {
     use super::*;
     use crate::address::encode_address;
     use crate::config::default_config;
-    use crate::handshake::{client_handshake, read_server_session, server_handshake, ServerSession, SessionType};
+    use crate::handshake::{ServerSession, SessionType, client_handshake, read_server_session, server_handshake};
     use crate::init::new_table;
-    use crate::kip::{write_kip_message, KIP_TYPE_OPEN_TCP, KIP_TYPE_START_UOT};
+    use crate::kip::{KIP_TYPE_OPEN_TCP, KIP_TYPE_START_UOT, write_kip_message};
     use crate::tables::new_tables_with_custom_patterns;
     use crate::uot::{read_datagram, write_datagram};
 

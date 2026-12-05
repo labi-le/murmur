@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use anyhow::Result;
 use regex::Regex;
 
-use super::ac_automaton_matcher::{new_ac_automaton, ACAutomaton};
+use super::ac_automaton_matcher::{ACAutomaton, new_ac_automaton};
 use super::matchers::RegexMatcher;
 use super::strmatcher::{IndexMatcher, MatcherEntry, Type};
 
@@ -197,11 +197,11 @@ impl MphMatcherGroup {
             result.push(1);
             return result;
         }
-        if let Some(ac) = self.ac.as_ref() {
-            if ac.match_(pattern) {
-                result.push(1);
-                return result;
-            }
+        if let Some(ac) = self.ac.as_ref()
+            && ac.match_(pattern)
+        {
+            result.push(1);
+            return result;
         }
         for e in &self.other_matchers {
             if e.m.match_(pattern) {
@@ -225,11 +225,7 @@ struct IndexBucket {
 }
 
 const fn next_pow2(v: usize) -> usize {
-    if v <= 1 {
-        1
-    } else {
-        (v + 1).next_power_of_two()
-    }
+    if v <= 1 { 1 } else { (v + 1).next_power_of_two() }
 }
 
 /// Hashes the bytes the argument refers to, so the length and the contents are all this needs.

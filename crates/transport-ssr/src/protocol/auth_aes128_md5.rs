@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use crate::tools::crypto::{hmac_md5, md5_sum};
 
-use super::auth_aes128_sha1::{new_auth_aes128, AuthAES128Function};
+use super::auth_aes128_sha1::{AuthAES128Function, new_auth_aes128};
 use super::base::{AuthData, Base, UserData};
-use super::protocol::{register, Protocol, ProtocolList};
+use super::protocol::{Protocol, ProtocolList, register};
 
 /// the `init` registering `auth_aes128_md5`.
 pub(crate) fn init(list: &mut ProtocolList) {

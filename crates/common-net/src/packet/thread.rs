@@ -8,7 +8,7 @@ use tokio::sync::Mutex;
 use murmur_std_compat::net::{Addr, PacketConn};
 
 use super::packet::{
-    new_enhance_packet_conn, EnhancePacketConn, ReaderWithUpstream, WaitReadFrom, WithUpstream, WriterWithUpstream,
+    EnhancePacketConn, ReaderWithUpstream, WaitReadFrom, WithUpstream, WriterWithUpstream, new_enhance_packet_conn,
 };
 
 pub(crate) struct ThreadSafePacketConn {

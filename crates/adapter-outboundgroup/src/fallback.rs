@@ -1,12 +1,12 @@
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
 
-use murmur_common::utils::ranges::{new_unsigned_ranges, IntRanges};
+use murmur_common::utils::ranges::{IntRanges, new_unsigned_ranges};
 use murmur_common_callback::callback::new_first_write_call_back_conn;
 use murmur_constant::adapters::{
     AdapterType, Conn as CConn, PacketConn as CPacketConn, Proxy, ProxyAdapter as CProxyAdapter, ProxyInfo,
@@ -16,7 +16,7 @@ use murmur_constant::provider::interface::ProxyProvider;
 
 use super::groupbase::{GroupBase, GroupBaseOption};
 use super::parser::GroupCommonOption;
-use super::util::{need_handshake, ProxyGroup, SelectAble};
+use super::util::{ProxyGroup, SelectAble, need_handshake};
 
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct FallbackOption {}

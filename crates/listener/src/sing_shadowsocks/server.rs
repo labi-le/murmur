@@ -28,10 +28,10 @@
 //! empty listener with `cipher`/`handler` both `None`, matching the service-present
 //! guard), the same precedent `listener::shadowsocks::tcp` already sets for its sibling file.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use arc_swap::ArcSwapOption;
 use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
@@ -39,11 +39,11 @@ use tokio_util::sync::CancellationToken;
 use crate::jls::listener as jls;
 use crate::shadowsocks::utils::Packet;
 use crate::shadowtls::listener as shadowtls;
-use murmur_adapter_inbound::addition::{with_in_name, with_in_user, with_special_rules, Addition};
+use murmur_adapter_inbound::addition::{Addition, with_in_name, with_in_user, with_special_rules};
 use murmur_adapter_inbound::packet::new_packet;
 use murmur_common::sockopt::reuse_common::raw_conn_reuseaddr;
 use murmur_common_net::io::{
-    close_stream, Acceptor, Datagram, DatagramAsOldPacketConn, OldConnAsStream, Stream, StreamAsOldConn,
+    Acceptor, Datagram, DatagramAsOldPacketConn, OldConnAsStream, Stream, StreamAsOldConn, close_stream,
 };
 use murmur_common_net::packet::packet::EnhancePacketConn;
 use murmur_common_net::packet_file::new_enhance_packet_conn;
@@ -53,13 +53,13 @@ use murmur_constant::metadata::Type;
 use murmur_constant::tunnel::Tunnel;
 use murmur_listener_config::shadowsocks::ShadowsocksServer;
 use murmur_listener_sing::sing::{
-    new_listener_handler, ListenerConfig as SingListenerConfig, ListenerHandler, UDP_TIMEOUT,
+    ListenerConfig as SingListenerConfig, ListenerHandler, UDP_TIMEOUT, new_listener_handler,
 };
 use murmur_log::warnln;
 use murmur_std_compat::net::{Addr, Conn as NetConn, PacketConn as NetPacketConn, TcpAddr};
 use murmur_transport::socks5::socks5;
 use murmur_transport_kcptun::server::{HandlerFn as KcptunHandlerFn, Server as KcptunServer};
-use murmur_transport_shadowsocks::core::cipher::{pick_cipher, Cipher};
+use murmur_transport_shadowsocks::core::cipher::{Cipher, pick_cipher};
 use murmur_transport_shadowsocks::shadowaead_2022::server as ss2022_server;
 use murmur_transport_simple_obfs::http_server::new_http_obfs_server;
 use murmur_transport_simple_obfs::tls_server::new_tls_obfs_server;
@@ -268,10 +268,10 @@ pub async fn new(
         if udp_enabled {
             let dg: Arc<dyn Datagram> = Arc::from(lc.listen_packet(&CancellationToken::new(), "udp", addr).await?);
 
-            if let Some(socket) = dg.as_socket() {
-                if let Err(err) = raw_conn_reuseaddr(&*socket) {
-                    warnln!("Failed to Reuse UDP Address: {err}");
-                }
+            if let Some(socket) = dg.as_socket()
+                && let Err(err) = raw_conn_reuseaddr(&*socket)
+            {
+                warnln!("Failed to Reuse UDP Address: {err}");
             }
 
             udp_listeners.push(Arc::clone(&dg));
@@ -565,11 +565,12 @@ fn handle_socks_udp(
 }
 
 pub fn handle_shadow_socks(conn: Box<dyn Stream>, tunnel: Arc<dyn Tunnel>, additions: Vec<Addition>) -> bool {
-    if let Some(listener) = LISTENER.load_full() {
-        if listener.cipher.is_some() && listener.handler.is_some() {
-            tokio::spawn(async move { listener.handle_conn(conn, &additions).await });
-            return true;
-        }
+    if let Some(listener) = LISTENER.load_full()
+        && listener.cipher.is_some()
+        && listener.handler.is_some()
+    {
+        tokio::spawn(async move { listener.handle_conn(conn, &additions).await });
+        return true;
     }
     crate::shadowsocks::tcp::handle_shadow_socks(conn, tunnel, additions)
 }

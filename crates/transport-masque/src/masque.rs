@@ -454,8 +454,8 @@ pub fn generate_cert_at(
     not_before: chrono::DateTime<chrono::Utc>,
 ) -> anyhow::Result<Vec<Vec<u8>>> {
     use murmur_component_ca::keypair::{
-        concat, der_bit_string, der_explicit, der_integer, der_oid, der_sequence, der_utc_time, OID_ECDSA_WITH_SHA256,
-        OID_EC_PUBLIC_KEY, OID_PRIME256V1,
+        OID_EC_PUBLIC_KEY, OID_ECDSA_WITH_SHA256, OID_PRIME256V1, concat, der_bit_string, der_explicit, der_integer,
+        der_oid, der_sequence, der_utc_time,
     };
     use p256::ecdsa::signature::Signer as _;
 
@@ -536,15 +536,18 @@ pub mod uritemplate {
         if expression.is_empty() {
             return Err("empty expression".to_owned());
         }
-        let mut vars = expression;
-        if let Some(c) = expression.chars().next() {
-            if !c.is_ascii_alphanumeric() && c != '_' && c != '%' {
-                if !"+#./;?&=,!@|".contains(c) {
-                    return Err(format!("invalid operator {c:?}"));
-                }
-                vars = expression.strip_prefix(c).unwrap_or(expression);
+        let vars = if let Some(c) = expression.chars().next()
+            && !c.is_ascii_alphanumeric()
+            && c != '_'
+            && c != '%'
+        {
+            if !"+#./;?&=,!@|".contains(c) {
+                return Err(format!("invalid operator {c:?}"));
             }
-        }
+            expression.strip_prefix(c).unwrap_or(expression)
+        } else {
+            expression
+        };
         if vars.is_empty() {
             return Err("empty variable list".to_owned());
         }
@@ -637,16 +640,10 @@ pub mod quicvarint {
         let length = 1usize << (first >> 6);
         let mut value = u64::from(first & 0x3f);
         for _ in 1..length {
-            let byte =
-                reader.read_byte().await.map_err(
-                    |err| {
-                        if err.is::<Eof>() {
-                            anyhow!("unexpected EOF")
-                        } else {
-                            err
-                        }
-                    },
-                )?;
+            let byte = reader
+                .read_byte()
+                .await
+                .map_err(|err| if err.is::<Eof>() { anyhow!("unexpected EOF") } else { err })?;
             value = (value << 8) | u64::from(byte);
         }
         Ok(value)
@@ -1109,10 +1106,10 @@ pub mod connectip {
 
         // We don't necessarily assign any addresses to the peer. In the Remote Access VPN use case
         // (RFC 9484, section 8.1) the client accepts incoming traffic from all IPs.
-        if let Some(peer_addresses) = &peer_addresses {
-            if !peer_addresses.iter().any(|prefix| prefix.contains(&src)) {
-                return Err(anyhow!("connect-ip: datagram source address not allowed: {src}"));
-            }
+        if let Some(peer_addresses) = &peer_addresses
+            && !peer_addresses.iter().any(|prefix| prefix.contains(&src))
+        {
+            return Err(anyhow!("connect-ip: datagram source address not allowed: {src}"));
         }
 
         // The destination IP address is valid if it is within one of the ranges assigned to us, or
@@ -1325,16 +1322,10 @@ pub mod connectip {
             let length = 1usize << (first >> 6);
             let mut value = u64::from(first & 0x3f);
             for _ in 1..length {
-                let byte =
-                    self.read_byte().await.map_err(
-                        |err| {
-                            if err.is::<Eof>() {
-                                anyhow!("unexpected EOF")
-                            } else {
-                                err
-                            }
-                        },
-                    )?;
+                let byte = self
+                    .read_byte()
+                    .await
+                    .map_err(|err| if err.is::<Eof>() { anyhow!("unexpected EOF") } else { err })?;
                 value = (value << 8) | u64::from(byte);
             }
             Ok(value)
@@ -1514,11 +1505,11 @@ pub mod h3 {
     use bytes::Bytes;
     use parking_lot::Mutex;
     use quinn::{RecvStream, SendStream, VarInt};
-    use tokio::sync::{mpsc, Notify};
+    use tokio::sync::{Notify, mpsc};
     use tokio_util::sync::CancellationToken;
 
-    use super::quicvarint::{self, Eof};
     use super::HttpResponse;
+    use super::quicvarint::{self, Eof};
 
     pub const H3_NO_ERROR: u32 = 0x100;
     pub const H3_GENERAL_PROTOCOL_ERROR: u32 = 0x101;
@@ -3145,7 +3136,7 @@ pub mod h3 {
 
         use super::qpack;
         use super::*;
-        use crate::masque::{generate_cert, prepare_tls_config, EcdsaPrivateKey, EcdsaPublicKey, NEXT_PROTO_H3};
+        use crate::masque::{EcdsaPrivateKey, EcdsaPublicKey, NEXT_PROTO_H3, generate_cert, prepare_tls_config};
 
         /// A loopback round trip takes milliseconds; this only has to be short enough that a missing
         /// frame bound fails the test instead of hanging the suite.
@@ -3982,7 +3973,7 @@ mod tests {
     #[test]
     fn certificate_spki_returns_none_for_a_zero_length_public_key_bit_string() {
         use murmur_component_ca::keypair::{
-            concat, der_integer, der_oid, der_sequence, OID_EC_PUBLIC_KEY, OID_PRIME256V1,
+            OID_EC_PUBLIC_KEY, OID_PRIME256V1, concat, der_integer, der_oid, der_sequence,
         };
 
         let algorithm = der_sequence(&concat(&[der_oid(OID_EC_PUBLIC_KEY), der_oid(OID_PRIME256V1)]));
@@ -4022,7 +4013,7 @@ mod tests {
     /// P-521.
     #[test]
     fn parse_spki_rejects_off_curve_points_for_every_supported_curve() {
-        use murmur_component_ca::keypair::{concat, der_bit_string, der_oid, der_sequence, OID_EC_PUBLIC_KEY};
+        use murmur_component_ca::keypair::{OID_EC_PUBLIC_KEY, concat, der_bit_string, der_oid, der_sequence};
 
         let p384_secret = random_p384_secret_key();
         let p384_point =
@@ -4047,7 +4038,7 @@ mod tests {
     /// neighbourhood), so it must be rejected outright rather than admitted unvalidated.
     #[test]
     fn parse_spki_rejects_p224_outright() {
-        use murmur_component_ca::keypair::{concat, der_bit_string, der_oid, der_sequence, OID_EC_PUBLIC_KEY};
+        use murmur_component_ca::keypair::{OID_EC_PUBLIC_KEY, concat, der_bit_string, der_oid, der_sequence};
 
         let oid_named_curve_p224 = [0x2b, 0x81, 0x04, 0x00, 0x21];
         let algorithm = der_sequence(&concat(&[der_oid(OID_EC_PUBLIC_KEY), der_oid(&oid_named_curve_p224)]));
@@ -4063,7 +4054,7 @@ mod tests {
     #[test]
     fn parse_spki_accepts_trailing_elements() {
         use murmur_component_ca::keypair::{
-            concat, der_bit_string, der_oid, der_sequence, OID_EC_PUBLIC_KEY, OID_PRIME256V1,
+            OID_EC_PUBLIC_KEY, OID_PRIME256V1, concat, der_bit_string, der_oid, der_sequence,
         };
 
         let key_pair = generate_test_key_pair();
@@ -4121,7 +4112,7 @@ mod tests {
     /// point.
     #[test]
     fn parse_spki_accepts_a_non_zero_unused_bits_count() {
-        use murmur_component_ca::keypair::{concat, der_oid, der_sequence, OID_EC_PUBLIC_KEY, OID_PRIME256V1};
+        use murmur_component_ca::keypair::{OID_EC_PUBLIC_KEY, OID_PRIME256V1, concat, der_oid, der_sequence};
 
         let key_pair = generate_test_key_pair();
         let point = &key_pair.public_key_point;
@@ -4156,10 +4147,22 @@ mod tests {
             "049eda859639d864d158792656a86db2d69f95a29d9941f2adb2747d7c975160a5201622b4eb5c850f234cc537b3aed3feaec2db95f75bf51da206ce526d48f29e",
         );
         let accepted = [
-            (1u8, "3059301306072a8648ce3d020106082a8648ce3d030107034201093db50b2c73b0c9a2b0f24cad50db65ad3f2b453b3283e55b64e8faf92ea2c14a402c4569d6b90a1e46998a6f675da7fd5d85b72beeb7ea3b440d9ca4da91e53c"),
-            (2u8, "3059301306072a8648ce3d020106082a8648ce3d030107034202127b6a1658e761934561e4995aa1b6cb5a7e568a766507cab6c9d1f5f25d45829480588ad3ad72143c8d3314decebb4ffabb0b6e57dd6fd476881b3949b523ca78"),
-            (3u8, "3059301306072a8648ce3d020106082a8648ce3d03010703420324f6d42cb1cec3268ac3c932b5436d96b4fcad14ecca0f956d93a3ebe4ba8b052900b115a75ae428791a6629bd9d769ff57616dcafbadfa8ed103672936a4794f0"),
-            (5u8, "3059301306072a8648ce3d020106082a8648ce3d03010703420593db50b2c73b0c9a2b0f24cad50db65ad3f2b453b3283e55b64e8faf92ea2c14a402c4569d6b90a1e46998a6f675da7fd5d85b72beeb7ea3b440d9ca4da91e53c0"),
+            (
+                1u8,
+                "3059301306072a8648ce3d020106082a8648ce3d030107034201093db50b2c73b0c9a2b0f24cad50db65ad3f2b453b3283e55b64e8faf92ea2c14a402c4569d6b90a1e46998a6f675da7fd5d85b72beeb7ea3b440d9ca4da91e53c",
+            ),
+            (
+                2u8,
+                "3059301306072a8648ce3d020106082a8648ce3d030107034202127b6a1658e761934561e4995aa1b6cb5a7e568a766507cab6c9d1f5f25d45829480588ad3ad72143c8d3314decebb4ffabb0b6e57dd6fd476881b3949b523ca78",
+            ),
+            (
+                3u8,
+                "3059301306072a8648ce3d020106082a8648ce3d03010703420324f6d42cb1cec3268ac3c932b5436d96b4fcad14ecca0f956d93a3ebe4ba8b052900b115a75ae428791a6629bd9d769ff57616dcafbadfa8ed103672936a4794f0",
+            ),
+            (
+                5u8,
+                "3059301306072a8648ce3d020106082a8648ce3d03010703420593db50b2c73b0c9a2b0f24cad50db65ad3f2b453b3283e55b64e8faf92ea2c14a402c4569d6b90a1e46998a6f675da7fd5d85b72beeb7ea3b440d9ca4da91e53c0",
+            ),
         ];
         for (unused_bits, spki_hex) in accepted {
             let spki = hex_decode(spki_hex);

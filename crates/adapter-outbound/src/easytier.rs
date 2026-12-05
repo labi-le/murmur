@@ -18,7 +18,7 @@ use std::path::Path as StdPath;
 use std::sync::{Arc, LazyLock, Weak};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use hickory_proto::op::{Message, MessageType, OpCode, ResponseCode};
 use hickory_proto::rr::rdata::{A, PTR};
@@ -32,14 +32,14 @@ use tokio_util::sync::CancellationToken;
 use murmur_component::dialer::dialer::new_dialer;
 use murmur_component::resolver::resolver::{lookup_ipv4_with_resolver, proxy_server_host_resolver};
 use murmur_component_easytier::overlay::{
-    ipv4_from_uint32, is_magic_dns, lookup_overlay_host, lookup_overlay_ptr, normalize_zone, parse_node_ipv4,
-    parse_ptr_ipv4, Node,
+    Node, ipv4_from_uint32, is_magic_dns, lookup_overlay_host, lookup_overlay_ptr, normalize_zone, parse_node_ipv4,
+    parse_ptr_ipv4,
 };
 use murmur_component_easytier::platform;
 use murmur_component_easytier::toml;
 use murmur_constant::adapters::AdapterType;
 use murmur_constant::adapters::{
-    Conn as CConn, PacketConn as CPacketConn, ProxyAdapter as CProxyAdapter, ProxyInfo, DEFAULT_TCP_TIMEOUT,
+    Conn as CConn, DEFAULT_TCP_TIMEOUT, PacketConn as CPacketConn, ProxyAdapter as CProxyAdapter, ProxyInfo,
 };
 use murmur_constant::metadata::Metadata;
 use murmur_constant::path::PATH;
@@ -48,7 +48,7 @@ use murmur_dns::resolver::DnsClient;
 use murmur_easytier::host::{self, State};
 use murmur_log::{debugln, infoln, warnln};
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
 
 const EASY_TIER_DEFAULT_STATE_DIR: &str = "easytier";
 const EASY_TIER_INSTANCE_ID_FILE: &str = "instance_id";
@@ -512,20 +512,22 @@ impl EasyTier {
             let mut state = self.state.lock();
             (state.instance.take(), state.host.take())
         };
-        let mut err = None;
-        if let Some(instance) = instance {
-            if let Err(e) = close_bounded(instance.close(&ctx), deadline).await {
-                err = Some(e);
-            }
-        }
-        if let Some(host) = host {
-            if let Err(e) = close_bounded(host.close(&ctx), deadline).await {
-                if err.is_none() {
-                    err = Some(e);
-                }
-            }
-        }
-        err.map_or(Ok(()), Err)
+        let instance_err = if let Some(instance) = instance
+            && let Err(e) = close_bounded(instance.close(&ctx), deadline).await
+        {
+            Some(e)
+        } else {
+            None
+        };
+        let host_err = if let Some(host) = host
+            && let Err(e) = close_bounded(host.close(&ctx), deadline).await
+            && instance_err.is_none()
+        {
+            Some(e)
+        } else {
+            None
+        };
+        instance_err.or(host_err).map_or(Ok(()), Err)
     }
 }
 

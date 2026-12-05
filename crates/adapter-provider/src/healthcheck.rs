@@ -18,7 +18,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use murmur_common::atomic::value::TypedValue;
-use murmur_common::singledo::singledo::{new_single, Single};
+use murmur_common::singledo::singledo::{Single, new_single};
 use murmur_common::utils::ranges::IntRanges;
 use murmur_common::utils::uuid::new_uuid_v4;
 use murmur_constant::adapters::Proxy;
@@ -210,10 +210,10 @@ impl HealthCheck {
 
         let proxies = self.proxies.read().clone();
         for proxy in proxies {
-            if let Some(filter_reg) = &filter_reg {
-                if !filter_reg.is_match(&proxy.name()).unwrap_or(false) {
-                    continue;
-                }
+            if let Some(filter_reg) = &filter_reg
+                && !filter_reg.is_match(&proxy.name()).unwrap_or(false)
+            {
+                continue;
             }
 
             let Ok(permit) = Arc::clone(semaphore).acquire_owned().await else { return };
@@ -303,14 +303,14 @@ pub fn new_health_check(
 mod tests {
     use std::collections::HashMap;
     use std::net::Ipv4Addr;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
 
     use async_trait::async_trait;
     use murmur_adapter::adapter::Proxy as AdapterProxy;
     use murmur_adapter_outbound::direct::new_direct;
-    use murmur_common::utils::ranges::{new_unsigned_ranges, IntRanges};
+    use murmur_common::utils::ranges::{IntRanges, new_unsigned_ranges};
     use murmur_constant::adapters::{
         AdapterType, Conn, DelayHistory, PacketConn, Proxy, ProxyAdapter, ProxyInfo, ProxyState,
     };

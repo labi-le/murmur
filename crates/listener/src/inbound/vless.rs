@@ -4,7 +4,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 
-use crate::inbound::base::{config_equal, option_to_string, upcast_config, Base, BaseOption};
+use crate::inbound::base::{Base, BaseOption, config_equal, option_to_string, upcast_config};
 use crate::inbound::jls::JLSConfig;
 use crate::inbound::mux::MuxOption;
 use crate::inbound::restls::ResTLS;
@@ -207,8 +207,8 @@ mod tests {
     use murmur_adapter_outbound::vmess::{GrpcOptions as OutboundGrpcOptions, WsOptions};
     use murmur_constant::adapters::ProxyAdapter;
     use murmur_testsupport::{
-        ech_config_base64, ech_key_pem, tls_auth_certificate, tls_auth_private_key, tls_certificate, tls_fingerprint,
-        tls_private_key, HttpTestTunnel, USER_UUID,
+        HttpTestTunnel, USER_UUID, ech_config_base64, ech_key_pem, tls_auth_certificate, tls_auth_private_key,
+        tls_certificate, tls_fingerprint, tls_private_key,
     };
     use murmur_transport_vless::encryption::key::{gen_mlkem768, gen_x25519};
 

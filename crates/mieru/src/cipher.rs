@@ -51,11 +51,7 @@ pub fn hash_password(raw_password: &[u8], unique_value: &[u8]) -> [u8; 32] {
 fn round_to_interval(unix_seconds: i64, interval_secs: i64) -> i64 {
     let q = unix_seconds.div_euclid(interval_secs);
     let r = unix_seconds.rem_euclid(interval_secs);
-    if r * 2 >= interval_secs {
-        (q + 1) * interval_secs
-    } else {
-        q * interval_secs
-    }
+    if r * 2 >= interval_secs { (q + 1) * interval_secs } else { q * interval_secs }
 }
 
 fn salt_from_time(t: SystemTime) -> [[u8; 32]; 3] {

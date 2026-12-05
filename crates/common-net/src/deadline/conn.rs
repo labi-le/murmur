@@ -79,7 +79,7 @@ impl AsyncRead for Conn {
             Poll::Pending => {
                 let ready = {
                     // A stale generation drops the cached waiter, which the insert below rebuilds.
-                    if !matches!(&this.read_cancel, Some((gen, _)) if *gen == generation) {
+                    if !matches!(&this.read_cancel, Some((cached, _)) if *cached == generation) {
                         this.read_cancel = None;
                     }
                     let (_, cancel) =

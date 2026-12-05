@@ -48,11 +48,7 @@ pub(crate) mod test_support {
     }
 
     pub(crate) async fn lock_tunnel_state() -> Option<tokio::sync::MutexGuard<'static, ()>> {
-        if TUNNEL_STATE_LOCK_HELD.try_with(|()| ()).is_ok() {
-            None
-        } else {
-            Some(TUNNEL_STATE_LOCK.lock().await)
-        }
+        if TUNNEL_STATE_LOCK_HELD.try_with(|()| ()).is_ok() { None } else { Some(TUNNEL_STATE_LOCK.lock().await) }
     }
 
     #[cfg(not(feature = "extra-protocols"))]

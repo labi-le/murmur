@@ -1,16 +1,16 @@
 use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 use super::anet::is_force_anet;
 use super::netlink_android::{
-    netlink_rib, parse_netlink_message, parse_netlink_route_attr, NetlinkMessage, NetlinkRouteAttr, IFA_ADDRESS,
-    IFA_LOCAL, NLMSG_DONE, RTM_GETADDR, RTM_NEWADDR, SIZEOF_IFADDRMSG,
+    IFA_ADDRESS, IFA_LOCAL, NLMSG_DONE, NetlinkMessage, NetlinkRouteAttr, RTM_GETADDR, RTM_NEWADDR, SIZEOF_IFADDRMSG,
+    netlink_rib, parse_netlink_message, parse_netlink_route_attr,
 };
 use super::{
-    cidr_mask, index_to_name, name_to_flags, name_to_mtu, net_interface_addrs, net_interface_addrs_of,
-    net_interface_by_index, net_interface_by_name, net_interfaces, HardwareAddr, IPMask, IPNet, Interface, OpError,
+    HardwareAddr, IPMask, IPNet, Interface, OpError, cidr_mask, index_to_name, name_to_flags, name_to_mtu,
+    net_interface_addrs, net_interface_addrs_of, net_interface_by_index, net_interface_by_name, net_interfaces,
 };
 use murmur_std_compat::net::Addr;
 

@@ -7,7 +7,7 @@ use ipnet::IpNet;
 use murmur_constant::metadata::Metadata;
 use murmur_constant::rule::{Rule, RuleMatchHelper, RuleType};
 
-use super::base::{err_payload, Base};
+use super::base::{Base, err_payload};
 
 fn ip_as_slice(ip: IpAddr) -> Vec<u8> {
     match ip {
@@ -29,18 +29,15 @@ pub struct IPSuffix {
 
 impl Rule for IPSuffix {
     fn rule_type(&self) -> RuleType {
-        if self.is_source_ip {
-            RuleType::SRC_IP_SUFFIX
-        } else {
-            RuleType::IP_SUFFIX
-        }
+        if self.is_source_ip { RuleType::SRC_IP_SUFFIX } else { RuleType::IP_SUFFIX }
     }
 
     fn match_(&self, metadata: &mut Metadata, helper: &RuleMatchHelper) -> (bool, Cow<'_, str>) {
-        if !self.no_resolve_ip && !self.is_source_ip {
-            if let Some(f) = &helper.resolve_ip {
-                f(metadata);
-            }
+        if !self.no_resolve_ip
+            && !self.is_source_ip
+            && let Some(f) = &helper.resolve_ip
+        {
+            f(metadata);
         }
 
         let ip = if self.is_source_ip { metadata.src_ip } else { metadata.dst_ip };

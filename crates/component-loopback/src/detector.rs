@@ -11,7 +11,7 @@ use std::sync::{Arc, LazyLock};
 use anyhow::Result;
 
 use murmur_common::xsync::map::{ComputeOp, Map, MapKey};
-use murmur_common_callback::close_callback::{new_close_callback_conn, new_close_callback_packet_conn, CloseFunc};
+use murmur_common_callback::close_callback::{CloseFunc, new_close_callback_conn, new_close_callback_packet_conn};
 use murmur_component::iface::iface::is_local_ip;
 use murmur_constant::adapters::{Conn as ConstantConn, PacketConn as ConstantPacketConn};
 use murmur_constant::metadata::{Metadata, NetWork, Type};

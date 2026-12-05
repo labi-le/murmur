@@ -48,7 +48,8 @@
 //!
 //! The engine refuses to build a `Device` unless `TS_RS_EXPERIMENT=this_is_unstable_software` is in
 //! the process environment (`check_magic_env`, the acknowledgment the crate requires of linked
-//! code). `init` and `Tailscale::new` set it.
+//! code). `init` sets it, and `crates/murmur/src/main.rs` calls `init` before the async runtime
+//! starts.
 //!
 //! `new_conn` takes the adapter by borrow, so `dial_context` needs no self-`Arc`;
 //! `listen_packet_context` retains the adapter via `new_packet_conn`, so `self_weak: Weak<Self>` +
@@ -67,7 +68,7 @@ use std::sync::{Arc, Once, Weak};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use futures::future::BoxFuture;
 use hickory_proto::op::Message;
@@ -80,7 +81,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_util::sync::CancellationToken;
 
 use murmur_component::dialer::dialer::new_dialer;
-use murmur_component::dialer::options::{with_net_dialer, with_resolver, NetDialerFunc, Option as DialerOption};
+use murmur_component::dialer::options::{NetDialerFunc, Option as DialerOption, with_net_dialer, with_resolver};
 use murmur_component::resolver::resolver::SharedResolver;
 use murmur_constant::adapters::AdapterType;
 use murmur_constant::adapters::{
@@ -93,7 +94,7 @@ use murmur_dns::resolver::{DnsClient, Resolver};
 use murmur_dns::tailscale::register_tailscale_dns_client;
 use murmur_log::warnln;
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
 use super::util::resolve_ip_with_resolver;
 
 /// The acknowledgment the engine requires in the process environment before it will build a node.
@@ -183,16 +184,23 @@ pub fn init() {
 
 /// Satisfy the engine's `TS_RS_EXPERIMENT` gate. The crate's own tests and examples set the same
 /// variable from the outside; here the linked code does it, as `SECURITY.md` requires of an embedder.
+///
+/// Call this before the process spawns threads that touch the environment: `std::env::set_var` is
+/// unsafe once it is shared. `crates/murmur/src/main.rs` calls it in `fn main` before the
+/// `#[tokio::main]` runtime exists; tests call it at the start of a nextest process-per-test.
+#[allow(unsafe_code)]
 fn acknowledge_engine() {
     if std::env::var(ENGINE_GATE_VAR).as_deref() != Ok(ENGINE_GATE_VALUE) {
-        std::env::set_var(ENGINE_GATE_VAR, ENGINE_GATE_VALUE);
+        // SAFETY: the only caller runs at process start — `main` before the runtime creates its
+        // worker threads, or a test before its own runtime reads the environment.
+        unsafe {
+            std::env::set_var(ENGINE_GATE_VAR, ENGINE_GATE_VALUE);
+        }
     }
 }
 
 impl Tailscale {
     pub fn new(mut option: TailscaleOption) -> Result<Arc<Self>> {
-        acknowledge_engine();
-
         if option.state_dir.is_empty() {
             "tailscale".clone_into(&mut option.state_dir);
         }
@@ -475,11 +483,7 @@ pub(crate) fn tailscale_exit_node_needs_status(option: &TailscaleOption) -> bool
 /// The server fields are plain strings where the empty value means "engine default"; the engine
 /// spells the same thing as `None`.
 fn non_empty(value: &str) -> Option<String> {
-    if value.is_empty() {
-        None
-    } else {
-        Some(value.to_owned())
-    }
+    if value.is_empty() { None } else { Some(value.to_owned()) }
 }
 
 /// The engine dials its own underlay, so these server options (which reached it through the system
@@ -549,11 +553,7 @@ fn dns_name_of(display_name: &str, suffix: Option<&str>) -> String {
             && name.get(dot + 1..).is_some_and(|rest| rest.eq_ignore_ascii_case(suffix))
             && name.get(dot) == Some(&b'.')
     });
-    if is_fqdn {
-        format!("{display_name}.")
-    } else {
-        display_name.to_owned()
-    }
+    if is_fqdn { format!("{display_name}.") } else { display_name.to_owned() }
 }
 
 /// Map an engine error into this adapter's error type. The engine error is returned unchanged;
@@ -852,10 +852,10 @@ mod ipn {
     pub(super) type ExitNodeExpression = String;
 
     pub(super) fn parse_auto_exit_node_string(s: &str) -> (ExitNodeExpression, bool) {
-        if let Some(expr) = s.strip_prefix(AUTO_EXIT_NODE_PREFIX) {
-            if !expr.is_empty() {
-                return (expr.to_owned(), true);
-            }
+        if let Some(expr) = s.strip_prefix(AUTO_EXIT_NODE_PREFIX)
+            && !expr.is_empty()
+        {
+            return (expr.to_owned(), true);
         }
         (String::new(), false)
     }
@@ -958,11 +958,7 @@ mod ipn {
             }
             1 => {
                 let ip = ip.ok_or(ExitNodeError::InvalidArgument)?;
-                if is_remote_ip(st, ip) {
-                    Ok(ip)
-                } else {
-                    Err(ExitNodeError::LocalIp { host_or_ip: s.to_owned() })
-                }
+                if is_remote_ip(st, ip) { Ok(ip) } else { Err(ExitNodeError::LocalIp { host_or_ip: s.to_owned() }) }
             }
             _ => Err(ExitNodeError::Message(format!("ambiguous exit node name {s:?}"))),
         }
@@ -996,7 +992,7 @@ mod tests {
     use std::net::{IpAddr, Ipv4Addr};
 
     use super::ipn::ipnstate::{PeerStatus, Status};
-    use super::ipn::{exit_node_ip_of_arg, ExitNodeError};
+    use super::ipn::{ExitNodeError, exit_node_ip_of_arg};
     use super::*;
     use tailscale::{Status as EngineStatus, StatusNode};
 
@@ -1017,6 +1013,13 @@ mod tests {
             magic_dns_suffix: SUFFIX.to_owned(),
             backend_state: "Running".to_owned(),
         }
+    }
+
+    /// The engine reads its gate at `Server::start`. `main` sets it before the runtime exists; a
+    /// nextest process-per-test sets it at the start of the test, before any thread reads the
+    /// environment.
+    fn enable_engine_gate() {
+        init();
     }
 
     #[test]
@@ -1199,6 +1202,7 @@ mod tests {
     /// Tailscale node needs no control connection to be built, so this runs without network access.
     #[tokio::test]
     async fn options_reach_the_engine_and_its_server_starts() {
+        enable_engine_gate();
         let option = TailscaleOption {
             name: "ts-adopt".to_owned(),
             state_dir: format!("{}/tailscale-adopt", PATH.home_dir()),
@@ -1213,7 +1217,7 @@ mod tests {
         assert_eq!(
             std::env::var(ENGINE_GATE_VAR).as_deref(),
             Ok(ENGINE_GATE_VALUE),
-            "the engine's experiment gate was satisfied by this adapter"
+            "the engine's experiment gate is satisfied",
         );
 
         let server = adapter.engine_server().expect("server");
@@ -1228,6 +1232,7 @@ mod tests {
     /// so the adapter must say exactly that instead of starting without the pref applied.
     #[tokio::test]
     async fn an_auto_exit_node_fails_closed_on_the_missing_engine_pref() {
+        enable_engine_gate();
         let option = TailscaleOption {
             name: "ts-auto".to_owned(),
             state_dir: format!("{}/tailscale-auto-exit-node", PATH.home_dir()),

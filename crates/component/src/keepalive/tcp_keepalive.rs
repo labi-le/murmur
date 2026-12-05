@@ -1,4 +1,4 @@
-use murmur_common::atomic::type_::{new_bool, new_int64, Bool, Int64};
+use murmur_common::atomic::type_::{Bool, Int64, new_bool, new_int64};
 use murmur_common::time::TimeDuration;
 
 use super::tcp_keepalive_config::{KeepAliveFields, TcpConn};

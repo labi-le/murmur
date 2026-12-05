@@ -8,12 +8,12 @@
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use chacha20poly1305::aead::{Aead as _, Payload};
 use chacha20poly1305::{KeyInit as _, XChaCha20Poly1305};
 use subtle::ConstantTimeEq;
 
-use crate::crypto::{mac, mac1_key, mac2_key, HASH_SIZE, MAC_SIZE};
+use crate::crypto::{HASH_SIZE, MAC_SIZE, mac, mac1_key, mac2_key};
 use crate::handshake::TYPE_COOKIE_REPLY;
 
 pub const MESSAGE_COOKIE_REPLY_SIZE: usize = 64;

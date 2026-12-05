@@ -5,8 +5,8 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 
 use crate::http::server as http_server;
-use crate::inbound::auth::{get_auth_store, AuthUsers};
-use crate::inbound::base::{config_equal, option_to_string, upcast_config, Base, BaseOption};
+use crate::inbound::auth::{AuthUsers, get_auth_store};
+use crate::inbound::base::{Base, BaseOption, config_equal, option_to_string, upcast_config};
 use murmur_constant::listener::{InboundConfig, InboundListener};
 use murmur_constant::tunnel::Tunnel;
 use murmur_listener_config::auth::AuthServer;

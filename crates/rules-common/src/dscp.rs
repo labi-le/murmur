@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use anyhow::anyhow;
 
-use murmur_common::utils::ranges::{new_unsigned_ranges, IntRanges};
+use murmur_common::utils::ranges::{IntRanges, new_unsigned_ranges};
 use murmur_constant::metadata::Metadata;
 use murmur_constant::rule::{Rule, RuleMatchHelper, RuleType};
 

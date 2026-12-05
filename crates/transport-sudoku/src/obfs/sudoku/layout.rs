@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use std::collections::HashSet;
 
 #[derive(Debug)]
@@ -192,15 +192,15 @@ fn new_custom_layout(pattern: &str) -> Result<ByteLayout> {
         if let Some(bit) = drop_x.and_then(|index| x_bits.get(index)) {
             out &= !(1u8 << *bit);
         }
-        if (val & 0x02) != 0 {
-            if let Some(bit) = p_bits.first() {
-                out |= 1u8 << *bit;
-            }
+        if (val & 0x02) != 0
+            && let Some(bit) = p_bits.first()
+        {
+            out |= 1u8 << *bit;
         }
-        if (val & 0x01) != 0 {
-            if let Some(bit) = p_bits.get(1) {
-                out |= 1u8 << *bit;
-            }
+        if (val & 0x01) != 0
+            && let Some(bit) = p_bits.get(1)
+        {
+            out |= 1u8 << *bit;
         }
         for (shift, bit) in (0..4u8).rev().zip(v_bits.iter()) {
             if (pos >> shift) & 0x01 == 1 {
@@ -250,15 +250,15 @@ fn new_custom_layout(pattern: &str) -> Result<ByteLayout> {
 
         let mut val = 0u8;
         let mut pos = 0u8;
-        if let Some(bit) = p_bits.first() {
-            if wire & (1u8 << *bit) != 0 {
-                val |= 0x02;
-            }
+        if let Some(bit) = p_bits.first()
+            && wire & (1u8 << *bit) != 0
+        {
+            val |= 0x02;
         }
-        if let Some(bit) = p_bits.get(1) {
-            if wire & (1u8 << *bit) != 0 {
-                val |= 0x01;
-            }
+        if let Some(bit) = p_bits.get(1)
+            && wire & (1u8 << *bit) != 0
+        {
+            val |= 0x01;
         }
         for (shift, bit) in (0..4u8).rev().zip(v_bits.iter()) {
             if wire & (1u8 << *bit) != 0 {

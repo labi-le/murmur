@@ -2,20 +2,20 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use bytes::{Buf as _, BufMut as _, BytesMut};
-use rand::rngs::OsRng;
 use rand::TryRngCore as _;
+use rand::rngs::OsRng;
 
 use crate::tools::buf_pool::append_rand_bytes;
 use crate::tools::crypto::{hmac_sha1, sha1_sum};
-use murmur_common_net::io::Stream;
 use murmur_common_net::EnhancePacketConn;
+use murmur_common_net::io::Stream;
 use murmur_common_pool as pool;
 use murmur_log::warnln;
 
 use super::base::{AuthData, Base, UserData};
 use super::protocol::{
-    err_auth_aes128_chksum_error, err_auth_aes128_length_error, err_auth_aes128_mac_error, get_data_length, register,
-    Protocol, ProtocolList,
+    Protocol, ProtocolList, err_auth_aes128_chksum_error, err_auth_aes128_length_error, err_auth_aes128_mac_error,
+    get_data_length, register,
 };
 use super::stream::Conn as ProtocolConn;
 
@@ -510,8 +510,8 @@ mod tests {
 
     fn check_auth_header(salt: &'static str, hmac: HmacMethod, hash_digest: HashDigestMethod) {
         use aes::cipher::{BlockCipherDecrypt as _, KeyInit as _};
-        use base64::engine::general_purpose::STANDARD;
         use base64::Engine as _;
+        use base64::engine::general_purpose::STANDARD;
 
         use murmur_transport_shadowsocks::core::cipher::kdf;
 

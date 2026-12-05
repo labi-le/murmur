@@ -1,4 +1,4 @@
-use murmur_common_pool::alloc::{new_allocator, Allocator};
+use murmur_common_pool::alloc::{Allocator, new_allocator};
 
 #[test]
 fn put_wipes_short_len_block() {

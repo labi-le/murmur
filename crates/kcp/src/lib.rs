@@ -34,4 +34,4 @@ pub use crypt::{
     AeadCrypt, AesCfbCrypt, AesGcmCrypt, Block8, BlockCrypt, BlockCrypt8, NoneCrypt, Salsa20Crypt, SimpleXorCrypt, Tea,
     Xtea,
 };
-pub use session::{new_conn4, serve_conn, Listener, UdpSession};
+pub use session::{Listener, UdpSession, new_conn4, serve_conn};

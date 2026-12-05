@@ -3,15 +3,15 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use anyhow::{anyhow, Result};
-use rand::rngs::OsRng;
+use anyhow::{Result, anyhow};
 use rand::TryRngCore;
+use rand::rngs::OsRng;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, BufReader, ReadBuf};
 
 use super::config::ProtocolConfig;
 use super::handshake_kip::KIP_HANDSHAKE_SKEW;
 use super::init::server_aead_seed;
-use super::kip::{decode_kip_client_hello_payload, read_kip_message, KIP_TYPE_CLIENT_HELLO};
+use super::kip::{KIP_TYPE_CLIENT_HELLO, decode_kip_client_hello_payload, read_kip_message};
 use super::session_keys::derive_psk_directional_bases;
 use crate::crypto::record_conn::new_record_conn;
 use crate::obfs::sudoku::conn::new_conn;
@@ -206,7 +206,7 @@ mod tests {
     use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf};
 
     use crate::config::default_config;
-    use crate::handshake::{client_handshake, read_server_session, server_handshake, SessionType};
+    use crate::handshake::{SessionType, client_handshake, read_server_session, server_handshake};
     use crate::obfs::sudoku::table::new_table_with_custom;
     use murmur_common_net::io::Stream;
 

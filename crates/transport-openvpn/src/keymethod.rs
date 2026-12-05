@@ -5,15 +5,15 @@ use std::collections::HashMap;
 use std::fmt;
 use std::fmt::Write as _;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use hmac::{Hmac, KeyInit as _, Mac as _};
 use md5::Md5;
-use rand::rngs::OsRng;
 use rand::TryRngCore as _;
+use rand::rngs::OsRng;
 use sha1::Sha1;
 
 use super::config::{
-    normalize_cipher, CIPHER_AES_256_CBC, CIPHER_AES_256_GCM, CIPHER_CHACHA20_POLY1305, COMP_LZO_YES, PROTO_TCP,
+    CIPHER_AES_256_CBC, CIPHER_AES_256_GCM, CIPHER_CHACHA20_POLY1305, COMP_LZO_YES, PROTO_TCP, normalize_cipher,
 };
 use super::packet::SessionID;
 use super::tlscrypt::clone_bytes;
@@ -349,7 +349,9 @@ pub fn install_script_options_string(proto: &str, cipher: &str, auth: &str, comp
         "128"
     };
     let (mtu, comp) = if comp_lzo == COMP_LZO_YES { ("1544", "comp-lzo,") } else { ("1550", "") };
-    format!("V4,dev-type tun,link-mtu {mtu},tun-mtu 1500,proto {proto_name},{comp}cipher {cipher},auth {auth},keysize {keysize},key-method 2,tls-client")
+    format!(
+        "V4,dev-type tun,link-mtu {mtu},tun-mtu 1500,proto {proto_name},{comp}cipher {cipher},auth {auth},keysize {keysize},key-method 2,tls-client"
+    )
 }
 
 #[expect(

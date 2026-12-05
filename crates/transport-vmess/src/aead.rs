@@ -7,8 +7,8 @@
 
 use std::io;
 
-use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::Aes128Gcm;
+use aes_gcm::aead::{Aead, Payload};
 use chacha20poly1305::ChaCha20Poly1305;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 

@@ -6,7 +6,7 @@ use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
 
 use crate::packet::Association;
-use crate::protocol::{decode_datagram, read_uint16, NetAddr};
+use crate::protocol::{NetAddr, decode_datagram, read_uint16};
 use murmur_common_net::deadline::pipe::CloseSignal;
 use murmur_quic::jls::Conn as JlsConn;
 use murmur_quic::{ApplicationErrorCode, ReceiveStream};
@@ -139,16 +139,16 @@ impl ConnState {
 
     fn feed_datagram(&self, id: u16, payload: &[u8]) {
         let mut inner = self.inner.lock();
-        if let Some(slot) = inner.recv.get(&id) {
-            if let Some(target) = slot.target.clone() {
-                drop(inner);
-                target.assoc.deliver(ReceivedPacket {
-                    data: payload.to_vec(),
-                    addr: target.net.clone(),
-                    socks_addr: target.addr.clone(),
-                });
-                return;
-            }
+        if let Some(slot) = inner.recv.get(&id)
+            && let Some(target) = slot.target.clone()
+        {
+            drop(inner);
+            target.assoc.deliver(ReceivedPacket {
+                data: payload.to_vec(),
+                addr: target.net.clone(),
+                socks_addr: target.addr.clone(),
+            });
+            return;
         }
         let slot = inner.recv.entry(id).or_insert_with(RecvSlot::new);
         if slot.pending.len() < MAX_PENDING_PACKETS_PER_ID {

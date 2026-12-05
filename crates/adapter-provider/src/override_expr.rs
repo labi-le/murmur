@@ -117,7 +117,7 @@
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use serde::de::Visitor;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use yaml_serde::value::{Tag, TaggedValue};
@@ -1242,11 +1242,7 @@ impl AssignStatement {
             let expr = self.value.clone();
             Box::new(move |old: Value| {
                 let value = eval_single(&expr, &old)?;
-                if is_no_match(&value) {
-                    Ok(old)
-                } else {
-                    Ok(value)
-                }
+                if is_no_match(&value) { Ok(old) } else { Ok(value) }
             })
         } else {
             let value = eval_single(&self.value, &root)?;
@@ -1516,11 +1512,7 @@ impl ValueExpr {
 }
 
 fn single_result(value: Value) -> Vec<Value> {
-    if is_no_match(&value) {
-        Vec::new()
-    } else {
-        vec![value]
-    }
+    if is_no_match(&value) { Vec::new() } else { vec![value] }
 }
 
 fn eval_stream(expr: &ValueExpr, input: &Value) -> Result<Vec<Value>> {
@@ -1796,11 +1788,7 @@ impl ValueUpdateExpr {
             let expr = (*self.value).clone();
             Box::new(move |old: Value| {
                 let value = eval_single(&expr, &old)?;
-                if is_no_match(&value) {
-                    Ok(old)
-                } else {
-                    Ok(value)
-                }
+                if is_no_match(&value) { Ok(old) } else { Ok(value) }
             })
         } else {
             let value = eval_single(&self.value, &root)?;
@@ -2575,10 +2563,10 @@ fn add_override_values(left: &Value, right: &Value) -> Result<Value> {
         }
         return Ok(Value::Mapping(result));
     }
-    if let Value::String(right_string) = right {
-        if is_override_scalar(left) {
-            return Ok(Value::String(format!("{}{right_string}", format_scalar(left))));
-        }
+    if let Value::String(right_string) = right
+        && is_override_scalar(left)
+    {
+        return Ok(Value::String(format!("{}{right_string}", format_scalar(left))));
     }
     evaluate_override_numbers("+", left, right)
 }
@@ -2596,10 +2584,10 @@ fn multiply_override_values(left: &Value, right: &Value) -> Result<Value> {
         };
         return Ok(Value::Mapping(merge_override_maps(left_map, right_map)));
     }
-    if matches!(left, Value::Sequence(_)) {
-        if let Value::Sequence(right_array) = right {
-            return Ok(Value::Sequence(right_array.clone()));
-        }
+    if matches!(left, Value::Sequence(_))
+        && let Value::Sequence(right_array) = right
+    {
+        return Ok(Value::Sequence(right_array.clone()));
     }
     if let Value::String(value) = left {
         let (count, integer, numeric) = override_number(right);
@@ -2703,11 +2691,7 @@ fn compare_override_sort_values(left: &Value, right: &Value) -> Result<i32> {
             Value::Sequence(_) | Value::Mapping(_) => 4,
             Value::Number(_) | Value::Tagged(_) => {
                 let (_, _, numeric) = override_number(value);
-                if numeric {
-                    2
-                } else {
-                    4
-                }
+                if numeric { 2 } else { 4 }
             }
         }
     }
@@ -2736,12 +2720,12 @@ fn compare_override_sort_values(left: &Value, right: &Value) -> Result<i32> {
 fn flatten_override_array(values: &[Value], depth: i64) -> Vec<Value> {
     let mut result = Vec::with_capacity(values.len());
     for value in values {
-        if let Value::Sequence(children) = value {
-            if depth != 0 {
-                let next_depth = if depth > 0 { depth - 1 } else { depth };
-                result.extend(flatten_override_array(children, next_depth));
-                continue;
-            }
+        if let Value::Sequence(children) = value
+            && depth != 0
+        {
+            let next_depth = if depth > 0 { depth - 1 } else { depth };
+            result.extend(flatten_override_array(children, next_depth));
+            continue;
         }
         result.push(value.clone());
     }
@@ -2886,15 +2870,7 @@ fn override_type(value: &Value) -> &'static str {
         Value::Mapping(_) => "!!map",
         Value::Number(_) | Value::Tagged(_) => {
             let (_, integer, numeric) = override_number(value);
-            if numeric {
-                if integer {
-                    "!!int"
-                } else {
-                    "!!float"
-                }
-            } else {
-                "!!unknown"
-            }
+            if numeric { if integer { "!!int" } else { "!!float" } } else { "!!unknown" }
         }
     }
 }

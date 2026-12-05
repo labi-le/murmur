@@ -28,7 +28,7 @@ pub mod camouflage;
 pub mod client;
 pub mod server;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use murmur_jls_tls::JlsUser;
 
 /// The peer credentials a JLS handshake is sealed with.
@@ -58,5 +58,5 @@ impl Config {
 
 pub mod cert;
 mod ratelimit;
-pub use cert::{new_self_signed_cert, SelfSignedCert};
-pub use ratelimit::{new_rate_limited_conn, BitRateLimiter};
+pub use cert::{SelfSignedCert, new_self_signed_cert};
+pub use ratelimit::{BitRateLimiter, new_rate_limited_conn};

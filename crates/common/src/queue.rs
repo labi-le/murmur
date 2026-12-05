@@ -1,3 +1,3 @@
 pub mod queue;
 
-pub use queue::{new, Queue};
+pub use queue::{Queue, new};

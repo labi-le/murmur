@@ -39,7 +39,7 @@ use murmur_common_net::io::{Stream, StreamAsOldConn};
 use murmur_component_tls::utls as tls_c;
 use murmur_constant::adapters::{Conn as CConn, ProxyAdapter as CProxyAdapter};
 use murmur_constant::metadata::{Metadata, NetWork};
-use murmur_restls::{restls_server, DialFn, ServerConfig};
+use murmur_restls::{DialFn, ServerConfig, restls_server};
 use murmur_std_compat::net::Conn as NetConn;
 use murmur_testsupport::TLS_CONFIG;
 use murmur_testsupport_probe::ensure_test_crypto_provider;

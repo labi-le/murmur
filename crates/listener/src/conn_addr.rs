@@ -42,7 +42,7 @@ impl ConnAddrs {
 mod tests {
     use std::net::IpAddr;
 
-    use murmur_common_httputils::addr::{set_addr_from_request, NetAddr};
+    use murmur_common_httputils::addr::{NetAddr, set_addr_from_request};
 
     use super::*;
 

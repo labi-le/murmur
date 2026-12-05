@@ -29,7 +29,7 @@ slot directory stops the wrapper with exit status 2 instead of waiting forever
 for a slot it cannot create.
 
 The workspace floor is `[workspace.package] rust-version = "1.94"` with
-`edition = "2021"`, inherited by every crate. It moved from 1.89 to 1.94 for one
+`edition = "2024"`, inherited by every crate. It moved from 1.89 to 1.94 for one
 reason: the Tailscale engine is `geiserx_tailscale` 0.57.7 (`tsnet` feature), whose
 own manifest declares `rust-version = "1.94.1"` and `edition = "2024"`. The dev
 shell that actually compiles the workspace — the toolchain `flake.lock` pins — is

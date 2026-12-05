@@ -25,7 +25,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use rand::RngCore as _;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 
@@ -33,7 +33,7 @@ use crate::cert;
 use crate::handshake::{self, ClientHello, ServerHello};
 use crate::record::RecordLayer;
 use crate::stream::RealityStream;
-use crate::suite::{hkdf_sha256_reality, CipherSuite, KeySchedule};
+use crate::suite::{CipherSuite, KeySchedule, hkdf_sha256_reality};
 
 pub(crate) const MAX_SHORT_ID_LEN: usize = 8;
 
@@ -337,10 +337,10 @@ fn parse_authenticated_client_hello(
         return None;
     }
     let client_unix = u32::from_be_bytes([plaintext[4], plaintext[5], plaintext[6], plaintext[7]]);
-    if let Some(max_diff) = cfg.max_time_diff {
-        if !within_max_time_diff(client_unix, crate::clock::now(), max_diff) {
-            return None;
-        }
+    if let Some(max_diff) = cfg.max_time_diff
+        && !within_max_time_diff(client_unix, crate::clock::now(), max_diff)
+    {
+        return None;
     }
     let mut short_id = [0u8; MAX_SHORT_ID_LEN];
     short_id.copy_from_slice(&plaintext[8..16]);

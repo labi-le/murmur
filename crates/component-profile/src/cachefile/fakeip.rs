@@ -4,7 +4,7 @@ use std::sync::Arc;
 use murmur_log::warnln;
 
 use super::bolt::Error;
-use super::cache::{CacheFile, BUCKET_FAKEIP, BUCKET_FAKEIP6};
+use super::cache::{BUCKET_FAKEIP, BUCKET_FAKEIP6, CacheFile};
 
 #[derive(Debug)]
 pub struct FakeIpStore {
@@ -84,12 +84,11 @@ impl FakeIpStore {
         let result = db.batch(|t| {
             let mut bucket = t.create_bucket_if_not_exists(self.bucket_name)?;
             let host = bucket.get(&addr).map(<[u8]>::to_vec);
-            let mut err = bucket.delete(&addr);
-            if let Some(host) = host {
-                if !host.is_empty() {
-                    err = bucket.delete(&host);
-                }
-            }
+            let addr_err = bucket.delete(&addr);
+            let err = match host {
+                Some(host) if !host.is_empty() => bucket.delete(&host),
+                _ => addr_err,
+            };
             err?;
             Ok(())
         });

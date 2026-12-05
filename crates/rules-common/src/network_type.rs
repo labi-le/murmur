@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 use murmur_constant::metadata::{Metadata, NetWork};
 use murmur_constant::rule::{Rule, RuleMatchHelper, RuleType};

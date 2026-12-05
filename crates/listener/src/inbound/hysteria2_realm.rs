@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 
 use crate::hysteria2_realm::server::Listener as RealmListener;
-use crate::inbound::base::{config_equal, option_to_string, upcast_config, Base, BaseOption};
+use crate::inbound::base::{Base, BaseOption, config_equal, option_to_string, upcast_config};
 use murmur_constant::listener::{InboundConfig, InboundListener, MultiAddrListener};
 use murmur_constant::tunnel::Tunnel;
 use murmur_listener_config::hysteria2_realm as lc_hysteria2_realm;

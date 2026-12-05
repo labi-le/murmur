@@ -138,10 +138,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + Sync + 'static> AsyncRead for Re
         // A write-then-read caller may not flush; backpressure must not block full-duplex reads.
         let write_result = self.poll_pending_write(cx);
         // Driving the record with the reader's waker must not strand a separate write task.
-        if let Some(waiter) = self.write_waiter.take() {
-            if !waiter.will_wake(cx.waker()) {
-                waiter.wake();
-            }
+        if let Some(waiter) = self.write_waiter.take()
+            && !waiter.will_wake(cx.waker())
+        {
+            waiter.wake();
         }
         if let Poll::Ready(Err(err)) = write_result {
             return Poll::Ready(Err(err));

@@ -15,25 +15,25 @@ use anyhow::anyhow;
 use arc_swap::ArcSwapOption;
 use parking_lot::{Mutex, RwLock};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
-use tokio::sync::{watch, Semaphore};
+use tokio::sync::{Semaphore, watch};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use murmur_common::errors::error_is;
-use murmur_common::time::{duration_from_nanos, TimeDuration};
+use murmur_common::time::{TimeDuration, duration_from_nanos};
 
-use super::config::{cipher_key_length, normalize_cipher, ClientConfig, COMP_LZO_YES, PROTO_UDP};
+use super::config::{COMP_LZO_YES, ClientConfig, PROTO_UDP, cipher_key_length, normalize_cipher};
 use super::control::{CancelContext, Cause, ContextError, ControlChannel, ControlConn};
 use super::data::{self, DataChannel};
 use super::keymethod::{
-    derive_client_key_material, install_script_options_string, install_script_peer_info, new_client_key_method2_record,
-    parse_server_key_method2_record_consumed, record_complete, KeyMethod2Record,
+    KeyMethod2Record, derive_client_key_material, install_script_options_string, install_script_peer_info,
+    new_client_key_method2_record, parse_server_key_method2_record_consumed, record_complete,
 };
 use super::lzo::{lzo1x_compress_safe, lzo1x_decompress_safe};
 use super::mux::{ErrControlRetransmitStopped, PacketMux};
-use super::packet::{new_session_id, parse_opcode_key_id, ControlCryptor, ControlPacket, KEY_ID_MASK};
-use super::packetio::{is_packet_dropped, PacketIO};
-use super::push::{new_push_reply, parse_push_reply_inner, PushReply, PUSH_REQUEST};
+use super::packet::{ControlCryptor, ControlPacket, KEY_ID_MASK, new_session_id, parse_opcode_key_id};
+use super::packetio::{PacketIO, is_packet_dropped};
+use super::push::{PUSH_REQUEST, PushReply, new_push_reply, parse_push_reply_inner};
 
 pub const CONTROL_RETRANSMIT_DELAY: Duration = Duration::from_secs(1);
 
@@ -684,10 +684,10 @@ impl Client {
             None => Arc::clone(&new_data),
         });
         state.outbound_start = Some(Instant::now());
-        if old.is_some() {
-            if let Some(pending) = state.pending_outbound_start.take() {
-                state.outbound_start = Some(pending);
-            }
+        if old.is_some()
+            && let Some(pending) = state.pending_outbound_start.take()
+        {
+            state.outbound_start = Some(pending);
         }
         state.pending_outbound_start = None;
         state.deferred_until = None;
@@ -697,10 +697,10 @@ impl Client {
         state.pending_deferred_until = None;
         state.pending_deferred_key_id = 0;
         state.pending_deferred_set = false;
-        if let Some(old) = &old {
-            if old.key_id != new_key_id {
-                state.data_by_key.insert(old.key_id, Arc::clone(old));
-            }
+        if let Some(old) = &old
+            && old.key_id != new_key_id
+        {
+            state.data_by_key.insert(old.key_id, Arc::clone(old));
         }
         state.data_by_key.insert(new_key_id, new_data);
         if let Some(_old) = &old {
@@ -872,10 +872,10 @@ impl Client {
                 Ok(packet) => packet,
                 Err(err) => {
                     // Only surface the rekey failure while the transport is being torn down.
-                    if is_err_net_closed(&err) {
-                        if let Some(rekey_err) = self.last_rekey_error() {
-                            return Err(anyhow!("{err}: {rekey_err}"));
-                        }
+                    if is_err_net_closed(&err)
+                        && let Some(rekey_err) = self.last_rekey_error()
+                    {
+                        return Err(anyhow!("{err}: {rekey_err}"));
                     }
                     return Err(err);
                 }
@@ -995,13 +995,13 @@ impl Client {
             let retiring_expiry = self.retiring_window_deadline(Some(&packet));
             self.stage_retiring_window(Some(retiring_expiry));
             self.consume_queued_control();
-            if self.state.lock().push.is_some() {
-                if let Err(err) = self.consume_rekey_push().await {
-                    if !self.run_ctx.is_done() {
-                        self.fail_control(wrap_error("consume queued rekey push", err));
-                    }
-                    return;
+            if self.state.lock().push.is_some()
+                && let Err(err) = self.consume_rekey_push().await
+            {
+                if !self.run_ctx.is_done() {
+                    self.fail_control(wrap_error("consume queued rekey push", err));
                 }
+                return;
             }
             if let Err(err) = self.renegotiate(Some(&packet), Some(retiring_expiry)).await {
                 if !self.run_ctx.is_done() {
@@ -1109,16 +1109,13 @@ impl Client {
                                 if loop_ctx
                                     .cause()
                                     .is_some_and(|cause| cause.is::<ErrControlRetransmitStopped>())
-                                {
-                                    if let Some(transport_err) = client.mux.current_error() {
-                                        if let Some(fail) = &fail {
+                                    && let Some(transport_err) = client.mux.current_error()
+                                        && let Some(fail) = &fail {
                                             fail.cancel(Some(cause_from_error(wrap_error(
                                                 "retransmit openvpn control packet",
                                                 transport_err,
                                             ))));
                                         }
-                                    }
-                                }
                                 return;
                             }
                             if let Some(fail) = &fail {
@@ -1138,11 +1135,7 @@ impl Client {
 
     fn rekey_timeout(&self) -> Duration {
         let nanos = self.rekey_handshake_timeout.load(Ordering::Relaxed);
-        if nanos != 0 {
-            Duration::from_nanos(nanos)
-        } else {
-            RENEGOTIATE_TIMEOUT
-        }
+        if nanos != 0 { Duration::from_nanos(nanos) } else { RENEGOTIATE_TIMEOUT }
     }
 
     #[cfg(test)]
@@ -1153,10 +1146,10 @@ impl Client {
     fn rekey_wait_deadline(&self, now: Instant) -> Instant {
         let mut deadline = now + self.rekey_timeout();
         let retiring_expiry = self.data.read().pending_retiring_expiry;
-        if let Some(retiring_expiry) = retiring_expiry {
-            if retiring_expiry > deadline {
-                deadline = retiring_expiry;
-            }
+        if let Some(retiring_expiry) = retiring_expiry
+            && retiring_expiry > deadline
+        {
+            deadline = retiring_expiry;
         }
         deadline
     }
@@ -1315,15 +1308,15 @@ impl Client {
                 return Err(wrap_error("read push reply", anyhow::Error::new(err)));
             }
             let mut deadline = self.auth_pending_deadline();
-            if let Some(continuation) = continuation_deadline {
-                if deadline.is_none_or(|deadline| continuation < deadline) {
-                    deadline = Some(continuation);
-                }
+            if let Some(continuation) = continuation_deadline
+                && deadline.is_none_or(|deadline| continuation < deadline)
+            {
+                deadline = Some(continuation);
             }
-            if let Some(deadline) = deadline {
-                if let Some(conn) = conn {
-                    let _ = conn.set_deadline(Some(deadline));
-                }
+            if let Some(deadline) = deadline
+                && let Some(conn) = conn
+            {
+                let _ = conn.set_deadline(Some(deadline));
             }
             if let Some(err) = ctx.err() {
                 return Err(err);
@@ -1379,12 +1372,11 @@ impl InterruptGuard {
     /// Mirrors the stop function: it also waits for a callback that already started, which makes
     /// this the boundary after which cancellation can no longer close a later epoch.
     pub(crate) async fn interrupt(&mut self) {
-        if let Some(stop) = self.stop.take() {
-            if !stop() {
-                if let Some(done) = self.done.take() {
-                    let _ = done.await;
-                }
-            }
+        if let Some(stop) = self.stop.take()
+            && !stop()
+            && let Some(done) = self.done.take()
+        {
+            let _ = done.await;
         }
     }
 }
@@ -1549,10 +1541,10 @@ async fn probe_token_push(
     let mut attempt = 0usize;
     loop {
         let mut read_deadline = Instant::now() + TOKEN_PUSH_READ_TIMEOUT;
-        if let Some(wait) = wait_until {
-            if wait < read_deadline {
-                read_deadline = wait;
-            }
+        if let Some(wait) = wait_until
+            && wait < read_deadline
+        {
+            read_deadline = wait;
         }
         let _ = conn.set_read_deadline(Some(read_deadline));
         let (n, err) = read_once(conn, tmp).await;
@@ -1684,10 +1676,10 @@ pub(crate) fn control_message_error(buf: &[u8]) -> anyhow::Result<()> {
                 return Err(control_terminated_message(String::from_utf8_lossy(msg).trim().to_owned()));
             }
         }
-        if msg.starts_with(b"PUSH_REPLY") {
-            if let Err(err) = parse_push_reply_inner(&String::from_utf8_lossy(msg)) {
-                return Err(wrap_error("invalid openvpn push reply", err));
-            }
+        if msg.starts_with(b"PUSH_REPLY")
+            && let Err(err) = parse_push_reply_inner(&String::from_utf8_lossy(msg))
+        {
+            return Err(wrap_error("invalid openvpn push reply", err));
         }
     }
     Ok(())
@@ -1728,12 +1720,12 @@ pub(crate) fn take_push_reply(buf: &[u8]) -> (Option<PushReply>, Vec<u8>, bool) 
                 reply = merge_push_reply(reply, Some(pending));
             }
         }
-        if msg.starts_with(b"PUSH_REPLY") {
-            if let Ok(parsed_reply) = parse_push_reply_inner(&String::from_utf8_lossy(msg)) {
-                continuation_pending = parsed_reply.push_continuation == 2;
-                reply = merge_push_reply(reply, Some(parsed_reply));
-                parsed = true;
-            }
+        if msg.starts_with(b"PUSH_REPLY")
+            && let Ok(parsed_reply) = parse_push_reply_inner(&String::from_utf8_lossy(msg))
+        {
+            continuation_pending = parsed_reply.push_continuation == 2;
+            reply = merge_push_reply(reply, Some(parsed_reply));
+            parsed = true;
         }
         // Other complete control messages are deliberately consumed.
     }
@@ -1942,18 +1934,18 @@ fn pem_sections(input: &[u8]) -> Vec<(String, Vec<u8>)> {
     let mut body = String::new();
     for line in text.lines() {
         let line = line.trim();
-        if let Some(rest) = line.strip_prefix("-----BEGIN ") {
-            if let Some(rest) = rest.strip_suffix("-----") {
-                label = Some(rest.to_owned());
-                body.clear();
-                continue;
-            }
+        if let Some(rest) = line.strip_prefix("-----BEGIN ")
+            && let Some(rest) = rest.strip_suffix("-----")
+        {
+            label = Some(rest.to_owned());
+            body.clear();
+            continue;
         }
         if line.starts_with("-----END ") {
-            if let Some(label) = label.take() {
-                if let Ok(der) = base64::engine::general_purpose::STANDARD.decode(body.as_bytes()) {
-                    sections.push((label, der));
-                }
+            if let Some(label) = label.take()
+                && let Ok(der) = base64::engine::general_purpose::STANDARD.decode(body.as_bytes())
+            {
+                sections.push((label, der));
             }
             body.clear();
             continue;
@@ -2020,8 +2012,8 @@ fn tls_config(config: &ClientConfig) -> anyhow::Result<Arc<rustls::ClientConfig>
 mod verify {
     use std::sync::Arc;
 
-    use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
     use rustls::client::WebPkiServerVerifier;
+    use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
     use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 
     /// the `VerifyConnection` closure verifies the chain against the configured CA and ignores
@@ -2178,8 +2170,8 @@ mod tests {
     use std::collections::HashMap;
     use std::io;
     use std::net::SocketAddr;
-    use std::sync::atomic::Ordering;
     use std::sync::Arc;
+    use std::sync::atomic::Ordering;
     use std::time::Duration;
 
     use tokio::sync::{mpsc, oneshot};
@@ -2356,20 +2348,20 @@ mod tests {
                 *writes += 1;
                 *writes
             };
-            if writes == 1 {
-                if let Some(err) = self.first.lock().take() {
-                    return Err(err);
-                }
+            if writes == 1
+                && let Some(err) = self.first.lock().take()
+            {
+                return Err(err);
             }
-            if writes == 2 {
-                if let Some(err) = self.second.lock().take() {
-                    return Err(err);
-                }
+            if writes == 2
+                && let Some(err) = self.second.lock().take()
+            {
+                return Err(err);
             }
-            if writes >= 3 {
-                if let Some(retried) = &self.retried {
-                    retried.notify_one();
-                }
+            if writes >= 3
+                && let Some(retried) = &self.retried
+            {
+                retried.notify_one();
             }
             Ok(())
         }
@@ -2516,8 +2508,8 @@ mod tests {
         }
     }
 
-    fn generate_test_tls_server_certificate(
-    ) -> (rustls::pki_types::CertificateDer<'static>, rustls::pki_types::PrivateKeyDer<'static>, Vec<u8>) {
+    fn generate_test_tls_server_certificate()
+    -> (rustls::pki_types::CertificateDer<'static>, rustls::pki_types::PrivateKeyDer<'static>, Vec<u8>) {
         let (cert_pem, key_pem, _fingerprint) =
             murmur_component_ca::keypair::new_random_tls_key_pair(murmur_component_ca::keypair::KeyPairType::P256)
                 .expect("generate test tls server certificate");
@@ -4667,9 +4659,9 @@ PUSH_REPLY,auth-token SESS_ID_fresh\x00";
             (state.pending_deferred_set, state.pending_deferred_until)
         };
         assert!(
-        staged_set && staged_until == Some(established_at),
-        "zero timeout was not applied to pending epoch: set={staged_set} until={staged_until:?} want={established_at:?}"
-    );
+            staged_set && staged_until == Some(established_at),
+            "zero timeout was not applied to pending epoch: set={staged_set} until={staged_until:?} want={established_at:?}"
+        );
 
         for input in ["AUTH_PENDING,timeout 7200", "AUTH_PENDING,timeout 9223372036854775807"] {
             let capped = parse_auth_pending_timeout(input).expect("auth pending parse");
@@ -5640,8 +5632,8 @@ PUSH_REPLY,auth-token SESS_ID_fresh\x00";
         });
     }
 
-    pub(crate) fn new_test_channels_with_io(
-    ) -> (Arc<ControlChannel>, Arc<ControlChannel>, Arc<MemoryPacketIO>, Arc<MemoryPacketIO>) {
+    pub(crate) fn new_test_channels_with_io()
+    -> (Arc<ControlChannel>, Arc<ControlChannel>, Arc<MemoryPacketIO>, Arc<MemoryPacketIO>) {
         let (client_io, server_io) = new_memory_packet_pair();
         let client_crypt: Arc<dyn ControlCryptor> =
             Arc::new(tlscrypt::new_tls_crypt(&test_static_key(), true).expect("client tls crypt"));

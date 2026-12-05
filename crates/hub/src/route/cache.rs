@@ -8,7 +8,7 @@ use hyper::{Method, Response, StatusCode};
 use murmur_component::resolver::enhancer::flush_fake_ip;
 use murmur_component::resolver::resolver::clear_cache;
 
-use super::common::{no_content, status_only, Req, RespBody};
+use super::common::{Req, RespBody, no_content, status_only};
 use super::errors::HttpError;
 
 #[expect(

@@ -203,15 +203,15 @@ impl ServerHandler {
         tokio::spawn(async move {
             tokio::time::sleep(this.server.option.authentication_timeout).await;
 
-            if let Some(v4_handler) = &this.v4_handler {
-                if v4_handler.auth_ok() {
-                    return;
-                }
+            if let Some(v4_handler) = &this.v4_handler
+                && v4_handler.auth_ok()
+            {
+                return;
             }
-            if let Some(v5_handler) = &this.v5_handler {
-                if v5_handler.auth_ok() {
-                    return;
-                }
+            if let Some(v5_handler) = &this.v5_handler
+                && v5_handler.auth_ok()
+            {
+                return;
             }
             if let Some(v4_handler) = &this.v4_handler {
                 v4_handler.handle_timeout();
@@ -236,10 +236,10 @@ impl ServerHandler {
                     if let Some(handler) = v4_handler {
                         let _ = handler.handle_message(&message).await;
                     }
-                } else if ver == v5::protocol::VER {
-                    if let Some(handler) = v5_handler {
-                        let _ = handler.handle_message(&message).await;
-                    }
+                } else if ver == v5::protocol::VER
+                    && let Some(handler) = v5_handler
+                {
+                    let _ = handler.handle_message(&message).await;
                 }
             });
         }
@@ -259,11 +259,7 @@ impl ServerHandler {
 
                 let ver = {
                     let (peeked, peek_err) = conn.peek(1).await;
-                    if peek_err.is_err() {
-                        None
-                    } else {
-                        peeked.first().copied()
-                    }
+                    if peek_err.is_err() { None } else { peeked.first().copied() }
                 };
                 let Some(ver) = ver else {
                     let _ = conn.close();
@@ -275,11 +271,11 @@ impl ServerHandler {
                         let _ = handler.handle_stream(conn).await;
                         return;
                     }
-                } else if ver == v5::protocol::VER {
-                    if let Some(handler) = v5_handler {
-                        let _ = handler.handle_stream(conn).await;
-                        return;
-                    }
+                } else if ver == v5::protocol::VER
+                    && let Some(handler) = v5_handler
+                {
+                    let _ = handler.handle_stream(conn).await;
+                    return;
                 }
                 let _ = conn.close();
             });
@@ -323,7 +319,7 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::UdpSocket;
 
-    use murmur_component_ca::keypair::{new_random_tls_key_pair, x509_key_pair, KeyPairType};
+    use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair, x509_key_pair};
     use murmur_component_tls::utls;
 
     use super::*;

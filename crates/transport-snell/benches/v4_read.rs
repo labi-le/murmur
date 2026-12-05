@@ -27,13 +27,13 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use criterion::{criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion, Throughput};
+use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use parking_lot::Mutex;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
 use tokio::runtime::Runtime;
 
 use murmur_std_compat::net::{Addr, Conn as NetConn};
-use murmur_transport_snell::snell::{server_stream_conn, stream_conn, PacketFrameWriter, Snell, VERSION4};
+use murmur_transport_snell::snell::{PacketFrameWriter, Snell, VERSION4, server_stream_conn, stream_conn};
 
 const PSK: &[u8] = b"bench-password";
 /// The largest payload a v4 frame carries; `MAX_LENGTH` in the crate is `pub(crate)`.

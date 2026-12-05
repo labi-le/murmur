@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::obfs::obfs::Obfuscator;
-use crate::utils::misc::{split_host_port, PacketDialer};
+use crate::utils::misc::{PacketDialer, split_host_port};
 use murmur_std_compat::net::{Addr, PacketConn, UdpAddr};
 
 use super::obfs::{ObfsUDPConn, UDP_BUFFER_SIZE};

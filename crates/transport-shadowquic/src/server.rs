@@ -5,22 +5,22 @@ use tokio_util::sync::CancellationToken;
 
 use crate::congestion::{set_brutal_congestion_controller, set_congestion_controller};
 use crate::extension::{
+    EXTENSION_CONN_GET_STATS, EXTENSION_ERR_NOT_AVAILABLE, EXTENSION_OPCODE_CONN, EXTENSION_OPCODE_USER,
     read_extension_opcode, read_extension_subcommand, shadow_quic_conn_stats, write_extension_conn_stats_result,
-    write_extension_error_result, EXTENSION_CONN_GET_STATS, EXTENSION_ERR_NOT_AVAILABLE, EXTENSION_OPCODE_CONN,
-    EXTENSION_OPCODE_USER,
+    write_extension_error_result,
 };
 use crate::extension_brutal::{
-    read_brutal_negotiation_request, write_brutal_negotiation_response, EXTENSION_OPCODE_BRUTAL,
+    EXTENSION_OPCODE_BRUTAL, read_brutal_negotiation_request, write_brutal_negotiation_response,
 };
-use crate::packet::{new_association, write_back, Association};
+use crate::packet::{Association, new_association, write_back};
 use crate::protocol::{
-    read_command, read_request_addr, COMMAND_ASSOCIATE_DATAGRAM, COMMAND_ASSOCIATE_STREAM, COMMAND_CONNECT,
-    COMMAND_EXTENSION,
+    COMMAND_ASSOCIATE_DATAGRAM, COMMAND_ASSOCIATE_STREAM, COMMAND_CONNECT, COMMAND_EXTENSION, read_command,
+    read_request_addr,
 };
-use crate::state::{new_conn_state, ConnState, UdpMode};
+use crate::state::{ConnState, UdpMode, new_conn_state};
 use crate::stream_conn::new_quic_stream_conn;
-use murmur_adapter_inbound::addition::{with_in_user, Addition};
-use murmur_common_net::io::{close_stream, Stream as NetStream, StreamAsOldConn};
+use murmur_adapter_inbound::addition::{Addition, with_in_user};
+use murmur_common_net::io::{Stream as NetStream, StreamAsOldConn, close_stream};
 use murmur_constant::adapters::{UDPPacket, WriteBack};
 use murmur_quic::jls::{Conn as JlsConn, EarlyListener, ListenEarlyFn};
 use murmur_quic::{Config, JlsStatus, Stream, TlsConfig};
@@ -317,11 +317,7 @@ impl Server {
 
     fn jls_additions(state: &ConnState) -> Vec<Addition> {
         let user = Self::jls_user(state);
-        if user.is_empty() {
-            Vec::new()
-        } else {
-            vec![with_in_user(&user)]
-        }
+        if user.is_empty() { Vec::new() } else { vec![with_in_user(&user)] }
     }
 
     fn jls_user(state: &ConnState) -> String {
@@ -386,7 +382,7 @@ mod nat_key_tests {
 
     use super::*;
     use crate::packet::new_association;
-    use crate::state::{new_conn_state, UdpMode};
+    use crate::state::{UdpMode, new_conn_state};
     use murmur_quic::jls::congestion::CongestionControlEx;
     use murmur_quic::{
         ApplicationErrorCode, ConnectionState, ConnectionStats, ReceiveStream, SendStream, StreamErrorCode, StreamId,

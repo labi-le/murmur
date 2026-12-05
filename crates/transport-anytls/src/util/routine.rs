@@ -1,6 +1,6 @@
 use std::any::Any;
 use std::backtrace::Backtrace;
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;

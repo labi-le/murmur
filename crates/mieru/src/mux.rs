@@ -2,12 +2,12 @@
 //! traffic-volume-based scheduler.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use rand::Rng;
-use tokio::sync::{mpsc, Mutex as AsyncMutex};
+use tokio::sync::{Mutex as AsyncMutex, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use crate::io::{ClientDialer, PacketIo, ServerEndpoint};
@@ -364,7 +364,7 @@ mod tests {
     use std::net::SocketAddr;
 
     use super::*;
-    use crate::io::{boxed_stream, DialedStream, SystemDialer};
+    use crate::io::{DialedStream, SystemDialer, boxed_stream};
 
     fn mux_with(underlays: Vec<Arc<TrackedUnderlay>>) -> Arc<ClientMux> {
         Arc::new(ClientMux {

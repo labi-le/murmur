@@ -1,17 +1,17 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use murmur_std_compat::net::Conn as NetConn;
 
 use super::config::ServerConfig;
-use super::conn::{new_hidden_conn, Conn};
+use super::conn::{Conn, new_hidden_conn};
 use super::enrollment::enrollment_processor_for;
-use super::mirror::{hrtb_hook, new_mirror_conn, FnHook, MessageHook, MirrorConn, SharedConn};
-use super::record::{Record, RECORD_TYPE_HANDSHAKE};
+use super::mirror::{FnHook, MessageHook, MirrorConn, SharedConn, hrtb_hook, new_mirror_conn};
+use super::record::{RECORD_TYPE_HANDSHAKE, Record};
 
 // NOT cancel-safe: a dropped future leaves the mirror running; only the cancellation arms close it.
 pub async fn serve_conn_ready(

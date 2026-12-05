@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 use murmur_std_compat::net::Conn as NetConn;
 
-use super::client::{new_transport, Client, DialQuicFunc, DialRawFunc, TransportMaker, WrapTlsFunc};
+use super::client::{Client, DialQuicFunc, DialRawFunc, TransportMaker, WrapTlsFunc, new_transport};
 use super::config::{Config, Request, RequestBody, RoundTripper};
 use super::server::{ConnHandler, Handler, RequestHandler, ServerOption};
 
@@ -225,8 +225,7 @@ async fn capture_request_head(req: Request) -> String {
     let transport = loopback_transport(addr);
     transport.ensure_connected(CancellationToken::new()).await.expect("connect");
     within("round trip", transport.round_trip(req)).await.expect("round trip succeeded");
-    let captured = head.lock().await.to_ascii_lowercase();
-    captured
+    head.lock().await.to_ascii_lowercase()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

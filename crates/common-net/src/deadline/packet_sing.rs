@@ -12,7 +12,7 @@ use crate::packet::packet::{
 use crate::packet::packet_sing::{
     EnhanceSingPacketConn as EnhanceSingPacketConnTrait, SingPacketConn as SingPacketConnTrait,
 };
-use murmur_compat::sing_buf::{new_packet, Buffer};
+use murmur_compat::sing_buf::{Buffer, new_packet};
 use murmur_sing::metadata::Socksaddr;
 use murmur_sing::network::{
     NetPacketReader, NetPacketWriter, PacketConn as SingPacketConnBase, PacketReadWaiter, PacketReader, PacketWriter,

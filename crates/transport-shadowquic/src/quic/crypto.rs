@@ -15,9 +15,9 @@ use std::sync::Arc;
 use bytes::BytesMut;
 use hkdf::Hkdf;
 use murmur_jls_tls::{
-    quic_initial_secrets, quic_keys, ClientSessionTicket, EncryptionLevel, JlsConnectionState, JlsStatus, JlsUser,
-    QuicClient, QuicClientConfig, QuicEvent, QuicKeys, QuicServer, QuicServerOptions, QuicVersion,
-    ServerConfig as JlsServerConfig, TimeFn, TlsError,
+    ClientSessionTicket, EncryptionLevel, JlsConnectionState, JlsStatus, JlsUser, QuicClient, QuicClientConfig,
+    QuicEvent, QuicKeys, QuicServer, QuicServerOptions, QuicVersion, ServerConfig as JlsServerConfig, TimeFn, TlsError,
+    quic_initial_secrets, quic_keys,
 };
 use parking_lot::Mutex;
 use quinn::crypto::{
@@ -25,8 +25,8 @@ use quinn::crypto::{
     ServerConfig as CryptoServerConfig, Session, UnsupportedVersion,
 };
 use quinn::{ConnectError, ConnectionId, Side, TransportErrorCode};
-use quinn_proto::{transport_parameters::TransportParameters, TransportError};
-use ring::aead::quic::{HeaderProtectionKey, AES_128 as HP_AES_128};
+use quinn_proto::{TransportError, transport_parameters::TransportParameters};
+use ring::aead::quic::{AES_128 as HP_AES_128, HeaderProtectionKey};
 use rustls::RootCertStore;
 use sha2::Sha256;
 
@@ -376,10 +376,10 @@ impl JlsSession {
                     self.record(level, None, Some(secret));
                     // 0-RTT is not part of the read sequence, and the read level is never 0-RTT,
                     // so both levels have a slot whenever the peer can send at a later one.
-                    if let (Some(index), Some(read)) = (level_index(level), level_index(self.read_level)) {
-                        if index > read {
-                            self.read_level = level;
-                        }
+                    if let (Some(index), Some(read)) = (level_index(level), level_index(self.read_level))
+                        && index > read
+                    {
+                        self.read_level = level;
                     }
                 }
                 QuicEvent::TransportParameters(params) => {
@@ -499,12 +499,12 @@ impl Session for JlsSession {
 
     fn write_handshake(&mut self, buf: &mut Vec<u8>) -> Option<Keys> {
         self.drain().ok()?;
-        if let Some((level, data)) = self.outgoing.front() {
-            if *level == self.write_level {
-                buf.extend_from_slice(data);
-                self.outgoing.pop_front();
-                return None;
-            }
+        if let Some((level, data)) = self.outgoing.front()
+            && *level == self.write_level
+        {
+            buf.extend_from_slice(data);
+            self.outgoing.pop_front();
+            return None;
         }
         let next = next_level(self.write_level)?;
         self.level_secrets(next)?;

@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use hickory_proto::op::{Edns, Message};
 use tokio_util::sync::CancellationToken;
@@ -8,7 +8,7 @@ use murmur_component::resolver::service::Service as ResolverService;
 use murmur_context::dns::new_dns_context;
 
 use super::enhancer::ResolverEnhancer;
-use super::middleware::{new_handler, BoxHandler};
+use super::middleware::{BoxHandler, new_handler};
 
 pub struct Service {
     handler: BoxHandler,

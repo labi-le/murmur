@@ -9,16 +9,16 @@
 //! `transport-kcptun::common::smux`; the trojan-mux path drives that real implementation.
 
 use std::convert::Infallible;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use http_body_util::{BodyExt, Empty};
 use hyper::body::Incoming;
-use hyper::header::{HeaderValue, CONNECTION, UPGRADE};
+use hyper::header::{CONNECTION, HeaderValue, UPGRADE};
 use hyper::service::service_fn;
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::{TokioExecutor, TokioIo};
@@ -30,10 +30,10 @@ use tokio_util::sync::CancellationToken;
 use crate::jls::listener as jls;
 use crate::shadowtls;
 use crate::trojan::packet::Packet as TrojanPacket;
-use murmur_adapter_inbound::addition::{with_in_name, with_in_user, with_special_rules, Addition};
+use murmur_adapter_inbound::addition::{Addition, with_in_name, with_in_user, with_special_rules};
 use murmur_common::utils::uuid::new_uuid_v4;
 use murmur_common_net::io::{
-    close_stream, udp_addr_from_socket_addr, Acceptor, Datagram, Stream as NetStream, StreamAsOldConn,
+    Acceptor, Datagram, Stream as NetStream, StreamAsOldConn, close_stream, udp_addr_from_socket_addr,
 };
 use murmur_common_net::new_cached_conn;
 use murmur_common_net::packet::datagram::WaitReadFromDatagram;
@@ -41,7 +41,7 @@ use murmur_common_net::sing::ExtendedConn as SingExtendedConn;
 use murmur_common_net::websocket::get_websocket_sec_accept;
 use murmur_common_pool as pool;
 use murmur_component_ca::auth::{
-    client_auth_type_from_string, NO_CLIENT_CERT, REQUIRE_AND_VERIFY_CLIENT_CERT, VERIFY_CLIENT_CERT_IF_GIVEN,
+    NO_CLIENT_CERT, REQUIRE_AND_VERIFY_CLIENT_CERT, VERIFY_CLIENT_CERT_IF_GIVEN, client_auth_type_from_string,
 };
 use murmur_component_ca::keypair::{load_certificates, new_tls_key_pair_loader};
 use murmur_component_ech::load_ech_key;
@@ -51,19 +51,19 @@ use murmur_constant::listener::{InboundListenConfig, MultiAddrListener};
 use murmur_constant::metadata::Type;
 use murmur_constant::tunnel::Tunnel;
 use murmur_listener_config::trojan::TrojanServer;
-use murmur_listener_sing::sing::{new_listener_handler, ListenerConfig as SingListenerConfig, ListenerHandler};
+use murmur_listener_sing::sing::{ListenerConfig as SingListenerConfig, ListenerHandler, new_listener_handler};
 use murmur_ntp::time::now as ntp_now;
 use murmur_std_compat::net::{Addr, Conn as NetConn};
 use murmur_transport::gun::server::{
-    new_server_handler as gun_new_server_handler, ConnHandler as GunConnHandler, Handler as GunHandler,
-    ServerOption as GunServerOption,
+    ConnHandler as GunConnHandler, Handler as GunHandler, ServerOption as GunServerOption,
+    new_server_handler as gun_new_server_handler,
 };
 use murmur_transport::socks5::socks5;
 use murmur_transport::trojan::trojan::{self as trojan, KEY_LENGTH};
 use murmur_transport_kcptun::common::smux::{
     accept as smux_accept, default_config as smux_default_config, server as smux_server,
 };
-use murmur_transport_shadowsocks::core::cipher::{pick_cipher, Cipher};
+use murmur_transport_shadowsocks::core::cipher::{Cipher, pick_cipher};
 use murmur_transport_vmess::websocket::stream_upgraded_websocket_conn;
 
 /// `gun::server::Handler`'s private response-body alias, redeclared locally: identical

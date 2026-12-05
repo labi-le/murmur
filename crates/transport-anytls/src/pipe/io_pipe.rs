@@ -1,6 +1,6 @@
 //! Pipe adapter connecting a reader with a writer.
 
-use std::future::{poll_fn, Future};
+use std::future::{Future, poll_fn};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -13,7 +13,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::{mpsc, oneshot};
 
 use murmur_common_net::deadline::pipe::{
-    is_closed_chan, make_pipe_deadline, CloseSignal, CloseSignalWaiter, PipeDeadline,
+    CloseSignal, CloseSignalWaiter, PipeDeadline, is_closed_chan, make_pipe_deadline,
 };
 
 /// The closed-pipe, EOF and deadline-exceeded sentinels, plus the error a caller stored with
@@ -389,8 +389,8 @@ pub fn pipe() -> (PipeReader, PipeWriter) {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Weak;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::task::{Wake, Waker};
     use std::time::Duration;
 

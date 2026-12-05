@@ -1,6 +1,6 @@
 use std::sync::{Arc, Weak};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -21,12 +21,12 @@ use murmur_constant::metadata::{Metadata, NetWork};
 use murmur_std_compat::net::Conn as NetConn;
 use murmur_transport::gun;
 use murmur_transport::trojan::trojan as trojan_transport;
-use murmur_transport_shadowsocks::core::cipher::{pick_cipher, Cipher};
+use murmur_transport_shadowsocks::core::cipher::{Cipher, pick_cipher};
 use murmur_transport_shadowtls as shadowtls;
 use murmur_transport_vmess::tls::TlsConfig;
-use murmur_transport_vmess::websocket::{stream_websocket_conn_public, WebsocketConfig};
+use murmur_transport_vmess::websocket::{WebsocketConfig, stream_websocket_conn_public};
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
 use super::util::serializes_socks_addr;
 
 pub struct Trojan {
@@ -543,16 +543,12 @@ impl CProxyAdapter for Trojan {
 
     fn close(&self) -> Result<()> {
         let mut errs = Vec::new();
-        if let Some(client) = &self.gun_client {
-            if let Err(e) = client.close() {
-                errs.push(e.to_string());
-            }
+        if let Some(client) = &self.gun_client
+            && let Err(e) = client.close()
+        {
+            errs.push(e.to_string());
         }
-        if errs.is_empty() {
-            Ok(())
-        } else {
-            Err(anyhow!(errs.join("\n")))
-        }
+        if errs.is_empty() { Ok(()) } else { Err(anyhow!(errs.join("\n"))) }
     }
 }
 

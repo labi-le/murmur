@@ -11,15 +11,15 @@ use std::sync::{Arc, LazyLock};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use chrono::{DateTime, Utc};
 use ml_kem::{Decapsulate, DecapsulationKey, KeyExport, MlKem768, Seed};
 use parking_lot::Mutex;
-use rand::distr::weighted::WeightedIndex;
-use rand::distr::Distribution;
 use rand::Rng;
-use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rand::distr::Distribution;
+use rand::distr::weighted::WeightedIndex;
 use rustls::client::WebPkiServerVerifier;
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{ActiveKeyExchange, CryptoProvider};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::server::{ClientHello, ResolvesServerCert, WebPkiClientVerifier};
@@ -30,7 +30,7 @@ use tokio_util::sync::CancellationToken;
 use x25519_dalek::{PublicKey, StaticSecret};
 
 use murmur_common::utils::slice::map;
-use murmur_common_net::io::{close_stream, Acceptor, Stream};
+use murmur_common_net::io::{Acceptor, Stream, close_stream};
 use murmur_log::{debugln, warnln};
 use murmur_std_compat::net::{Addr, Conn as NetConn, TcpAddr};
 
@@ -1065,11 +1065,7 @@ fn protocol_versions(min_version: u16, max_version: u16) -> Result<Vec<&'static 
 /// An unset `max_version` means TLS 1.3, so it must be read the same way
 /// before the fingerprinted handshake decides whether it can run at all.
 pub(crate) fn effective_max_version(config: &Config) -> u16 {
-    if config.max_version == 0 {
-        VERSION_TLS13
-    } else {
-        config.max_version
-    }
+    if config.max_version == 0 { VERSION_TLS13 } else { config.max_version }
 }
 
 /// Server-name resolution shared by the `rustls` client and the fingerprinted one.
@@ -1114,23 +1110,22 @@ fn crypto_provider() -> Arc<CryptoProvider> {
 #[must_use]
 pub fn build_provider(config: &Config) -> Arc<CryptoProvider> {
     let mut provider = super::tls12_sequence_nonce::tls12_sequence_nonce_provider();
-    if let Some(cipher_suites) = &config.cipher_suites {
-        if !cipher_suites.is_empty() {
-            provider.cipher_suites.retain(|suite| {
-                matches!(suite, rustls::SupportedCipherSuite::Tls13(_))
-                    || cipher_suites.contains(&u16::from(suite.suite()))
-            });
-        }
+    if let Some(cipher_suites) = &config.cipher_suites
+        && !cipher_suites.is_empty()
+    {
+        provider.cipher_suites.retain(|suite| {
+            matches!(suite, rustls::SupportedCipherSuite::Tls13(_)) || cipher_suites.contains(&u16::from(suite.suite()))
+        });
     }
-    if let Some(curve_preferences) = &config.curve_preferences {
-        if !curve_preferences.is_empty() {
-            let wanted: Vec<NamedGroup> =
-                curve_preferences.iter().filter_map(|curve| named_group_of_curve(*curve)).collect();
-            let filtered: Vec<&'static dyn rustls::crypto::SupportedKxGroup> =
-                provider.kx_groups.iter().filter(|group| wanted.contains(&group.name())).copied().collect();
-            if !filtered.is_empty() {
-                provider.kx_groups = filtered;
-            }
+    if let Some(curve_preferences) = &config.curve_preferences
+        && !curve_preferences.is_empty()
+    {
+        let wanted: Vec<NamedGroup> =
+            curve_preferences.iter().filter_map(|curve| named_group_of_curve(*curve)).collect();
+        let filtered: Vec<&'static dyn rustls::crypto::SupportedKxGroup> =
+            provider.kx_groups.iter().filter(|group| wanted.contains(&group.name())).copied().collect();
+        if !filtered.is_empty() {
+            provider.kx_groups = filtered;
         }
     }
     Arc::new(provider)
@@ -2389,15 +2384,17 @@ fn hostname_in_sni(name: &str) -> String {
         return String::new();
     }
     let mut host = name;
-    if host.starts_with('[') && host.ends_with(']') && host.len() > 1 {
-        if let Some(bracketed) = host.strip_prefix('[').and_then(|inner| inner.strip_suffix(']')) {
-            host = bracketed;
-        }
+    if host.starts_with('[')
+        && host.ends_with(']')
+        && host.len() > 1
+        && let Some(bracketed) = host.strip_prefix('[').and_then(|inner| inner.strip_suffix(']'))
+    {
+        host = bracketed;
     }
-    if let Some(index) = host.rfind('%') {
-        if index > 0 {
-            host = host.split_at(index).0;
-        }
+    if let Some(index) = host.rfind('%')
+        && index > 0
+    {
+        host = host.split_at(index).0;
     }
     if host.parse::<std::net::IpAddr>().is_ok() {
         return String::new();
@@ -3435,10 +3432,10 @@ fn chrome_extensions(config: &Config, grease: Option<u16>, groups: &[u16], share
         extensions.push(Box::new(GenericExtension { id: grease, data: vec![0] }));
     }
     let padding_index = extensions.len();
-    if let Some(alps) = alps {
-        if !config.next_protos.is_empty() {
-            extensions.push(Box::new(GenericExtension { id: alps, data: application_settings(&config.next_protos) }));
-        }
+    if let Some(alps) = alps
+        && !config.next_protos.is_empty()
+    {
+        extensions.push(Box::new(GenericExtension { id: alps, data: application_settings(&config.next_protos) }));
     }
     (extensions, Some(PaddingPlan { target: BORING_PADDING_TARGET, index: padding_index }))
 }

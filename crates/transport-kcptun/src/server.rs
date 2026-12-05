@@ -7,7 +7,7 @@ use anyhow::Result;
 use murmur_common_net::io::{OldPacketConnAsDatagram, Stream, StreamAsOldConn};
 use murmur_std_compat::net::{Conn, PacketConn};
 
-use super::common::{kcp, smux, Config};
+use super::common::{Config, kcp, smux};
 use super::comp::new_comp_stream;
 
 pub struct Server {

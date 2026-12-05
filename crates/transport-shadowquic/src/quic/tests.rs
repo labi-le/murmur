@@ -12,10 +12,10 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use murmur_component_ca::keypair::{new_random_tls_key_pair, KeyPairType};
+use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair};
 use murmur_jls_tls::{JlsUser, ServerConfig as JlsServerConfig};
 use murmur_quic::jls::{Conn, TransportFactory};
-use murmur_quic::{Config, JlsStatus, TlsConfig, Version, VERSION2};
+use murmur_quic::{Config, JlsStatus, TlsConfig, VERSION2, Version};
 use murmur_std_compat::net::{Addr, PacketConn, UdpAddr};
 use p256::ecdsa::SigningKey;
 use p256::pkcs8::DecodePrivateKey as _;
@@ -27,7 +27,7 @@ use tokio_util::sync::CancellationToken;
 use super::conn::QuinnTransportFactory;
 use super::crypto::{JlsQuicClientConfig, JlsQuicServerConfig};
 use super::socket::PacketConnSocket;
-use super::{listen_early, CongestionOption};
+use super::{CongestionOption, listen_early};
 
 const SERVER_NAME: &str = "example.com";
 const ALPN: [&str; 1] = ["shadowquic"];

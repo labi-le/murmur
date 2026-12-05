@@ -3,7 +3,7 @@ use std::sync::{Arc, LazyLock};
 use maxminddb::Reader;
 use parking_lot::RwLock;
 
-use murmur_common::once::once_native::{reset, Once};
+use murmur_common::once::once_native::{Once, reset};
 use murmur_constant::path::PATH;
 use murmur_log::{fatalln, infoln};
 

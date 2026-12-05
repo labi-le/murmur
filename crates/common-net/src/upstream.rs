@@ -11,10 +11,10 @@ pub fn find_upstream<'a, T: 'static>(
 ) -> Option<&'a T> {
     let mut current = Some(value);
     while let Some(node) = current {
-        if let Some(candidate) = node.as_any().downcast_ref::<T>() {
-            if accept.is_none_or(|accept| accept(candidate)) {
-                return Some(candidate);
-            }
+        if let Some(candidate) = node.as_any().downcast_ref::<T>()
+            && accept.is_none_or(|accept| accept(candidate))
+        {
+            return Some(candidate);
         }
         current = node.upstream_node().or_else(|| node.net_conn_node());
     }

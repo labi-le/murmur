@@ -11,7 +11,7 @@
 //! default and is still offered as a second key share when the hybrid is on, which lets a server
 //! that only speaks X25519 complete the handshake.
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use ml_kem::{Decapsulate, DecapsulationKey, KeyExport, MlKem768, Seed};
 use rand::RngCore;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};

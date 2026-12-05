@@ -6,7 +6,7 @@ use rand::Rng;
 use super::auth::Aead;
 use super::header::PacketHeader;
 use super::listener::IoWriter;
-use super::segment::{read_segment, Segment};
+use super::segment::{Segment, read_segment};
 
 const MAX_NONCE_SIZE: usize = 32;
 
@@ -89,11 +89,11 @@ impl PacketWriter {
         };
         let mut out = Vec::with_capacity(header_size + payload.len() + self.security_overhead() + 3);
         out.resize(header_size, 0);
-        if header_size > 0 {
-            if let Some(header) = &mut self.header {
-                let (head, _) = out.split_at_mut(header_size);
-                header.serialize(head);
-            }
+        if header_size > 0
+            && let Some(header) = &mut self.header
+        {
+            let (head, _) = out.split_at_mut(header_size);
+            header.serialize(head);
         }
 
         match &self.security {

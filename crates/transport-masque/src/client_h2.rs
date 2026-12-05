@@ -22,7 +22,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::masque::connectip::CloseError;
-use crate::masque::{quicvarint, uritemplate, url_host, HttpResponse, IpConn};
+use crate::masque::{HttpResponse, IpConn, quicvarint, uritemplate, url_host};
 use murmur_common::contextutils::after_func;
 use murmur_std_compat::net::Conn;
 

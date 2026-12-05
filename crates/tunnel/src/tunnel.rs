@@ -7,20 +7,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Once};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use parking_lot::{Mutex, RwLock};
 use tokio::io::AsyncWriteExt;
-use tokio::sync::{mpsc, Mutex as TokioMutex, Notify, Semaphore};
+use tokio::sync::{Mutex as TokioMutex, Notify, Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use crate::statistic::manager::DEFAULT_MANAGER;
 use crate::statistic::tracker::{TcpTracker, UdpTracker};
-use murmur_common::atomic::enum_::{new_int32_enum, Int32Enum};
-use murmur_common::utils::callback::{new_callback, Callback};
+use murmur_common::atomic::enum_::{Int32Enum, new_int32_enum};
+use murmur_common::utils::callback::{Callback, new_callback};
 use murmur_common::utils::global_id::map_hash;
-use murmur_common_net::io::Stream;
 use murmur_common_net::BufferedConn;
+use murmur_common_net::io::Stream;
 use murmur_component::resolver::enhancer;
 use murmur_component::resolver::resolver as resolver_mod;
 use murmur_component::slowdown::slowdown::SlowDown;
@@ -30,8 +30,8 @@ use murmur_component_process::find_process_mode::FindProcessMode;
 use murmur_component_process::process::{find_package_name, find_process_name};
 use murmur_component_sniffer::dispatcher::Dispatcher;
 use murmur_constant::adapters::{
-    new_packet_adapter, AdapterType, Conn as ConstantConn, Connection, NatTable, PacketAdapter, PacketAdapterImpl,
-    PacketConn, PacketSender, Proxy, ProxyAdapter, UDPPacket, WriteBackProxy, DEFAULT_TCP_TIMEOUT, DEFAULT_UDP_TIMEOUT,
+    AdapterType, Conn as ConstantConn, Connection, DEFAULT_TCP_TIMEOUT, DEFAULT_UDP_TIMEOUT, NatTable, PacketAdapter,
+    PacketAdapterImpl, PacketConn, PacketSender, Proxy, ProxyAdapter, UDPPacket, WriteBackProxy, new_packet_adapter,
 };
 use murmur_constant::context::ConnContext as ConnContextTrait;
 use murmur_constant::dns::DNSMode;
@@ -42,7 +42,7 @@ use murmur_constant::rule::{CheckPassRuleFn, Rule, RuleMatchHelper};
 use murmur_constant::tunnel::Tunnel as TunnelTrait;
 use murmur_constant_features::CMFA;
 use murmur_context::conn::new_conn_context;
-use murmur_log::{debugln, infoln, tracing, warnln, Instrument};
+use murmur_log::{Instrument, debugln, infoln, tracing, warnln};
 use murmur_std_compat::net::Conn as NetConn;
 
 use super::connection::{handle_socket, handle_udp_to_local, new_packet_sender};
@@ -201,10 +201,10 @@ pub fn prepare_udp() {
 
 fn init_udp() {
     let mut num_udp_workers: usize = 4;
-    if let Ok(available) = std::thread::available_parallelism() {
-        if available.get() > num_udp_workers {
-            num_udp_workers = available.get();
-        }
+    if let Ok(available) = std::thread::available_parallelism()
+        && available.get() > num_udp_workers
+    {
+        num_udp_workers = available.get();
     }
 
     let mut queues = Vec::with_capacity(num_udp_workers);
@@ -364,11 +364,7 @@ pub fn is_sniffing() -> bool {
 /// The configured sniffer dispatcher, or `None` while sniffing is disabled.
 fn sniff_dispatcher() -> Option<Arc<Dispatcher>> {
     let cfg = CONFIG.read();
-    if cfg.sniffing_enable {
-        cfg.sniffer_dispatcher.clone()
-    } else {
-        None
-    }
+    if cfg.sniffing_enable { cfg.sniffer_dispatcher.clone() } else { None }
 }
 
 /// The TCP fan-in queue.
@@ -477,11 +473,7 @@ fn fix_metadata(metadata: &mut Metadata) {
 
 /// The destination ip to run through the ip-mapping enhancer, if this metadata needs that lookup.
 fn need_lookup_ip(metadata: &Metadata) -> Option<IpAddr> {
-    if enhancer::mapping_enabled() && metadata.host.is_empty() {
-        metadata.dst_ip
-    } else {
-        None
-    }
+    if enhancer::mapping_enabled() && metadata.host.is_empty() { metadata.dst_ip } else { None }
 }
 
 // cancel-safe: the hosts/dns lookups it awaits carry no connection state.
@@ -998,20 +990,18 @@ async fn handle_tcp_conn_body(conn_ctx: &mut Box<dyn ConnContextTrait>, conn: &A
 /// The dial metadata: the connection metadata, overridden by the hosts entry when it has one.
 // cancel-safe: its only await precedes every write to the caller's metadata.
 async fn dial_metadata_for(conn_ctx: &mut Box<dyn ConnContextTrait>) -> Metadata {
-    let mut dial_metadata = conn_ctx.metadata().clone();
-    if !conn_ctx.metadata().host.is_empty() {
-        if let Some((node, true)) = resolver_mod::default_hosts().search(&conn_ctx.metadata().host, false).await {
-            if let Ok(dst_ip) = node.rand_ip() {
-                if !enhancer::is_fake_ip(dst_ip) {
-                    let metadata = conn_ctx.metadata_mut();
-                    metadata.dst_ip = Some(dst_ip);
-                    metadata.dns_mode = DNSMode::DNS_HOSTS;
-                    dial_metadata = metadata.pure();
-                }
-            }
-        }
+    if !conn_ctx.metadata().host.is_empty()
+        && let Some((node, true)) = resolver_mod::default_hosts().search(&conn_ctx.metadata().host, false).await
+        && let Ok(dst_ip) = node.rand_ip()
+        && !enhancer::is_fake_ip(dst_ip)
+    {
+        let metadata = conn_ctx.metadata_mut();
+        metadata.dst_ip = Some(dst_ip);
+        metadata.dns_mode = DNSMode::DNS_HOSTS;
+        metadata.pure()
+    } else {
+        conn_ctx.metadata().clone()
     }
-    dial_metadata
 }
 
 /// Starts the best-effort background peek, taking `peek_mutex` so it cannot race a dial.
@@ -1286,15 +1276,14 @@ async fn match_(
 }
 
 fn should_stop_retry(err: &anyhow::Error) -> bool {
-    if let Some(resolver_err) = err.downcast_ref::<resolver_mod::ResolverError>() {
-        if resolver_err.is_ip_not_found()
+    if let Some(resolver_err) = err.downcast_ref::<resolver_mod::ResolverError>()
+        && (resolver_err.is_ip_not_found()
             || matches!(
                 resolver_err,
                 resolver_mod::ResolverError::IpVersion | resolver_mod::ResolverError::Ipv6Disabled
-            )
-        {
-            return true;
-        }
+            ))
+    {
+        return true;
     }
     err.downcast_ref::<ErrReject>().is_some()
 }
@@ -1346,8 +1335,8 @@ mod tests {
     use std::io;
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};
     use std::pin::Pin;
-    use std::sync::atomic::AtomicUsize;
     use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
     use std::task::{Context as TaskContext, Poll};
 
     use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};

@@ -32,8 +32,8 @@
 use std::convert::Infallible;
 use std::io::SeekFrom;
 use std::path::{Path as StdPath, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 use anyhow::anyhow;
@@ -41,7 +41,7 @@ use chrono::{DateTime, NaiveDateTime, Utc};
 use futures::StreamExt as _;
 use http_body_util::{BodyExt, StreamBody};
 use hyper::body::Frame;
-use hyper::{header, Method, Request, Response, StatusCode};
+use hyper::{Method, Request, Response, StatusCode, header};
 use hyper_util::rt::TokioIo;
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -52,26 +52,26 @@ use tokio_util::sync::CancellationToken;
 
 use murmur_adapter_inbound::listen::new_listen_config;
 #[cfg(not(target_os = "windows"))]
-use murmur_adapter_inbound::listen_notwindows::{listen_named_pipe, SUPPORT_NAMED_PIPE};
+use murmur_adapter_inbound::listen_notwindows::{SUPPORT_NAMED_PIPE, listen_named_pipe};
 #[cfg(target_os = "windows")]
-use murmur_adapter_inbound::listen_windows::{listen_named_pipe, SUPPORT_NAMED_PIPE};
+use murmur_adapter_inbound::listen_windows::{SUPPORT_NAMED_PIPE, listen_named_pipe};
 use murmur_common::observable::subscriber::Subscription;
 use murmur_common_net::io::{Acceptor, OldListenerAsAcceptor};
 use murmur_component_ca::auth::{
-    client_auth_type_from_string, NO_CLIENT_CERT, REQUIRE_AND_VERIFY_CLIENT_CERT, VERIFY_CLIENT_CERT_IF_GIVEN,
+    NO_CLIENT_CERT, REQUIRE_AND_VERIFY_CLIENT_CERT, VERIFY_CLIENT_CERT_IF_GIVEN, client_auth_type_from_string,
 };
-use murmur_component_ca::keypair::{load_certificates, new_tls_key_pair_loader, KeyPairLoader};
+use murmur_component_ca::keypair::{KeyPairLoader, load_certificates, new_tls_key_pair_loader};
 use murmur_component_ech::load_ech_key;
-use murmur_component_tls::utls::{new_listener as tls_new_listener, Config as TlsConfig};
-use murmur_constant::path::{clean_path, PATH};
+use murmur_component_tls::utls::{Config as TlsConfig, new_listener as tls_new_listener};
+use murmur_constant::path::{PATH, clean_path};
 use murmur_log::level::LOG_LEVEL_MAPPING;
-use murmur_log::{errorln, infoln, subscribe, un_subscribe, Event};
+use murmur_log::{Event, errorln, infoln, subscribe, un_subscribe};
 use murmur_std_compat::net::Listener as NetListener;
 use murmur_tunnel::statistic::manager::DEFAULT_MANAGER;
 
 use super::common::{
-    empty_body, encode_json, finish_response, full_body, get_escape_param, json_response, method_not_allowed,
-    response_with, status_only, stream_response, Req, RespBody, StreamSink,
+    Req, RespBody, StreamSink, empty_body, encode_json, finish_response, full_body, get_escape_param, json_response,
+    method_not_allowed, response_with, status_only, stream_response,
 };
 use super::errors::err_unauthorized;
 use super::{
@@ -192,10 +192,8 @@ pub async fn re_create_server(cfg: Arc<Config>) -> anyhow::Result<()> {
             failures.push(err);
         }
     }
-    if SUPPORT_NAMED_PIPE {
-        if let Err(err) = start_pipe(cfg).await {
-            failures.push(err);
-        }
+    if SUPPORT_NAMED_PIPE && let Err(err) = start_pipe(cfg).await {
+        failures.push(err);
     }
     if failures.is_empty() {
         return Ok(());
@@ -376,11 +374,7 @@ fn get_logs(req: Req) -> Response<RespBody> {
     let query = req.uri().query().unwrap_or("").to_owned();
     let level_text = {
         let v = query_param(&query, "level").unwrap_or_default();
-        if v.is_empty() {
-            "info".to_owned()
-        } else {
-            v
-        }
+        if v.is_empty() { "info".to_owned() } else { v }
     };
     let is_structured = query_param(&query, "format").as_deref() == Some("structured");
 
@@ -465,10 +459,10 @@ impl SubscriptionCleanup {
 
 impl Drop for SubscriptionCleanup {
     fn drop(&mut self) {
-        if let Some(sub) = self.0.take() {
-            if let Ok(handle) = tokio::runtime::Handle::try_current() {
-                drop(handle.spawn(un_subscribe(sub)));
-            }
+        if let Some(sub) = self.0.take()
+            && let Ok(handle) = tokio::runtime::Handle::try_current()
+        {
+            drop(handle.spawn(un_subscribe(sub)));
         }
     }
 }
@@ -533,10 +527,10 @@ impl RouterState {
 async fn dispatch_inner(req: Req, cfg: &RouterState) -> Response<RespBody> {
     let path = req.uri().path().to_owned();
 
-    if cfg.is_debug {
-        if let Some(rest) = path.strip_prefix("/debug") {
-            return debug_route(req, rest).await;
-        }
+    if cfg.is_debug
+        && let Some(rest) = path.strip_prefix("/debug")
+    {
+        return debug_route(req, rest).await;
     }
 
     if !cfg.ui_path.is_empty() {
@@ -559,10 +553,10 @@ async fn dispatch_inner(req: Req, cfg: &RouterState) -> Response<RespBody> {
         return doh::route(req, &[]).await.unwrap_or_else(not_found);
     }
 
-    if !cfg.secret.is_empty() {
-        if let Some(resp) = check_authentication(&req, &cfg.secret) {
-            return resp;
-        }
+    if !cfg.secret.is_empty()
+        && let Some(resp) = check_authentication(&req, &cfg.secret)
+    {
+        return resp;
     }
 
     // A trailing slash is a segment of its own, so the empty ones must survive to keep
@@ -587,11 +581,7 @@ fn mount_rest<'a, 'b>(rest: &'a [&'b str], nested_mounts: usize) -> &'a [&'b str
     if !last.is_empty() {
         return rest;
     }
-    if trimmed.len() <= nested_mounts {
-        trimmed
-    } else {
-        rest
-    }
+    if trimmed.len() <= nested_mounts { trimmed } else { rest }
 }
 
 async fn route_authenticated(req: Req, segs: &[&str]) -> Response<RespBody> {
@@ -818,10 +808,10 @@ async fn serve_content(
     if req.method() == Method::HEAD {
         return finish_response(builder, empty_body());
     }
-    if start > 0 {
-        if let Err(err) = file.seek(SeekFrom::Start(start)).await {
-            return serve_error_response(StatusCode::RANGE_NOT_SATISFIABLE, &err.to_string());
-        }
+    if start > 0
+        && let Err(err) = file.seek(SeekFrom::Start(start)).await
+    {
+        return serve_error_response(StatusCode::RANGE_NOT_SATISFIABLE, &err.to_string());
     }
     finish_response(builder, stream_file_body(file, length))
 }
@@ -895,11 +885,7 @@ fn check_if_unmodified_since(req: &Req, modtime: Option<SystemTime>) -> Cond {
     let Some(since) = parse_http_date(value) else {
         return Cond::None;
     };
-    if http_seconds(modtime) <= http_seconds(since) {
-        Cond::True
-    } else {
-        Cond::False
-    }
+    if http_seconds(modtime) <= http_seconds(since) { Cond::True } else { Cond::False }
 }
 
 fn check_if_none_match(req: &Req) -> Cond {
@@ -936,11 +922,7 @@ fn check_if_modified_since(req: &Req, modtime: Option<SystemTime>) -> Cond {
     let Some(since) = parse_http_date(value) else {
         return Cond::None;
     };
-    if http_seconds(modtime) <= http_seconds(since) {
-        Cond::False
-    } else {
-        Cond::True
-    }
+    if http_seconds(modtime) <= http_seconds(since) { Cond::False } else { Cond::True }
 }
 
 /// With no ETag on the response only its date form can match.
@@ -1125,11 +1107,11 @@ fn open_error_response(err: &std::io::Error) -> Response<RespBody> {
 /// A redirect with a relative `Location`, preserving the query string.
 fn local_redirect(req: &Req, new_path: &str) -> Response<RespBody> {
     let mut location = new_path.to_owned();
-    if let Some(query) = req.uri().query() {
-        if !query.is_empty() {
-            location.push('?');
-            location.push_str(query);
-        }
+    if let Some(query) = req.uri().query()
+        && !query.is_empty()
+    {
+        location.push('?');
+        location.push_str(query);
     }
     Response::builder()
         .status(StatusCode::MOVED_PERMANENTLY)
@@ -1413,11 +1395,11 @@ fn tls_config_for(cfg: &Config, cert_loader: &KeyPairLoader) -> Option<TlsConfig
         }
     }
 
-    if !cfg.ech_key.is_empty() {
-        if let Err(err) = load_ech_key(&cfg.ech_key, &mut tls_config) {
-            errorln!("External controller tls serve error: {}", err);
-            return None;
-        }
+    if !cfg.ech_key.is_empty()
+        && let Err(err) = load_ech_key(&cfg.ech_key, &mut tls_config)
+    {
+        errorln!("External controller tls serve error: {}", err);
+        return None;
     }
 
     Some(tls_config)
@@ -1434,13 +1416,12 @@ async fn start_unix(cfg: Arc<Config>) -> anyhow::Result<()> {
     }
 
     let addr = PATH.resolve(&cfg.unix_addr);
-    if let Some(dir) = StdPath::new(&addr).parent() {
-        if tokio::fs::metadata(dir).await.is_err() {
-            if let Err(err) = tokio::fs::create_dir_all(dir).await {
-                errorln!("External controller unix listen error: {}", err);
-                return Err(anyhow!("external controller cannot create the unix socket directory: {err}"));
-            }
-        }
+    if let Some(dir) = StdPath::new(&addr).parent()
+        && tokio::fs::metadata(dir).await.is_err()
+        && let Err(err) = tokio::fs::create_dir_all(dir).await
+    {
+        errorln!("External controller unix listen error: {}", err);
+        return Err(anyhow!("external controller cannot create the unix socket directory: {err}"));
     }
 
     let _ = tokio::fs::remove_file(&addr).await;
@@ -1592,7 +1573,7 @@ pub(crate) static CONTROLLER_LISTENERS: tokio::sync::Mutex<()> = tokio::sync::Mu
 
 #[cfg(test)]
 mod tests {
-    use super::test_http::{exchange, RawResponse};
+    use super::test_http::{RawResponse, exchange};
     use super::*;
     use tokio::net::TcpStream;
 
@@ -2521,7 +2502,7 @@ mod tests {
 /// Wire-shape checks for the routes this file owns.
 #[cfg(test)]
 mod wire_parity_tests {
-    use super::test_http::{exchange, RawResponse};
+    use super::test_http::{RawResponse, exchange};
     use super::*;
 
     async fn request(request_line: &str) -> RawResponse {

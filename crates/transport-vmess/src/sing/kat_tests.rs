@@ -5,11 +5,11 @@
 //! source and full vector JSON are in the wave report, not checked into this repository.
 
 use super::chunk::{
-    auth_len_key, new_shake, AeadBodyWriter, AeadChunkReader, AeadChunkWriter, Cipher, StreamChunkWriter,
+    AeadBodyWriter, AeadChunkReader, AeadChunkWriter, Cipher, StreamChunkWriter, auth_len_key, new_shake,
 };
-use super::client::{build_codec, Security};
+use super::client::{Security, build_codec};
 use super::shake128::Shake128Stream;
-use crate::header::{kdf, KDF_SALT_CONST_AUTH_ID_ENCRYPTION_KEY};
+use crate::header::{KDF_SALT_CONST_AUTH_ID_ENCRYPTION_KEY, kdf};
 
 const NONCE16: &str = "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf";
 const CMD_KEY: &str = "b50d916ac0cec067981af8e5f38a758f";

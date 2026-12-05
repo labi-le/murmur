@@ -17,24 +17,24 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bytes::Bytes;
-use dashmap::{mapref::entry::Entry, DashMap};
+use dashmap::{DashMap, mapref::entry::Entry};
 use futures::future::BoxFuture;
 use futures::stream::StreamExt;
 use http::StatusCode;
 use http_body_util::{BodyExt, Empty, Full, Limited};
 use hyper::body::Incoming;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
-use tokio::sync::{watch, Mutex as AsyncMutex};
+use tokio::sync::{Mutex as AsyncMutex, watch};
 use tokio_util::io::StreamReader;
 
-use murmur_common_httputils::addr::{set_addr_from_request, NetAddr};
+use murmur_common_httputils::addr::{NetAddr, set_addr_from_request};
 use murmur_common_net::io::StreamAsOldConn;
 use murmur_std_compat::net::Conn as NetConn;
 
-use super::config::{Config, Request, PLACEMENT_AUTO, PLACEMENT_BODY, PLACEMENT_COOKIE, PLACEMENT_HEADER};
+use super::config::{Config, PLACEMENT_AUTO, PLACEMENT_BODY, PLACEMENT_COOKIE, PLACEMENT_HEADER, Request};
 use super::conn::{Conn as XConn, ReadCloser, WriteCloser};
 use super::upload_queue::{Packet, UploadQueue, UploadQueueHandle};
 use super::xpadding::{PaddingMethod, XPaddingConfig, XPaddingPlacement};
@@ -378,11 +378,7 @@ impl RequestHandler {
     }
 
     fn normalized_mode(&self) -> &str {
-        if self.config.mode.is_empty() {
-            "auto"
-        } else {
-            &self.config.mode
-        }
+        if self.config.mode.is_empty() { "auto" } else { &self.config.mode }
     }
 
     fn allow_stream_one(&self) -> bool {
@@ -478,10 +474,10 @@ impl RequestHandler {
     async fn serve_http(&self, req: hyper::Request<Incoming>) -> hyper::Response<ResponseBody> {
         let path = self.config.normalized_path();
 
-        if let Some(http_handler) = &self.http_handler {
-            if !req.uri().path().starts_with(&path) {
-                return http_handler.serve(req).await;
-            }
+        if let Some(http_handler) = &self.http_handler
+            && !req.uri().path().starts_with(&path)
+        {
+            return http_handler.serve(req).await;
         }
 
         if !self.config.host.is_empty() && !equal_host(&request_host(&req), &self.config.host) {

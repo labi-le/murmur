@@ -37,10 +37,10 @@ pub fn is_global_unicast(ip: Option<IpAddr>) -> bool {
         return false;
     };
 
-    if let IpAddr::V4(v4) = ip {
-        if v4.is_unspecified() || v4 == Ipv4Addr::BROADCAST {
-            return false;
-        }
+    if let IpAddr::V4(v4) = ip
+        && (v4.is_unspecified() || v4 == Ipv4Addr::BROADCAST)
+    {
+        return false;
     }
 
     let unspecified = match ip {
@@ -58,11 +58,7 @@ pub fn parse_addr_port(address: &str) -> Option<SocketAddr> {
 
 /// Joins a host and port into `host:port`, bracketing an IPv6 literal host.
 pub fn join_host_port(host: &str, port: impl std::fmt::Display) -> String {
-    if host.contains(':') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
-    }
+    if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") }
 }
 
 /// Parses a port split off an address (`common::net_addr::split_host_port`'s second element) as a

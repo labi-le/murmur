@@ -15,7 +15,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use ipnet::IpNet;
 use murmur_log::errorln;
 use portable_atomic::AtomicU64;
@@ -24,7 +24,7 @@ use smoltcp::phy::{self, DeviceCapabilities, Medium};
 use smoltcp::socket::{tcp, udp};
 use smoltcp::time::Instant as SmolInstant;
 use smoltcp::wire::{HardwareAddress, IpAddress, IpCidr, IpEndpoint, IpListenEndpoint, Ipv4Address, Ipv6Address};
-use tokio::sync::{mpsc, oneshot, Notify};
+use tokio::sync::{Notify, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::device::Tun;
@@ -577,10 +577,10 @@ impl Stack {
         if requested.ip().is_multicast() {
             return Err(anyhow!("wireguard stack: invalid UDP listen address"));
         }
-        if let SocketAddr::V6(address) = requested {
-            if address.scope_id() != 0 {
-                return Err(anyhow!("wireguard stack: invalid UDP listen address"));
-            }
+        if let SocketAddr::V6(address) = requested
+            && address.scope_id() != 0
+        {
+            return Err(anyhow!("wireguard stack: invalid UDP listen address"));
         }
         let address = canonical(requested.ip());
         if address.is_unspecified() {
@@ -1154,10 +1154,10 @@ impl<D: phy::Device> Driver<D> {
                         continue;
                     };
                     entry.established = true;
-                    if let Some(local) = tcp.local_endpoint().map(from_smoltcp_endpoint) {
-                        if let Ok(mut slot) = entry.local.lock() {
-                            *slot = local;
-                        }
+                    if let Some(local) = tcp.local_endpoint().map(from_smoltcp_endpoint)
+                        && let Ok(mut slot) = entry.local.lock()
+                    {
+                        *slot = local;
                     }
                     if let Ok(local) = entry.local.lock() {
                         let _ = connect.reply.send(Ok((connect.conn, *local)));

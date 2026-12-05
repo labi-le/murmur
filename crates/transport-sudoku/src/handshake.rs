@@ -3,18 +3,19 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use parking_lot::Mutex as SyncMutex;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader, ReadBuf};
 
 use super::address::decode_address;
 use super::config::ProtocolConfig;
-use super::handshake_kip::{kip_handshake_client, KIP_HANDSHAKE_SKEW};
+use super::handshake_kip::{KIP_HANDSHAKE_SKEW, kip_handshake_client};
 use super::init::{client_aead_seed, server_aead_seed};
 use super::kip::{
+    KIP_FEAT_ALL, KIP_HELLO_PUB_SIZE, KIP_TYPE_CLIENT_HELLO, KIP_TYPE_KEEP_ALIVE, KIP_TYPE_OPEN_TCP,
+    KIP_TYPE_SERVER_HELLO, KIP_TYPE_START_MUX, KIP_TYPE_START_UOT, KipMessage, KipServerHello,
     decode_kip_client_hello_payload, kip_user_hash_from_key, read_kip_message, resolve_client_hello_table,
-    write_kip_message, KipMessage, KipServerHello, KIP_FEAT_ALL, KIP_HELLO_PUB_SIZE, KIP_TYPE_CLIENT_HELLO,
-    KIP_TYPE_KEEP_ALIVE, KIP_TYPE_OPEN_TCP, KIP_TYPE_SERVER_HELLO, KIP_TYPE_START_MUX, KIP_TYPE_START_UOT,
+    write_kip_message,
 };
 use super::replay::GLOBAL_HANDSHAKE_REPLAY;
 use super::session_keys::{
@@ -23,11 +24,11 @@ use super::session_keys::{
 use super::table_probe::{pick_client_table, select_table_by_probe};
 use crate::crypto::record_conn::new_record_conn;
 use crate::obfs::httpmask;
-use crate::obfs::sudoku::conn::{new_conn, Conn as SudokuConn};
-use crate::obfs::sudoku::downlink::{new_server_downlink_writer, Closer, DownlinkWriter};
-use crate::obfs::sudoku::packed::{new_packed_conn, PackedConn};
+use crate::obfs::sudoku::conn::{Conn as SudokuConn, new_conn};
+use crate::obfs::sudoku::downlink::{Closer, DownlinkWriter, new_server_downlink_writer};
+use crate::obfs::sudoku::packed::{PackedConn, new_packed_conn};
 use crate::obfs::sudoku::table::Table;
-use murmur_common_net::io::{close_stream, CancellableStream, OldConnAsStream, Stream};
+use murmur_common_net::io::{CancellableStream, OldConnAsStream, Stream, close_stream};
 use x25519_dalek::PublicKey;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1393,8 +1394,8 @@ mod tests {
     /// leave the peer's request sitting in the TLS write buffer forever under contention.
     #[tokio::test]
     async fn concurrent_kip_handshake_over_tls_never_hangs() {
-        use murmur_component_ca::keypair::{new_random_tls_key_pair, new_tls_key_pair_loader, KeyPairType};
-        use murmur_component_tls::utls::{client as tls_client, server as tls_server, Config as TlsConfig};
+        use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair, new_tls_key_pair_loader};
+        use murmur_component_tls::utls::{Config as TlsConfig, client as tls_client, server as tls_server};
 
         let (cert_pem, key_pem, _fp) = new_random_tls_key_pair(KeyPairType::P256).expect("key generation");
         let loader = new_tls_key_pair_loader(&cert_pem, &key_pem).expect("valid cert");

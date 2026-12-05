@@ -15,7 +15,7 @@ use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use ipnet::IpNet;
 use serde::{Deserialize, Serialize};
 use yaml_serde::{Mapping, Value};
@@ -24,13 +24,13 @@ use murmur_adapter::adapter::Proxy;
 use murmur_adapter::parser::{parse_proxy, with_tunnel_for_api};
 use murmur_adapter_outbound::direct::{new_compatible, new_direct};
 use murmur_adapter_outbound::reject::{new_pass, new_pass_rule, new_reject, new_reject_drop};
-use murmur_adapter_outboundgroup::parser::{parse_proxy_group, GroupCommonOption};
+use murmur_adapter_outboundgroup::parser::{GroupCommonOption, parse_proxy_group};
 use murmur_adapter_outboundgroup::selector::{Selector, SelectorOption};
 use murmur_adapter_provider::healthcheck::new_health_check;
 use murmur_adapter_provider::parser::parse_proxy_provider;
-use murmur_adapter_provider::provider::{new_compatible_provider, RESERVED_NAME};
+use murmur_adapter_provider::provider::{RESERVED_NAME, new_compatible_provider};
 use murmur_common::orderedmap::orderedmap::OrderedMap;
-use murmur_common::utils::ranges::{new_unsigned_ranges_from_list, IntRanges};
+use murmur_common::utils::ranges::{IntRanges, new_unsigned_ranges_from_list};
 use murmur_common::utils::slice::to_string_slice;
 use murmur_common::yaml::flexible;
 use murmur_component::age::age::decrypt_bytes;
@@ -43,7 +43,7 @@ use murmur_component_geodata as geodata;
 use murmur_component_process::find_process_mode::FindProcessMode;
 use murmur_component_sniffer::base_sniffer::SnifferConfig;
 use murmur_component_sniffer::dispatcher::Config as SnifferDispatcherConfig;
-use murmur_component_trie::domain::{valid_and_split_domain, DomainTrie};
+use murmur_component_trie::domain::{DomainTrie, valid_and_split_domain};
 use murmur_component_trie::domain_set::{DomainSet, DomainSetBuilder};
 use murmur_constant::adapters::{AdapterType, Proxy as CProxy};
 use murmur_constant::dns::{DNSMode, FilterMode};
@@ -52,11 +52,11 @@ use murmur_constant::matcher::{DomainMatcher, IpMatcher};
 use murmur_constant::path::PATH;
 use murmur_constant::provider::interface::{ProxyProvider, RuleBehavior, RuleProvider};
 use murmur_constant::rule::{Rule, RuleType};
-use murmur_constant::sniffer::sniffer::{Type as SnifferType, LIST as SNIFFER_TYPE_LIST};
+use murmur_constant::sniffer::sniffer::{LIST as SNIFFER_TYPE_LIST, Type as SnifferType};
 use murmur_constant::tun::TunStack;
 use murmur_constant::version::VERSION;
 use murmur_dns::dialer::RESPECT_RULES;
-use murmur_dns::resolver::{NameServer, NsNetType, Policy, PARSE_NAME_SERVER};
+use murmur_dns::resolver::{NameServer, NsNetType, PARSE_NAME_SERVER, Policy};
 use murmur_listener::parse::parse_listener;
 #[cfg(feature = "extra-protocols")]
 use murmur_listener_config::tuic::TuicServer;
@@ -70,7 +70,7 @@ use murmur_rules::provider::parse::parse_rule_provider;
 use murmur_rules::provider::provider::set_tunnel as set_rule_provider_tunnel;
 use murmur_rules::provider::rule_set::RuleSet;
 use murmur_rules::wrapper::wrapper::new_rule_wrapper;
-use murmur_rules_common::base::{parse_rule_payload, ParseRuleFunc};
+use murmur_rules_common::base::{ParseRuleFunc, parse_rule_payload};
 use murmur_rules_common::geoip::GEOIP;
 use murmur_rules_common::geosite::GEOSITE;
 use murmur_tunnel::mode::TunnelMode;
@@ -1263,7 +1263,9 @@ pub async fn parse_raw_config(raw_cfg: RawConfig) -> Result<Config> {
 
 fn parse_general(cfg: &RawConfig) -> General {
     if !cfg.global_client_fingerprint.is_empty() {
-        errorln!("The `global-client-fingerprint` configuration is removed, please set `client-fingerprint` directly on the proxy instead");
+        errorln!(
+            "The `global-client-fingerprint` configuration is removed, please set `client-fingerprint` directly on the proxy instead"
+        );
     }
     General {
         inbound: Inbound {
@@ -1695,11 +1697,7 @@ fn parse_hosts(cfg: &RawConfig) -> Result<DomainTrie<HostValue>> {
 }
 
 fn net_join_host_port(host: &str, port: &str) -> String {
-    if host.contains(':') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
-    }
+    if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") }
 }
 
 fn host_with_default_port(host: &str, def_port: &str) -> Result<String> {
@@ -1882,11 +1880,7 @@ fn parse_pure_dns_server(server: &str) -> String {
 
 fn strip_prefix_ascii_case_insensitive<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
     let head = text.get(..prefix.len())?;
-    if head.eq_ignore_ascii_case(prefix) {
-        text.get(prefix.len()..)
-    } else {
-        None
-    }
+    if head.eq_ignore_ascii_case(prefix) { text.get(prefix.len()..) } else { None }
 }
 
 fn parse_name_server_policy(
@@ -2218,7 +2212,7 @@ fn parse_fake_ip_rules(
         if tp == "RULE-SET" {
             match rule_providers.get(&payload) {
                 None => {
-                    return Err(anyhow!("dns.fake-ip-filter[{idx}] [{line}] error: rule-set '{payload}' not found"))
+                    return Err(anyhow!("dns.fake-ip-filter[{idx}] [{line}] error: rule-set '{payload}' not found"));
                 }
                 Some(rp) => match rp.behavior() {
                     RuleBehavior::IPCIDR => {
@@ -2481,11 +2475,11 @@ fn parse_ipcidr(
             set.add_ip_cidr_for_string(ipcidr)?;
         }
     }
-    if let Some(mut set) = cidr_set {
-        if !set.is_empty() {
-            set.merge()?;
-            matchers.push(Arc::new(IpCidrSetMatcher(set)));
-        }
+    if let Some(mut set) = cidr_set
+        && !set.is_empty()
+    {
+        set.merge()?;
+        matchers.push(Arc::new(IpCidrSetMatcher(set)));
     }
     Ok(matchers)
 }
@@ -2517,12 +2511,11 @@ fn parse_domain(
             builder.insert(domain).map_err(|err| anyhow!("{adapter_name}[{idx}]: {err}"))?;
         }
     }
-    if let Some(mut builder) = domain_set_builder {
-        if !builder.is_empty() {
-            if let Some(set) = builder.build() {
-                matchers.push(Arc::new(DomainSetMatcher(set)));
-            }
-        }
+    if let Some(mut builder) = domain_set_builder
+        && !builder.is_empty()
+        && let Some(set) = builder.build()
+    {
+        matchers.push(Arc::new(DomainSetMatcher(set)));
     }
     Ok(matchers)
 }
@@ -2536,7 +2529,7 @@ fn parse_ip_rule_set(
         None => return Err(anyhow!("not found rule-set: {domain_set_name}")),
         Some(rp) => match rp.behavior() {
             RuleBehavior::DOMAIN => {
-                return Err(anyhow!("rule provider type error, expect ipcidr,actual {}", rp.behavior()))
+                return Err(anyhow!("rule provider type error, expect ipcidr,actual {}", rp.behavior()));
             }
             RuleBehavior::CLASSICAL => {
                 warnln!("{} provider is {}, only matching it contain ip rule", rp.name(), rp.behavior());
@@ -2556,7 +2549,7 @@ fn parse_domain_rule_set(
         None => return Err(anyhow!("not found rule-set: {domain_set_name}")),
         Some(rp) => match rp.behavior() {
             RuleBehavior::IPCIDR => {
-                return Err(anyhow!("rule provider type error, expect domain,actual {}", rp.behavior()))
+                return Err(anyhow!("rule provider type error, expect domain,actual {}", rp.behavior()));
             }
             RuleBehavior::CLASSICAL => {
                 warnln!("{} provider is {}, only matching it contain domain rule", rp.name(), rp.behavior());

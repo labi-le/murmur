@@ -1,7 +1,7 @@
+use base64::Engine as _;
 #[cfg(feature = "extra-protocols")]
 use base64::engine::general_purpose::STANDARD;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use base64::Engine as _;
 
 use murmur_component_ech as ech;
 #[cfg(feature = "extra-protocols")]

@@ -1,6 +1,6 @@
 //! X25519 key material.
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use rand::RngCore as _;
 use x25519_dalek::{PublicKey as DalekPublicKey, StaticSecret};
 

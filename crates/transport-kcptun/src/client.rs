@@ -22,11 +22,11 @@ use parking_lot::Mutex;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use murmur_common_net::io::{old_addr_to_socket_addr, OldPacketConnAsDatagram, Stream, StreamAsOldConn};
+use murmur_common_net::io::{OldPacketConnAsDatagram, Stream, StreamAsOldConn, old_addr_to_socket_addr};
 use murmur_log::debugln;
 use murmur_std_compat::net::{Addr, Conn as NetConn, PacketConn};
 
-use super::common::{kcp, smux, Config, SCAVENGE_PERIOD};
+use super::common::{Config, SCAVENGE_PERIOD, kcp, smux};
 use super::comp::new_comp_stream;
 
 pub const MODE: &str = "kcptun";
@@ -192,10 +192,10 @@ impl Client {
                     };
                     slot.clone_from(&item);
                 }
-                if self.config.auto_expire > 0 {
-                    if let Some(tx) = self.ch_scavenger.get() {
-                        let _ = tx.send(item).await;
-                    }
+                if self.config.auto_expire > 0
+                    && let Some(tx) = self.ch_scavenger.get()
+                {
+                    let _ = tx.send(item).await;
                 }
                 Some(session)
             } else {

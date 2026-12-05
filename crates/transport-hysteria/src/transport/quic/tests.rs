@@ -4,8 +4,8 @@
 //! the crate's own `core::protocol` helpers on a plain `quinn` endpoint.
 
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -13,7 +13,7 @@ use bytes::Bytes;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
-use murmur_component_ca::keypair::{new_random_tls_key_pair, x509_key_pair, KeyPairType};
+use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair, x509_key_pair};
 use murmur_component_tls::utls;
 use murmur_quic::congestion::ByteCount;
 use murmur_std_compat::net::{Addr, PacketConn, UdpAddr};
@@ -22,7 +22,7 @@ use crate::congestion::brutal::new_brutal_sender;
 use crate::core::client::{Client, CongestionFactory};
 use crate::core::protocol::{self, ServerHello, ServerResponse, UdpMessage};
 use crate::transport::client::ClientTransport;
-use crate::transport::quic::{new_transport_factory, Config, TlsConfig};
+use crate::transport::quic::{Config, TlsConfig, new_transport_factory};
 use crate::utils::misc::{self, PacketDialer};
 
 const ALPN: &str = "hysteria";

@@ -1,8 +1,8 @@
 use std::io::Read;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
-use super::provider::{err_invalid_format, RuleStrategy};
+use super::provider::{RuleStrategy, err_invalid_format};
 
 /// `MrsMagicBytes` (`MRSv1`).
 pub const MRS_MAGIC_BYTES: [u8; 4] = [b'M', b'R', b'S', 1];

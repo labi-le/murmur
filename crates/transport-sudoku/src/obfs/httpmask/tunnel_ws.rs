@@ -9,9 +9,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use anyhow::{Result, anyhow};
 use base64::Engine as _;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use rand::RngCore;
 use sha1::{Digest, Sha1};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -19,35 +19,31 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use murmur_common_net::io::Stream;
-use murmur_component_tls::utls::{client as tls_client, Config as TlsConfig, VERSION_TLS12};
+use murmur_component_tls::utls::{Config as TlsConfig, VERSION_TLS12, client as tls_client};
 use murmur_ws::STATE_CLIENT_SIDE;
 
 use super::early_handshake::apply_early_handshake_or_upgrade;
-use super::masker::{random_choice, trim_port_for_host, ACCEPTS, ACCEPT_ENCODINGS, ACCEPT_LANGUAGES, USER_AGENTS};
+use super::masker::{ACCEPT_ENCODINGS, ACCEPT_LANGUAGES, ACCEPTS, USER_AGENTS, random_choice, trim_port_for_host};
 use super::pathroot::join_path_root;
 use super::tunnel_api::{TunnelDialOptions, TunnelMode};
-use super::tunnel_dial::{canonical_header_host, set_early_data_query, TUNNEL_EARLY_DATA_HEADER};
-use super::tunnel_preconnect::{with_timeout, TUNNEL_TLS_HANDSHAKE_LIMIT};
+use super::tunnel_dial::{TUNNEL_EARLY_DATA_HEADER, canonical_header_host, set_early_data_query};
+use super::tunnel_preconnect::{TUNNEL_TLS_HANDSHAKE_LIMIT, with_timeout};
 use super::tunnel_server::new_pre_buffered_conn;
-use super::ws_auth::{TunnelAuth, TUNNEL_AUTH_QUERY_KEY};
+use super::ws_auth::{TUNNEL_AUTH_QUERY_KEY, TunnelAuth};
 use super::ws_stream_conn::new_ws_stream_conn;
 
 pub(crate) fn normalize_ws_scheme_from_address(server_address: &str, tls_enabled: bool) -> (String, String) {
     let addr = server_address.trim();
-    if addr.contains("://") {
-        if let Ok(u) = Url::parse(addr) {
-            match u.scheme().to_lowercase().as_str() {
-                "ws" => return ("ws".to_owned(), url_authority(&u)),
-                "wss" => return ("wss".to_owned(), url_authority(&u)),
-                _ => {}
-            }
+    if addr.contains("://")
+        && let Ok(u) = Url::parse(addr)
+    {
+        match u.scheme().to_lowercase().as_str() {
+            "ws" => return ("ws".to_owned(), url_authority(&u)),
+            "wss" => return ("wss".to_owned(), url_authority(&u)),
+            _ => {}
         }
     }
-    if tls_enabled {
-        ("wss".to_owned(), addr.to_owned())
-    } else {
-        ("ws".to_owned(), addr.to_owned())
-    }
+    if tls_enabled { ("wss".to_owned(), addr.to_owned()) } else { ("ws".to_owned(), addr.to_owned()) }
 }
 
 fn url_authority(u: &Url) -> String {
@@ -188,11 +184,11 @@ pub(crate) async fn dial_ws(
     let auth = TunnelAuth::new(&opts.auth_key, Duration::default());
 
     let mut u = Url::parse(&format!("{scheme}://{url_host}{}", join_path_root(&opts.path_root, "/ws")))?;
-    if let Some(early) = &opts.early_handshake {
-        if !early.request_payload.is_empty() {
-            let raw_url = set_early_data_query(u.as_str(), &early.request_payload)?;
-            u = Url::parse(&raw_url)?;
-        }
+    if let Some(early) = &opts.early_handshake
+        && !early.request_payload.is_empty()
+    {
+        let raw_url = set_early_data_query(u.as_str(), &early.request_payload)?;
+        u = Url::parse(&raw_url)?;
     }
 
     let mut header = http::HeaderMap::new();
@@ -209,11 +205,7 @@ pub(crate) async fn dial_ws(
     // One deadline for the whole handshake: TCP dial, TLS, request write and response header.
     let dial_ctx = with_timeout(ctx, TUNNEL_TLS_HANDSHAKE_LIMIT);
     let deadline_err = |err: anyhow::Error| {
-        if dial_ctx.is_cancelled() {
-            dial_timeout_error(ctx)
-        } else {
-            err
-        }
+        if dial_ctx.is_cancelled() { dial_timeout_error(ctx) } else { err }
     };
 
     let dialed = dial_context.dial_context(&dial_ctx, "tcp", &dial_addr).await.map_err(deadline_err)?;
@@ -263,13 +255,12 @@ pub(crate) async fn dial_ws(
         return Err(anyhow!("httpmask: invalid websocket handshake accept"));
     }
 
-    if let Some(value) = find_response_header(&headers, TUNNEL_EARLY_DATA_HEADER) {
-        if let Some(early) = &opts.early_handshake {
-            if let Some(handle_response) = &early.handle_response {
-                let decoded = URL_SAFE_NO_PAD.decode(value.trim())?;
-                handle_response(&decoded)?;
-            }
-        }
+    if let Some(value) = find_response_header(&headers, TUNNEL_EARLY_DATA_HEADER)
+        && let Some(early) = &opts.early_handshake
+        && let Some(handle_response) = &early.handle_response
+    {
+        let decoded = URL_SAFE_NO_PAD.decode(value.trim())?;
+        handle_response(&decoded)?;
     }
 
     if !leftover.is_empty() {
@@ -405,11 +396,7 @@ fn split_host_port(hostport: &str) -> Result<(String, String)> {
 }
 
 fn join_host_port(host: &str, port: &str) -> String {
-    if host.contains(':') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
-    }
+    if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") }
 }
 
 #[cfg(test)]

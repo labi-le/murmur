@@ -1,6 +1,6 @@
 use std::io;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 use super::config_pb::Addons;
 

@@ -1,13 +1,13 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
 use rand::Rng;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
-use tokio::sync::{mpsc, Mutex as AsyncMutex};
+use tokio::sync::{Mutex as AsyncMutex, mpsc};
 
 use crate::cipher::{self, BlockCipher};
 use crate::io::{ClientDialer, DialedStream, Stream};
@@ -16,7 +16,7 @@ use crate::session::{ReadEnd, SegmentSink, Session, SessionMeta, SessionPeer, Se
 use crate::trafficpattern::{self, Config};
 use crate::wire::{self, DataAckStruct, ProtocolType, SessionStruct};
 
-use super::{discover, fragment_size, Result, ServerUsers, UnderlayError, DEFAULT_MTU};
+use super::{DEFAULT_MTU, Result, ServerUsers, UnderlayError, discover, fragment_size};
 
 const SESSION_ACCEPT_CAPACITY: usize = 64;
 const SESSION_SWEEP_INTERVAL: Duration = Duration::from_secs(5);

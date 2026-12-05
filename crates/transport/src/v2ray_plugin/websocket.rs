@@ -6,9 +6,9 @@ use tokio_util::sync::CancellationToken;
 use murmur_component_ca as ca;
 use murmur_component_ech as ech;
 use murmur_std_compat::net::Conn as NetConn;
-use murmur_transport_vmess::websocket::{stream_websocket_conn_public, WebsocketConfig};
+use murmur_transport_vmess::websocket::{WebsocketConfig, stream_websocket_conn_public};
 
-use super::mux::{new_mux, MuxOption};
+use super::mux::{MuxOption, new_mux};
 
 /// `Option`: options of the websocket obfs.
 #[expect(
@@ -90,10 +90,9 @@ pub async fn new_v2ray_obfs(
         let mut tls_config = tls_config;
 
         if let Some(host) = config.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("Host")).map(|(_, v)| v.clone())
+            && !host.is_empty()
         {
-            if !host.is_empty() {
-                tls_config.server_name = host;
-            }
+            tls_config.server_name = host;
         }
 
         config.tls_config = Some(Arc::new(tls_config));

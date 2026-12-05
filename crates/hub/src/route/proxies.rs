@@ -12,10 +12,10 @@ use murmur_constant::adapters::{AdapterType, Proxy as CProxy, ProxyAdapter as CP
 use murmur_tunnel::tunnel;
 
 use super::common::{
-    as_select_able, get_escape_param, json_response, marshal_json_response, proxy_json_response, status_only, Req,
-    RespBody,
+    Req, RespBody, as_select_able, get_escape_param, json_response, marshal_json_response, proxy_json_response,
+    status_only,
 };
-use super::errors::{err_bad_request, err_not_found, err_request_timeout, HttpError};
+use super::errors::{HttpError, err_bad_request, err_not_found, err_request_timeout};
 use super::server::query_param;
 
 type SwitchProxiesCallback = Arc<dyn Fn(String, String) + Send + Sync>;
@@ -189,12 +189,12 @@ fn new_timeout_token(timeout: Duration) -> (CancellationToken, Arc<std::sync::at
 }
 
 fn unfixed_proxy(proxy: &Arc<dyn CProxy>) -> Response<RespBody> {
-    if let Some(select_able) = as_select_able(&*proxy.adapter()) {
-        if proxy.type_() != AdapterType::SELECTOR {
-            select_able.force_set("");
-            cachefile::cache::cache().set_selected(&proxy.name(), "");
-            return super::common::no_content();
-        }
+    if let Some(select_able) = as_select_able(&*proxy.adapter())
+        && proxy.type_() != AdapterType::SELECTOR
+    {
+        select_able.force_set("");
+        cachefile::cache::cache().set_selected(&proxy.name(), "");
+        return super::common::no_content();
     }
     json_response(StatusCode::BAD_REQUEST, &err_bad_request())
 }

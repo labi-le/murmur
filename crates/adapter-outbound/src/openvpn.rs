@@ -10,7 +10,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use async_trait::async_trait;
 use ipnet::IpNet;
 use parking_lot::Mutex;
@@ -19,27 +19,27 @@ use tokio::sync::{OnceCell, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 use murmur_common::contextutils::after_func;
-use murmur_common::errors::{error_is, ErrOsClosed};
+use murmur_common::errors::{ErrOsClosed, error_is};
 use murmur_common::time::SECOND;
 use murmur_component::dialer::dialer::new_dialer;
-use murmur_component::dialer::options::{with_net_dialer, with_resolver, Option as DialerOption};
-use murmur_component::resolver::resolver::{default_resolver, SharedResolver};
+use murmur_component::dialer::options::{Option as DialerOption, with_net_dialer, with_resolver};
+use murmur_component::resolver::resolver::{SharedResolver, default_resolver};
 use murmur_constant::adapters::AdapterType;
 use murmur_constant::adapters::{
     Conn as CConn, PacketConn as CPacketConn, Proxy, ProxyAdapter as CProxyAdapter, ProxyInfo,
 };
 use murmur_constant::metadata::Metadata;
-use murmur_dns::resolver::{Config as DnsConfig, NameServer, Resolvers, PARSE_NAME_SERVER};
+use murmur_dns::resolver::{Config as DnsConfig, NameServer, PARSE_NAME_SERVER, Resolvers};
 use murmur_log::{debugln, errorln, warnln};
-use murmur_transport_openvpn::client::{is_err_net_closed, Client};
+use murmur_transport_openvpn::client::{Client, is_err_net_closed};
 use murmur_transport_openvpn::config::{ClientConfig, PROTO_TCP, PROTO_UDP};
 use murmur_transport_openvpn::control::ContextError;
 use murmur_transport_openvpn::packetio::{
-    new_datagram_packet_io, new_datagram_packet_io_recoverable, new_tcp_packet_io, PacketIO,
+    PacketIO, new_datagram_packet_io, new_datagram_packet_io_recoverable, new_tcp_packet_io,
 };
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter};
-use super::util::ip_stack::{new_ip_stack, IpStack, IpStackNetDialer, IpStackOption};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
+use super::util::ip_stack::{IpStack, IpStackNetDialer, IpStackOption, new_ip_stack};
 use super::util::resolve_ip_with_resolver;
 
 pub struct OpenVPN {

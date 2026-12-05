@@ -1,8 +1,8 @@
-use anyhow::{anyhow, Result};
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use anyhow::{Result, anyhow};
 use base64::Engine as _;
-use rand::rngs::OsRng;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rand::TryRngCore;
+use rand::rngs::OsRng;
 
 use x25519_dalek::{PublicKey, StaticSecret};
 
@@ -58,13 +58,13 @@ pub fn gen_x25519(private_key_str: &str) -> Result<(String, String, String)> {
 /// The ML-KEM-768 surface this crate uses, over the `ml-kem` crate (`ml_kem::MlKem768`), which
 /// implements FIPS 203.
 pub mod mlkem {
-    use anyhow::{anyhow, Result};
+    use anyhow::{Result, anyhow};
     use ml_kem::{
-        Decapsulate, DecapsulationKey as InnerDecapsulationKey, EncapsulationKey as InnerEncapsulationKey, KeyExport,
-        MlKem768, Seed, TryKeyInit, B32,
+        B32, Decapsulate, DecapsulationKey as InnerDecapsulationKey, EncapsulationKey as InnerEncapsulationKey,
+        KeyExport, MlKem768, Seed, TryKeyInit,
     };
-    use rand::rngs::OsRng;
     use rand::TryRngCore;
+    use rand::rngs::OsRng;
 
     pub const SEED_SIZE: usize = 64;
     pub const ENCAPSULATION_KEY_SIZE_768: usize = 1184;

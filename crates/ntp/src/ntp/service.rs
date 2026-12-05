@@ -9,7 +9,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use chrono::{DateTime, Local, Utc};
 use parking_lot::Mutex;
@@ -25,7 +25,7 @@ use murmur_component_proxydialer::sing::SingDialer;
 use murmur_constant::adapters::Dialer as ConstantDialer;
 use murmur_constant::tunnel::Tunnel as ConstantTunnel;
 use murmur_log::{errorln, infoln, warnln};
-use murmur_sing::metadata::{parse_socksaddr, Socksaddr};
+use murmur_sing::metadata::{Socksaddr, parse_socksaddr};
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 use super::time_stub::set_system_time;

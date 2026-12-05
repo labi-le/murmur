@@ -26,8 +26,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use notify::event::{AccessKind, AccessMode};
 use notify::Watcher as _;
+use notify::event::{AccessKind, AccessMode};
 use tokio::sync::mpsc;
 
 use crate::hub;

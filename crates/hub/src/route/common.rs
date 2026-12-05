@@ -21,7 +21,7 @@ use bytes::Bytes;
 use http_body_util::combinators::BoxBody;
 use http_body_util::{BodyExt, Empty, Full};
 use hyper::body::{Body, Frame, Incoming, SizeHint};
-use hyper::{header, Method, Request, Response, StatusCode, Version};
+use hyper::{Method, Request, Response, StatusCode, Version, header};
 use hyper_util::rt::TokioIo;
 use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt};
@@ -264,19 +264,11 @@ impl ValueBoundaryScanner {
         match c {
             b'{' => {
                 self.state = ScanStep::BeginStringOrEmpty;
-                if self.push(ParseState::ObjectKey) {
-                    StepResult::Continue
-                } else {
-                    StepResult::Invalid
-                }
+                if self.push(ParseState::ObjectKey) { StepResult::Continue } else { StepResult::Invalid }
             }
             b'[' => {
                 self.state = ScanStep::BeginValueOrEmpty;
-                if self.push(ParseState::ArrayValue) {
-                    StepResult::Continue
-                } else {
-                    StepResult::Invalid
-                }
+                if self.push(ParseState::ArrayValue) { StepResult::Continue } else { StepResult::Invalid }
             }
             b'"' => {
                 self.state = ScanStep::InString;
@@ -520,11 +512,7 @@ impl ValueBoundaryScanner {
 
     /// One of the four `\uXXXX` digit states.
     fn hex_escape_step(&mut self, c: u8, next: ScanStep) -> StepResult {
-        if c.is_ascii_hexdigit() {
-            self.enter(next)
-        } else {
-            StepResult::Invalid
-        }
+        if c.is_ascii_hexdigit() { self.enter(next) } else { StepResult::Invalid }
     }
 
     /// The sign is followed by a digit, `0` taking the leading-zero state.

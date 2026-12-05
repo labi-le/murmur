@@ -34,8 +34,8 @@ use parking_lot::Mutex;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 
 use murmur_common_net::io::Stream;
-use murmur_transport_sudoku::crypto::aead::{new_aead_conn, AEADConn};
-use murmur_transport_sudoku::crypto::record_conn::{new_record_conn, RecordConn};
+use murmur_transport_sudoku::crypto::aead::{AEADConn, new_aead_conn};
+use murmur_transport_sudoku::crypto::record_conn::{RecordConn, new_record_conn};
 
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
@@ -171,11 +171,7 @@ impl Sizes {
                 Self::Stable(len) => len,
                 Self::Alternating(first, second) => {
                     let (larger, smaller) = if first >= second { (first, second) } else { (second, first) };
-                    if index % 2 == 0 {
-                        larger
-                    } else {
-                        smaller
-                    }
+                    if index % 2 == 0 { larger } else { smaller }
                 }
             })
             .collect()

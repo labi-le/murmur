@@ -4,7 +4,7 @@ use std::io;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use murmur_yamux::{client as yamux_client, default_config, server as yamux_server, Session as YamuxCoreSession};
+use murmur_yamux::{Session as YamuxCoreSession, client as yamux_client, default_config, server as yamux_server};
 
 use crate::session::{MuxConn, MuxStream, Session};
 

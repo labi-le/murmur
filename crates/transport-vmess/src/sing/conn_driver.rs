@@ -54,24 +54,24 @@ impl From<Arc<SharedConn>> for ConnHandle {
 
 impl AsyncRead for ConnHandle {
     fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
-        let mut guard = self.0 .0.lock();
+        let mut guard = self.0.0.lock();
         Pin::new(&mut **guard).poll_read(cx, buf)
     }
 }
 
 impl AsyncWrite for ConnHandle {
     fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
-        let mut guard = self.0 .0.lock();
+        let mut guard = self.0.0.lock();
         Pin::new(&mut **guard).poll_write(cx, buf)
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        let mut guard = self.0 .0.lock();
+        let mut guard = self.0.0.lock();
         Pin::new(&mut **guard).poll_flush(cx)
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        let mut guard = self.0 .0.lock();
+        let mut guard = self.0.0.lock();
         Pin::new(&mut **guard).poll_shutdown(cx)
     }
 }

@@ -5,14 +5,14 @@ use bytes::{Buf as _, BufMut as _, BytesMut};
 
 use crate::tools::buf_pool::append_rand_bytes;
 use crate::tools::crypto::hmac_sha1;
-use murmur_common_net::io::Stream;
 use murmur_common_net::EnhancePacketConn;
+use murmur_common_net::io::Stream;
 use murmur_common_pool as pool;
 
 use super::base::{AuthData, Base};
 use super::protocol::{
-    err_auth_sha1_v4_adler32_error, err_auth_sha1_v4_crc32_error, err_auth_sha1_v4_length_error, get_data_length,
-    register, Protocol, ProtocolList,
+    Protocol, ProtocolList, err_auth_sha1_v4_adler32_error, err_auth_sha1_v4_crc32_error,
+    err_auth_sha1_v4_length_error, get_data_length, register,
 };
 use super::stream::Conn as ProtocolConn;
 
@@ -260,7 +260,7 @@ fn adler32_checksum(data: &[u8]) -> u32 {
 mod tests {
     use bytes::BytesMut;
 
-    use super::super::protocol::{get_head_size, Protocol as _};
+    use super::super::protocol::{Protocol as _, get_head_size};
     use super::*;
     use crate::tools::random::XorShift128Plus;
 

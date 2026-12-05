@@ -8,12 +8,12 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use murmur_compat::sing_buf::{as_, Buffer};
+use murmur_compat::sing_buf::{Buffer, as_};
 use murmur_std_compat::net::{Addr, Conn, ExtendedConn as NetExtendedConn, TcpAddr};
 
-use crate::io::{close_stream, ExtendedStream, Stream};
+use crate::io::{ExtendedStream, Stream, close_stream};
 
-use super::sing::{new_extended_conn, new_extended_conn_from_node, CachedReader, ExtendedConn, UpstreamNode};
+use super::sing::{CachedReader, ExtendedConn, UpstreamNode, new_extended_conn, new_extended_conn_from_node};
 
 pub struct CachedConn {
     extended_conn: Box<dyn ExtendedConn>,

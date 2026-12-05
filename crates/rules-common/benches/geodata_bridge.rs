@@ -19,7 +19,7 @@
     clippy::as_conversions
 )]
 
-use criterion::{criterion_group, criterion_main, Criterion, Throughput};
+use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use futures_util::FutureExt;
 
 #[expect(clippy::unused_async, reason = "the ready future is the baseline this bench measures against")]

@@ -12,9 +12,9 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use murmur_compat::sing_buf::Buffer;
 use murmur_std_compat::net::{Addr, Conn, ExtendedConn as NetExtendedConn, TcpAddr};
 
-use crate::io::{close_stream, ExtendedStream, Stream};
+use crate::io::{ExtendedStream, Stream, close_stream};
 
-use super::sing::{new_extended_conn, ExtendedConn, UpstreamNode};
+use super::sing::{ExtendedConn, UpstreamNode, new_extended_conn};
 
 /// Keeps a handle alive for as long as the conn is used.
 pub struct RefConn {

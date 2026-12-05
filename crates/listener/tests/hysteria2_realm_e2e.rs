@@ -50,13 +50,13 @@ use murmur_constant::adapters::ProxyAdapter;
 use murmur_constant::listener::MultiAddrListener;
 use murmur_constant::metadata::Metadata;
 use murmur_listener::hysteria2_realm::server::{
-    default_alpn, Listener as RealmListener, DEFAULT_MAX_REALMS, DEFAULT_MAX_REALMS_PER_IP,
+    DEFAULT_MAX_REALMS, DEFAULT_MAX_REALMS_PER_IP, Listener as RealmListener, default_alpn,
 };
 use murmur_listener::hysteria2_realm::session::DEFAULT_REALM_NAME_PATTERN;
 use murmur_listener_config::hysteria2_realm::Hysteria2RealmServer;
 use murmur_sing::metadata::Socksaddr;
 use murmur_std_compat::net::{Addr as NetAddr, Conn as NetConn, PacketConn as NetPacketConn, UdpAddr};
-use murmur_testsupport::{tls_certificate, tls_private_key, HttpTestTunnel};
+use murmur_testsupport::{HttpTestTunnel, tls_certificate, tls_private_key};
 use murmur_testsupport_probe::ensure_test_crypto_provider;
 use murmur_transport_hysteria2::quic::{CongestionOption, QuicConfig};
 use murmur_transport_hysteria2::service::{ServerHandler, Service, ServiceOptions};
@@ -158,13 +158,13 @@ impl NetPacketConn for PunchDemux {
         loop {
             let (n, addr) = self.inner.read_from(buf).await?;
             let metadata = *self.metadata.lock().expect("punch metadata lock");
-            if let Some(metadata) = metadata {
-                if decode_punch_packet(&buf[..n], &metadata).is_some() {
-                    if let Ok(from) = old_addr_to_socket_addr(addr.as_ref()) {
-                        let _ = self.punches.send((buf[..n].to_vec(), from));
-                    }
-                    continue;
+            if let Some(metadata) = metadata
+                && decode_punch_packet(&buf[..n], &metadata).is_some()
+            {
+                if let Ok(from) = old_addr_to_socket_addr(addr.as_ref()) {
+                    let _ = self.punches.send((buf[..n].to_vec(), from));
                 }
+                continue;
             }
             return Ok((n, addr));
         }

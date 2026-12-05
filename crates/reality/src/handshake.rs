@@ -3,10 +3,10 @@
 //! `ServerHello`, `EncryptedExtensions`, `Certificate`, `CertificateVerify`, `Finished`. No
 //! session resumption, 0-RTT, client certificates or HelloRetryRequest.
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 use crate::suite::CipherSuite;
-use crate::wire::{handshake_message, Reader, Writer};
+use crate::wire::{Reader, Writer, handshake_message};
 
 pub(crate) const HANDSHAKE_TYPE_CLIENT_HELLO: u8 = 1;
 pub(crate) const HANDSHAKE_TYPE_SERVER_HELLO: u8 = 2;

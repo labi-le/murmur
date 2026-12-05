@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use anyhow::{anyhow, Error, Result};
+use anyhow::{Error, Result, anyhow};
 
 use murmur_component::dialer::bind::join_host_port;
 use murmur_component::resolver::system::is_system_dns_blacklisted;
@@ -13,7 +13,7 @@ use super::system_posix::dns_read_config;
 use super::system_windows::dns_read_config;
 
 use super::resolver::{DnsClient, NameServer, NsNetType};
-use super::system::{SystemClient, SystemDnsClient, SYSTEM_DNS_DELETE_TIMES, SYSTEM_DNS_FLUSH_TIME};
+use super::system::{SYSTEM_DNS_DELETE_TIMES, SYSTEM_DNS_FLUSH_TIME, SystemClient, SystemDnsClient};
 use super::util::transform;
 
 #[cfg(any(not(target_os = "android"), not(feature = "cmfa")))]

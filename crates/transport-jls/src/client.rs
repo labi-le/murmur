@@ -14,7 +14,7 @@
 pub use crate::server::MODE;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use tokio_util::sync::CancellationToken;
 
 use murmur_common_net::io::{OldConnAsStream, StreamAsOldConn};

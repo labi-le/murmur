@@ -1,17 +1,17 @@
 use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::task::{ready, Context, Poll};
+use std::task::{Context, Poll, ready};
 
-use aes_gcm::aead::{AeadInOut, KeyInit as _, Nonce, Tag};
 use aes_gcm::Aes256Gcm;
-use anyhow::{anyhow, Result};
+use aes_gcm::aead::{AeadInOut, KeyInit as _, Nonce, Tag};
+use anyhow::{Result, anyhow};
 use chacha20poly1305::ChaCha20Poly1305;
 use rand::Rng as _;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use x25519_dalek::{PublicKey, StaticSecret};
 
-use murmur_common_net::io::{close_stream, ExtendedStream, Stream};
+use murmur_common_net::io::{ExtendedStream, Stream, close_stream};
 use murmur_common_pool as pool;
 use murmur_std_compat::net::{Addr, Conn as NetConn, TcpAddr};
 use parking_lot::Mutex;

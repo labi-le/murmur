@@ -2935,9 +2935,13 @@ The floor is declared once, in `rust/Cargo.toml`, and every crate inherits it
 
 ```toml
 [workspace.package]
-edition = "2021"
+edition = "2024"
 rust-version = "1.97"
 ```
+
+The edition moved from 2021 to 2024 on 2026-12-04. `rust-version` stays at
+1.97 because the edition is not the floor, and `[workspace] resolver = "3"` is
+set explicitly rather than inherited from the edition.
 
 **Why the floor sits at 1.97.** It was raised from 1.94 to 1.97 deliberately,
 to unlock the 1.95/1.97 idioms this guide recommends -- `bool::try_from`, the
@@ -3000,20 +3004,23 @@ with `rustc --edition 2021 --emit=metadata` under the pinned dev shell on `pc`
 | `algebraic_*` float methods (Section 4) | 1.98.0 (`float_algebraic`) | Blocked -- same |
 | `strip_circumfix` (Section 10) | 1.98.0 | Blocked -- same |
 | `String::from_utf16le` / `from_utf16be` (Section 10) | 1.98.0 (`str_from_utf16_endian`) | Blocked -- same |
-| `let`-chains | 1.88.0, **edition 2024 only** | Blocked for an edition reason, not a version one -- see below |
+| `let`-chains | 1.88.0, **edition 2024 only** | Allowed -- the workspace is edition 2024 and nests `if let` in one condition |
 
 The 1.98 rows are unreachable twice over: they postdate the floor, and the
 1.97.1 host does not carry them, so they cannot be written here at all today.
 They become usable only once the host toolchain advances *and* the floor is
 raised to match.
 
-**`let`-chains are the row people get wrong.** Stabilised in 1.88.0, which is
-*below* this workspace's floor, so the floor is not what blocks them: they are
-edition-gated, and rustc says so outright under the workspace's edition 2021 --
+**`let`-chains were the row people got wrong.** Stabilised in 1.88.0, which is
+*below* this workspace's floor, so the floor was never what blocked them: they
+are edition-gated, and rustc said so outright under the old edition 2021 --
 `error: let chains are only allowed in Rust 2024 or later`. Raising
-`rust-version` will never make them compile. `if let` guards are the opposite
-case and worth keeping distinct: 1.95, edition-independent (measured compiling
-at edition 2021), and now at the floor rather than blocked by it.
+`rust-version` never made them compile; moving the edition to 2024 did, and the
+tree now nests `if let` instead of an inner `if` where the inner block held only
+the guard's body (`clippy::collapsible_if` is denied, so it stays that way).
+`if let` guards are the opposite case and worth keeping distinct: 1.95,
+edition-independent (measured compiling at edition 2021), and at the floor
+rather than blocked by it.
 
 **The lints track the floor.** `clippy.toml` pins `msrv = "1.97"`, the same
 value as `[workspace.package] rust-version`, and `msrv` still takes precedence

@@ -13,7 +13,7 @@ use bytes::Bytes;
 use murmur_common_net::io::old_addr_to_socket_addr;
 use murmur_jls_tls::{JlsStatus as TlsJlsStatus, ServerConfig as JlsServerConfig};
 use murmur_log::debugln;
-use murmur_quic::jls::{congestion::CongestionControlEx, Conn, EarlyListener, Transport, TransportFactory};
+use murmur_quic::jls::{Conn, EarlyListener, Transport, TransportFactory, congestion::CongestionControlEx};
 use murmur_quic::{
     ApplicationErrorCode, Config, ConnectionState, ConnectionStats, JlsState, JlsStatus, ReceiveStream, SendStream,
     Stream, StreamErrorCode, StreamId, StreamReadHalf, StreamWriteHalf, TlsConfig, TlsConnectionState,
@@ -24,10 +24,10 @@ use quinn::{SendDatagramError, VarInt};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_util::sync::CancellationToken;
 
+use super::CongestionOption;
 use super::crypto::{JlsHandshakeData, JlsQuicClientConfig, JlsQuicServerConfig};
 use super::deadline::Deadline;
 use super::socket::PacketConnSocket;
-use super::CongestionOption;
 
 /// The datagram-too-large error, reported when a datagram exceeds the configured maximum frame
 /// size.
@@ -542,7 +542,7 @@ impl EarlyListener for QuinnListener {
             let Ok(connecting) = incoming.accept() else { continue };
             match connecting.await {
                 Ok(connection) => {
-                    return Ok(Arc::new(QuinnConn::new(connection, self.local_addr, self.config.clone(), None)))
+                    return Ok(Arc::new(QuinnConn::new(connection, self.local_addr, self.config.clone(), None)));
                 }
                 // A handshake that never authenticates is dropped here: the JLS credentials are
                 // checked inside the handshake, so nothing unauthenticated reaches the handlers.

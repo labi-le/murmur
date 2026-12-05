@@ -1,16 +1,16 @@
 use std::collections::HashMap;
 
 use serde::Deserialize;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 use murmur_log::warnln;
 
 use super::base64::{
-    decode, decode_base64, decode_url_safe, try_decode_base64, try_decode_base64_bytes, url_safe, ENC, ENC_RAW,
-    ENC_RAW_URL,
+    ENC, ENC_RAW, ENC_RAW_URL, decode, decode_base64, decode_url_safe, try_decode_base64, try_decode_base64_bytes,
+    url_safe,
 };
 use super::util::{cut, rand_user_agent, verify_method};
-use super::v::{handle_v_share_link, parse_query, PathUrl, Url};
+use super::v::{PathUrl, Url, handle_v_share_link, parse_query};
 
 pub(crate) fn parse_bool(s: &str) -> Option<bool> {
     match s {
@@ -301,16 +301,16 @@ fn convert_vmess(
     vmess.insert("skip-cert-verify".to_owned(), json!(false));
 
     vmess.insert("cipher".to_owned(), json!("auto"));
-    if let Some(cipher) = values.get("scy").and_then(|v| v.as_str()) {
-        if !cipher.is_empty() {
-            vmess.insert("cipher".to_owned(), json!(cipher));
-        }
+    if let Some(cipher) = values.get("scy").and_then(|v| v.as_str())
+        && !cipher.is_empty()
+    {
+        vmess.insert("cipher".to_owned(), json!(cipher));
     }
 
-    if let Some(sni) = values.get("sni").and_then(|v| v.as_str()) {
-        if !sni.is_empty() {
-            vmess.insert("servername".to_owned(), json!(sni));
-        }
+    if let Some(sni) = values.get("sni").and_then(|v| v.as_str())
+        && !sni.is_empty()
+    {
+        vmess.insert("servername".to_owned(), json!(sni));
     }
 
     let mut network = String::new();
@@ -613,16 +613,16 @@ fn insert_vmess_transport(network: &str, values: &Map<String, Value>, vmess: &mu
         "http" => {
             let mut headers = Map::new();
             let mut http_opts = Map::new();
-            if let Some(host) = values.get("host").and_then(|v| v.as_str()) {
-                if !host.is_empty() {
-                    headers.insert("Host".to_owned(), json!([host]));
-                }
+            if let Some(host) = values.get("host").and_then(|v| v.as_str())
+                && !host.is_empty()
+            {
+                headers.insert("Host".to_owned(), json!([host]));
             }
             http_opts.insert("path".to_owned(), json!(["/"]));
-            if let Some(path) = values.get("path").and_then(|v| v.as_str()) {
-                if !path.is_empty() {
-                    http_opts.insert("path".to_owned(), json!([path]));
-                }
+            if let Some(path) = values.get("path").and_then(|v| v.as_str())
+                && !path.is_empty()
+            {
+                http_opts.insert("path".to_owned(), json!([path]));
             }
             http_opts.insert("headers".to_owned(), Value::Object(headers));
 
@@ -632,15 +632,15 @@ fn insert_vmess_transport(network: &str, values: &Map<String, Value>, vmess: &mu
         "h2" => {
             let mut h2_opts = Map::new();
             h2_opts.insert("path".to_owned(), json!("/"));
-            if let Some(path) = values.get("path").and_then(|v| v.as_str()) {
-                if !path.is_empty() {
-                    h2_opts.insert("path".to_owned(), json!(path));
-                }
+            if let Some(path) = values.get("path").and_then(|v| v.as_str())
+                && !path.is_empty()
+            {
+                h2_opts.insert("path".to_owned(), json!(path));
             }
-            if let Some(host) = values.get("host").and_then(|v| v.as_str()) {
-                if !host.is_empty() {
-                    h2_opts.insert("host".to_owned(), json!([host]));
-                }
+            if let Some(host) = values.get("host").and_then(|v| v.as_str())
+                && !host.is_empty()
+            {
+                h2_opts.insert("host".to_owned(), json!([host]));
             }
             vmess.insert("h2-opts".to_owned(), Value::Object(h2_opts));
         }
@@ -649,43 +649,40 @@ fn insert_vmess_transport(network: &str, values: &Map<String, Value>, vmess: &mu
             let mut headers = Map::new();
             let mut ws_opts = Map::new();
             ws_opts.insert("path".to_owned(), json!("/"));
-            if let Some(host) = values.get("host").and_then(|v| v.as_str()) {
-                if !host.is_empty() {
-                    headers.insert("Host".to_owned(), json!(host));
-                }
+            if let Some(host) = values.get("host").and_then(|v| v.as_str())
+                && !host.is_empty()
+            {
+                headers.insert("Host".to_owned(), json!(host));
             }
-            if let Some(path) = values.get("path").and_then(|v| v.as_str()) {
-                if !path.is_empty() {
-                    if let Some(mut path_url) = PathUrl::parse(path) {
-                        let mut query = path_url.query();
-                        let early_data = query.get("ed");
-                        if !early_data.is_empty() {
-                            if let Ok(med) = early_data.parse::<i32>() {
-                                match network {
-                                    "ws" => {
-                                        ws_opts.insert("max-early-data".to_owned(), json!(med));
-                                        ws_opts.insert(
-                                            "early-data-header-name".to_owned(),
-                                            json!("Sec-WebSocket-Protocol"),
-                                        );
-                                    }
-                                    "httpupgrade" => {
-                                        ws_opts.insert("v2ray-http-upgrade-fast-open".to_owned(), json!(true));
-                                    }
-                                    _ => {}
-                                }
-                                query.del("ed");
-                                path_url.set_raw_query(query.encode());
+            if let Some(path) = values.get("path").and_then(|v| v.as_str())
+                && !path.is_empty()
+            {
+                if let Some(mut path_url) = PathUrl::parse(path) {
+                    let mut query = path_url.query();
+                    let early_data = query.get("ed");
+                    if !early_data.is_empty()
+                        && let Ok(med) = early_data.parse::<i32>()
+                    {
+                        match network {
+                            "ws" => {
+                                ws_opts.insert("max-early-data".to_owned(), json!(med));
+                                ws_opts.insert("early-data-header-name".to_owned(), json!("Sec-WebSocket-Protocol"));
                             }
+                            "httpupgrade" => {
+                                ws_opts.insert("v2ray-http-upgrade-fast-open".to_owned(), json!(true));
+                            }
+                            _ => {}
                         }
-                        let early_data_header = query.get("eh");
-                        if !early_data_header.is_empty() {
-                            ws_opts.insert("early-data-header-name".to_owned(), json!(early_data_header));
-                        }
-                        ws_opts.insert("path".to_owned(), json!(path_url.string()));
-                    } else {
-                        ws_opts.insert("path".to_owned(), json!(path));
+                        query.del("ed");
+                        path_url.set_raw_query(query.encode());
                     }
+                    let early_data_header = query.get("eh");
+                    if !early_data_header.is_empty() {
+                        ws_opts.insert("early-data-header-name".to_owned(), json!(early_data_header));
+                    }
+                    ws_opts.insert("path".to_owned(), json!(path_url.string()));
+                } else {
+                    ws_opts.insert("path".to_owned(), json!(path));
                 }
             }
             ws_opts.insert("headers".to_owned(), Value::Object(headers));
@@ -707,11 +704,7 @@ fn insert_vmess_transport(network: &str, values: &Map<String, Value>, vmess: &mu
 pub(crate) fn unique_name(names: &mut HashMap<String, i32>, name: &str) -> String {
     let index = names.entry(name.to_owned()).or_insert(-1);
     *index += 1;
-    if *index == 0 {
-        name.to_owned()
-    } else {
-        format!("{name}-{:02}", *index)
-    }
+    if *index == 0 { name.to_owned() } else { format!("{name}-{:02}", *index) }
 }
 
 #[cfg(test)]

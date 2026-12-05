@@ -10,7 +10,7 @@ use crate::error::TlsError;
 use crate::jls::{self, RANDOM_SEED_LEN};
 use crate::keys::{self, KeySchedule};
 use crate::messages::{self, ClientHelloParams};
-use crate::record::{DirectionKeys, RecordIo, LEGACY_VERSION_INITIAL};
+use crate::record::{DirectionKeys, LEGACY_VERSION_INITIAL, RecordIo};
 use crate::stream::JlsStream;
 use crate::transcript::Transcript;
 use crate::x509;

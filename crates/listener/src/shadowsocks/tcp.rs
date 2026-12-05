@@ -12,15 +12,15 @@
 //! invoked on the generic `Box<dyn Conn>` `handle_conn` receives here; the shadow-tls user lookup is
 //! stubbed to `None`.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use arc_swap::ArcSwapOption;
 use tokio_util::sync::CancellationToken;
 
-use murmur_adapter_inbound::addition::{with_in_user, Addition};
-use murmur_common_net::io::{close_stream, Acceptor, OldConnAsStream, Stream as NetStream, StreamAsOldConn};
+use murmur_adapter_inbound::addition::{Addition, with_in_user};
+use murmur_common_net::io::{Acceptor, OldConnAsStream, Stream as NetStream, StreamAsOldConn, close_stream};
 use murmur_common_net::new_deadline_conn;
 use murmur_constant::listener::{InboundListenConfig, MultiAddrListener};
 use murmur_constant::metadata::Type;
@@ -30,13 +30,13 @@ use murmur_std_compat::net::{Addr, Conn as NetConn};
 
 use crate::jls::listener as jls;
 use crate::shadowtls::listener as shadowtls;
-use murmur_listener_sing::sing::{new_listener_handler, ListenerConfig as SingListenerConfig, ListenerHandler};
+use murmur_listener_sing::sing::{ListenerConfig as SingListenerConfig, ListenerHandler, new_listener_handler};
 use murmur_transport::socks5::socks5;
-use murmur_transport_shadowsocks::core::cipher::{pick_cipher, Cipher};
+use murmur_transport_shadowsocks::core::cipher::{Cipher, pick_cipher};
 use murmur_transport_simple_obfs::http_server::new_http_obfs_server;
 use murmur_transport_simple_obfs::tls_server::new_tls_obfs_server;
 
-use super::udp::{bind_udp, BoundUdp, UdpListener};
+use super::udp::{BoundUdp, UdpListener, bind_udp};
 
 static LISTENER: ArcSwapOption<Listener> = ArcSwapOption::const_empty();
 

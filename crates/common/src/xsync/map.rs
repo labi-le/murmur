@@ -1109,10 +1109,10 @@ impl<K: MapKey, V: Clone> Map<K, V> {
             while markedw != 0 {
                 let idx = first_marked_byte_index(markedw);
                 markedw &= markedw - 1;
-                if let Some(e) = b.entries.get(idx).and_then(Option::as_ref) {
-                    if e.key.borrow() == key {
-                        return Some(e.value.clone());
-                    }
+                if let Some(e) = b.entries.get(idx).and_then(Option::as_ref)
+                    && e.key.borrow() == key
+                {
+                    return Some(e.value.clone());
                 }
             }
         }

@@ -9,11 +9,11 @@ use tokio::io::AsyncWrite;
 
 use murmur_common_net::io::Stream as NetConn;
 
-use super::conn::{err_closed_pipe, WriteDrain};
+use super::conn::{WriteDrain, err_closed_pipe};
 use super::encode::encode_sudoku_payload;
-use super::packed::{new_packed_conn, PackedConnHandle};
+use super::packed::{PackedConnHandle, new_packed_conn};
 use super::padding_prob::pick_padding_threshold;
-use super::rand::{new_seeded_rand, SudokuRand};
+use super::rand::{SudokuRand, new_seeded_rand};
 use super::table::Table;
 
 /// the `[]func() error`: the closers a server-side directional conn runs when

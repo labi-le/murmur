@@ -6,15 +6,15 @@ use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Once};
 
-use anyhow::{anyhow, Error};
+use anyhow::{Error, anyhow};
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use tokio::sync::{mpsc, Notify};
+use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use crate::control::{CancelContext, ContextError, ControlIO, ErrClosed};
 use crate::packet::parse_opcode_key_id;
-use crate::packetio::{is_packet_dropped, packet_dropped_error, PacketIO};
+use crate::packetio::{PacketIO, is_packet_dropped, packet_dropped_error};
 use murmur_common::contextutils;
 use murmur_common::errors::error_is;
 
@@ -239,10 +239,10 @@ struct MuxInner {
 
 impl MuxInner {
     fn read_after_close(&self, packets: &mut mpsc::Receiver<Vec<u8>>) -> anyhow::Result<Vec<u8>> {
-        if self.should_drain_reads() {
-            if let Ok(packet) = packets.try_recv() {
-                return Ok(packet);
-            }
+        if self.should_drain_reads()
+            && let Ok(packet) = packets.try_recv()
+        {
+            return Ok(packet);
         }
         Err(self.terminal_error())
     }
@@ -333,22 +333,22 @@ impl PacketMux {
     pub async fn run(&self) {
         loop {
             let (packet, err) = self.inner.io.read_packet().await;
-            if let Some(packet) = packet {
-                if let Some(&first) = packet.first() {
-                    let (opcode, _) = parse_opcode_key_id(first);
-                    let delivered = if opcode.is_control() {
-                        tokio::select! {
-                            result = self.inner.control_tx.send(packet) => result,
-                            () = self.inner.done.cancelled() => return,
-                        }
-                    } else {
-                        tokio::select! {
-                            result = self.inner.data_tx.send(packet) => result,
-                            () = self.inner.done.cancelled() => return,
-                        }
-                    };
-                    let _ = delivered;
-                }
+            if let Some(packet) = packet
+                && let Some(&first) = packet.first()
+            {
+                let (opcode, _) = parse_opcode_key_id(first);
+                let delivered = if opcode.is_control() {
+                    tokio::select! {
+                        result = self.inner.control_tx.send(packet) => result,
+                        () = self.inner.done.cancelled() => return,
+                    }
+                } else {
+                    tokio::select! {
+                        result = self.inner.data_tx.send(packet) => result,
+                        () = self.inner.done.cancelled() => return,
+                    }
+                };
+                let _ = delivered;
             }
             if let Some(err) = err {
                 self.inner.close_with_read_error(err);
@@ -493,10 +493,10 @@ impl PacketMux {
         if track_active {
             *active.lock() = false;
         }
-        if !stop() {
-            if let Some(done) = &abort_done {
-                done.notified().await;
-            }
+        if !stop()
+            && let Some(done) = &abort_done
+        {
+            done.notified().await;
         }
         // Cancellation can close the transport concurrently with a physical write that reports
         // success: once that close wins, the logical write must not be reported as successful.

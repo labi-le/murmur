@@ -175,16 +175,15 @@ impl FecDecoder {
             let auto_parity = self.auto_tune.find_period(false);
             if let Some((data_shards, parity_shards)) =
                 autotuned_split(auto_data, auto_parity, self.data_shards, self.parity_shards)
+                && let Ok(codec) = ReedSolomon::new(data_shards, parity_shards)
             {
-                if let Ok(codec) = ReedSolomon::new(data_shards, parity_shards) {
-                    self.data_shards = data_shards;
-                    self.parity_shards = parity_shards;
-                    self.shard_size = data_shards + parity_shards;
-                    self.shard_set.clear();
-                    self.codec = codec;
-                    let width = shard_size_u32(self.shard_size);
-                    self.paws = u32::MAX / width * width;
-                }
+                self.data_shards = data_shards;
+                self.parity_shards = parity_shards;
+                self.shard_size = data_shards + parity_shards;
+                self.shard_set.clear();
+                self.codec = codec;
+                let width = shard_size_u32(self.shard_size);
+                self.paws = u32::MAX / width * width;
             }
             // The attempt is done either way: `None` is "nothing to adopt", not "still tuning".
             // Leaving this set would return early on every later packet and silently stop

@@ -33,9 +33,9 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
+use aes::Aes128;
 use aes::cipher::array::Array;
 use aes::cipher::{InnerIvInit as _, KeyInit, KeyIvInit as _};
-use aes::Aes128;
 use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::{Aes128Gcm, Nonce};
 use cfb_mode::{BufDecryptor, Encryptor};

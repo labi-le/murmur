@@ -3,18 +3,18 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use chrono::Utc;
 use parking_lot::Mutex as SyncMutex;
-use rand::rngs::OsRng;
 use rand::TryRngCore;
+use rand::rngs::OsRng;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use super::handshake::{build_client_obfs_conn, build_server_obfs_conn};
 use super::kip::{
-    decode_kip_client_hello_payload, decode_kip_server_hello_payload, new_kip_client_hello, read_kip_message,
-    resolve_client_hello_table, write_kip_message, KipClientHello, KIP_HELLO_NONCE_SIZE, KIP_HELLO_PUB_SIZE,
-    KIP_HELLO_USER_HASH_SIZE, KIP_TYPE_CLIENT_HELLO, KIP_TYPE_SERVER_HELLO,
+    KIP_HELLO_NONCE_SIZE, KIP_HELLO_PUB_SIZE, KIP_HELLO_USER_HASH_SIZE, KIP_TYPE_CLIENT_HELLO, KIP_TYPE_SERVER_HELLO,
+    KipClientHello, decode_kip_client_hello_payload, decode_kip_server_hello_payload, new_kip_client_hello,
+    read_kip_message, resolve_client_hello_table, write_kip_message,
 };
 use super::replay::ReplayAllowFunc;
 use super::session_keys::{
@@ -303,10 +303,10 @@ async fn process_early_client_payload_for_table(
     }
 
     let user_hash = hex::encode(ch.user_hash);
-    if let Some(allow_replay) = allow_replay {
-        if !allow_replay(&user_hash, ch.nonce, Utc::now()) {
-            return Err(anyhow!("replay detected"));
-        }
+    if let Some(allow_replay) = allow_replay
+        && !allow_replay(&user_hash, ch.nonce, Utc::now())
+    {
+        return Err(anyhow!("replay detected"));
     }
     let resolved_table =
         resolve_client_hello_table(table, tables, &ch).map_err(|err| anyhow!("resolve table hint failed: {err}"))?;

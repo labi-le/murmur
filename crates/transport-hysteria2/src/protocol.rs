@@ -5,7 +5,7 @@
 //! first frame and hand it to QUIC ahead of the payload it announces, which is why the two are
 //! separate.
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use bytes::BytesMut;
 use rand::Rng;
 use tokio::io::{AsyncRead, AsyncReadExt};

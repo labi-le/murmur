@@ -7,14 +7,14 @@ use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
-use crate::padding::padding::{self as padding_mod, PaddingFactory, DEFAULT_PADDING_SCHEME};
-use crate::session::client::{new_client as new_session_client, Client as SessionClient};
-use murmur_common_net::io::{close_stream, OldConnAsStream, Stream as NetStream, StreamAsOldConn};
+use crate::padding::padding::{self as padding_mod, DEFAULT_PADDING_SCHEME, PaddingFactory};
+use crate::session::client::{Client as SessionClient, new_client as new_session_client};
+use murmur_common_net::io::{OldConnAsStream, Stream as NetStream, StreamAsOldConn, close_stream};
 use murmur_compat::sing_buf;
 use murmur_component_proxydialer::sing::SingDialer;
-use murmur_sing::metadata::{Socksaddr, SOCKSADDR_SERIALIZER};
+use murmur_sing::metadata::{SOCKSADDR_SERIALIZER, Socksaddr};
 use murmur_std_compat::net::Conn as NetConn;
-use murmur_transport_vmess::tls::{stream_tls_conn, TlsConfig};
+use murmur_transport_vmess::tls::{TlsConfig, stream_tls_conn};
 
 pub struct ClientConfig {
     pub password: String,
@@ -64,7 +64,7 @@ pub fn new_client(ctx: &CancellationToken, config: ClientConfig) -> Arc<Client> 
     let padding: Arc<ArcSwapOption<PaddingFactory>> = Arc::new(ArcSwapOption::default());
     padding_mod::update_padding_scheme(DEFAULT_PADDING_SCHEME, &padding);
 
-    let client = Arc::new_cyclic(|weak: &Weak<Client>| {
+    Arc::new_cyclic(|weak: &Weak<Client>| {
         let weak = Weak::clone(weak);
         let session_padding = Arc::clone(&padding);
         let dial_out = Box::new(move |ctx: &CancellationToken| {
@@ -99,9 +99,7 @@ pub fn new_client(ctx: &CancellationToken, config: ClientConfig) -> Arc<Client> 
             session,
             padding,
         }
-    });
-
-    client
+    })
 }
 
 impl Client {
@@ -139,11 +137,11 @@ impl Client {
         )]
         let padding_len_wire = padding_len as u16;
         b.extend(2).copy_from_slice(&padding_len_wire.to_be_bytes());
-        if padding_len > 0 {
-            if let Err(err) = b.write_zero_n(usize::from(padding_len_wire)) {
-                b.release();
-                return Err(err.into());
-            }
+        if padding_len > 0
+            && let Err(err) = b.write_zero_n(usize::from(padding_len_wire))
+        {
+            b.release();
+            return Err(err.into());
         }
 
         let mut tls_conn = match stream_tls_conn(ctx, Box::new(OldConnAsStream(conn)), &self.tls_config).await {

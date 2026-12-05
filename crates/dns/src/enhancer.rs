@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 
-use murmur_common::lru::{new as new_lru, with_size, LruCache};
+use murmur_common::lru::{LruCache, new as new_lru, with_size};
 use murmur_component::resolver::enhancer::Enhancer;
 use murmur_component_fakeip::pool::Pool;
 use murmur_component_fakeip::skipper::Skipper;
@@ -47,16 +47,16 @@ impl ResolverEnhancer {
             return false;
         }
 
-        if let Some(pool) = &self.fake_ip_pool {
-            if pool.exist(ip) {
-                return true;
-            }
+        if let Some(pool) = &self.fake_ip_pool
+            && pool.exist(ip)
+        {
+            return true;
         }
 
-        if let Some(pool6) = &self.fake_ip_pool6 {
-            if pool6.exist(ip) {
-                return true;
-            }
+        if let Some(pool6) = &self.fake_ip_pool6
+            && pool6.exist(ip)
+        {
+            return true;
         }
 
         false
@@ -68,16 +68,20 @@ impl ResolverEnhancer {
             return false;
         }
 
-        if let Some(pool) = &self.fake_ip_pool {
-            if pool.ip_net().contains(&ip) && ip != pool.gateway() && ip != pool.broadcast() {
-                return true;
-            }
+        if let Some(pool) = &self.fake_ip_pool
+            && pool.ip_net().contains(&ip)
+            && ip != pool.gateway()
+            && ip != pool.broadcast()
+        {
+            return true;
         }
 
-        if let Some(pool6) = &self.fake_ip_pool6 {
-            if pool6.ip_net().contains(&ip) && ip != pool6.gateway() && ip != pool6.broadcast() {
-                return true;
-            }
+        if let Some(pool6) = &self.fake_ip_pool6
+            && pool6.ip_net().contains(&ip)
+            && ip != pool6.gateway()
+            && ip != pool6.broadcast()
+        {
+            return true;
         }
 
         false
@@ -89,16 +93,16 @@ impl ResolverEnhancer {
             return false;
         }
 
-        if let Some(pool) = &self.fake_ip_pool {
-            if pool.broadcast() == ip {
-                return true;
-            }
+        if let Some(pool) = &self.fake_ip_pool
+            && pool.broadcast() == ip
+        {
+            return true;
         }
 
-        if let Some(pool6) = &self.fake_ip_pool6 {
-            if pool6.broadcast() == ip {
-                return true;
-            }
+        if let Some(pool6) = &self.fake_ip_pool6
+            && pool6.broadcast() == ip
+        {
+            return true;
         }
 
         false
@@ -106,16 +110,16 @@ impl ResolverEnhancer {
 
     #[must_use]
     pub fn find_host_by_ip(&self, ip: IpAddr) -> Option<String> {
-        if let Some(pool) = &self.fake_ip_pool {
-            if let Some(host) = pool.look_back(ip) {
-                return Some(host);
-            }
+        if let Some(pool) = &self.fake_ip_pool
+            && let Some(host) = pool.look_back(ip)
+        {
+            return Some(host);
         }
 
-        if let Some(pool6) = &self.fake_ip_pool6 {
-            if let Some(host) = pool6.look_back(ip) {
-                return Some(host);
-            }
+        if let Some(pool6) = &self.fake_ip_pool6
+            && let Some(host) = pool6.look_back(ip)
+        {
+            return Some(host);
         }
 
         if let Some(mapping) = &self.mapping {
@@ -136,15 +140,15 @@ impl ResolverEnhancer {
 
     pub fn flush_fake_ip(&self) -> Result<()> {
         let mut errs = Vec::new();
-        if let Some(pool) = &self.fake_ip_pool {
-            if let Err(err) = pool.flush_fake_ip() {
-                errs.push(err);
-            }
+        if let Some(pool) = &self.fake_ip_pool
+            && let Err(err) = pool.flush_fake_ip()
+        {
+            errs.push(err);
         }
-        if let Some(pool6) = &self.fake_ip_pool6 {
-            if let Err(err) = pool6.flush_fake_ip() {
-                errs.push(err);
-            }
+        if let Some(pool6) = &self.fake_ip_pool6
+            && let Err(err) = pool6.flush_fake_ip()
+        {
+            errs.push(err);
         }
         if !errs.is_empty() {
             return Err(anyhow::anyhow!(errs.into_iter().map(|err| err.to_string()).collect::<Vec<_>>().join("\n")));

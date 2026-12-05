@@ -25,7 +25,7 @@
     clippy::nursery
 )]
 
-use murmur_kcp::fec::{FecDecoder, FecEncoder, FEC_HEADER_SIZE_PLUS2, TYPE_PARITY};
+use murmur_kcp::fec::{FEC_HEADER_SIZE_PLUS2, FecDecoder, FecEncoder, TYPE_PARITY};
 
 fn make_packet(payload: &[u8]) -> Vec<u8> {
     let mut buf = vec![0u8; FEC_HEADER_SIZE_PLUS2 + payload.len()];

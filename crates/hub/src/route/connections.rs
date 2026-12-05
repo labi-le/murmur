@@ -5,7 +5,7 @@ use hyper::{Method, Response, StatusCode};
 use murmur_tunnel::statistic::manager::DEFAULT_MANAGER;
 
 use super::common::{
-    encode_json, get_escape_param, json_response, method_not_allowed, stream_response, Req, RespBody, StreamSink,
+    Req, RespBody, StreamSink, encode_json, get_escape_param, json_response, method_not_allowed, stream_response,
 };
 use super::server::query_param;
 

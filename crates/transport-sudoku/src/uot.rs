@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use byteorder::{BigEndian, ByteOrder};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::sync::Mutex as AsyncMutex;
@@ -9,7 +9,7 @@ use super::address::{decode_address, encode_address};
 use super::write_chunks::write_all_chunks;
 use murmur_common::shared_conn::SharedConn;
 use murmur_common_net::io::{
-    old_addr_to_socket_addr, socket_addr_from_udp_addr, udp_addr_from_socket_addr, CancellableStream, Datagram, Stream,
+    CancellableStream, Datagram, Stream, old_addr_to_socket_addr, socket_addr_from_udp_addr, udp_addr_from_socket_addr,
 };
 use murmur_log::debugln;
 use murmur_std_compat::net::{Addr, UdpAddr};

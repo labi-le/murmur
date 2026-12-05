@@ -302,10 +302,10 @@ pub fn old_addr_to_socket_addr(addr: &dyn Addr) -> io::Result<SocketAddr> {
             SockAddr::Udp(udp) => socket_addr_from_udp_addr(&udp),
         });
     }
-    if let Some(port) = addr.addr_port() {
-        if let Some(ip) = port.ip {
-            return Ok(SocketAddr::new(ip, port.port));
-        }
+    if let Some(port) = addr.addr_port()
+        && let Some(ip) = port.ip
+    {
+        return Ok(SocketAddr::new(ip, port.port));
     }
     addr.string()
         .parse::<SocketAddr>()

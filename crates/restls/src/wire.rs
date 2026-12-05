@@ -1,7 +1,7 @@
 //! Raw TLS record I/O shared by the client and server handshake phases: reading one record with
 //! its 5-byte header, and testing whether a byte starts a plausible TLS record.
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::consts::{

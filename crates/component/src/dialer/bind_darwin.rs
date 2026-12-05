@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::iface::iface;
 
 use super::bind::{is_global_unicast, parse_addr_port};
-use super::control::{add_control_to_dialer, add_control_to_listen_config, ControlFn, StdDialer, StdListenConfig};
+use super::control::{ControlFn, StdDialer, StdListenConfig, add_control_to_dialer, add_control_to_listen_config};
 
 fn bind_control(iface_idx: i32) -> ControlFn {
     Arc::new(move |_ctx, network, address, fd| {

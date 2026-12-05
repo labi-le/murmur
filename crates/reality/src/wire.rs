@@ -1,7 +1,7 @@
 //! Minimal big-endian TLS wire encoding/decoding helpers (RFC 8446 §3), just the subset REALITY's
 //! handshake trick touches: fixed-width integers and length-prefixed vectors.
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 
 pub(crate) struct Reader<'a> {
     buf: &'a [u8],

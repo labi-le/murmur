@@ -41,5 +41,5 @@ pub mod sigverify;
 pub mod wire;
 
 pub use client::new_restls;
-pub use config::{new_restls_config, Config, ServerConfig};
-pub use server::{restls_server, DialFn};
+pub use config::{Config, ServerConfig, new_restls_config};
+pub use server::{DialFn, restls_server};

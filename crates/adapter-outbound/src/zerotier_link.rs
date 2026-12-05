@@ -23,12 +23,12 @@ use std::time::{Duration, SystemTime};
 
 use ipnet::IpNet;
 use murmur_zerotier::address::Address;
-use murmur_zerotier::frame::{Frame, ETHER_TYPE_ARP, ETHER_TYPE_IPV4, ETHER_TYPE_IPV6};
-use murmur_zerotier::mac::{mac_for_address, Mac};
+use murmur_zerotier::frame::{ETHER_TYPE_ARP, ETHER_TYPE_IPV4, ETHER_TYPE_IPV6, Frame};
+use murmur_zerotier::mac::{Mac, mac_for_address};
 use murmur_zerotier::managed_ip::{address_from_rfc4193, address_from_six_plane};
 use murmur_zerotier::network_config::{
-    NetworkConfigData, NetworkRoute, DEFAULT_NETWORK_MTU, MAX_NETWORK_MTU, MIN_NETWORK_MTU,
-    NETWORK_CONFIG_FLAG_ENABLE_BROADCAST, NETWORK_CONFIG_FLAG_ENABLE_IPV6_NDP_EMULATION,
+    DEFAULT_NETWORK_MTU, MAX_NETWORK_MTU, MIN_NETWORK_MTU, NETWORK_CONFIG_FLAG_ENABLE_BROADCAST,
+    NETWORK_CONFIG_FLAG_ENABLE_IPV6_NDP_EMULATION, NetworkConfigData, NetworkRoute,
 };
 use murmur_zerotier::node::NodeError;
 
@@ -600,10 +600,11 @@ impl Link {
             return Ok(());
         }
         self.clean_neighbors(now);
-        if let Some(entry) = self.neighbor_cache.get(&address) {
-            if entry.mac != mac && !override_existing {
-                return Ok(());
-            }
+        if let Some(entry) = self.neighbor_cache.get(&address)
+            && entry.mac != mac
+            && !override_existing
+        {
+            return Ok(());
         }
         if !self.neighbor_cache.contains_key(&address) && self.neighbor_cache.len() >= MAX_NEIGHBOR_CACHE_ENTRIES {
             self.evict_oldest_neighbor();
@@ -653,12 +654,12 @@ impl Link {
     }
 
     fn local_ipv6_for(&self, source: IpAddr, target: IpAddr) -> Option<IpAddr> {
-        if let IpAddr::V6(source) = source {
-            if !source.is_unspecified() {
-                for prefix in &self.assigned {
-                    if prefix.addr().is_ipv6() && prefix.addr() == IpAddr::V6(source) {
-                        return Some(IpAddr::V6(source));
-                    }
+        if let IpAddr::V6(source) = source
+            && !source.is_unspecified()
+        {
+            for prefix in &self.assigned {
+                if prefix.addr().is_ipv6() && prefix.addr() == IpAddr::V6(source) {
+                    return Some(IpAddr::V6(source));
                 }
             }
         }
@@ -1102,15 +1103,11 @@ impl Link {
             .map(|(address, _)| *address)
             .collect();
         for address in probing {
-            if let Some((mac, probe)) = self.neighbor_for_send(address, now) {
-                if probe {
-                    // A zero `IpAddr`, which the source selection reads as "pick by target".
-                    requests.push(Request {
-                        address,
-                        source: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
-                        destination: Some(mac),
-                    });
-                }
+            if let Some((mac, probe)) = self.neighbor_for_send(address, now)
+                && probe
+            {
+                // A zero `IpAddr`, which the source selection reads as "pick by target".
+                requests.push(Request { address, source: IpAddr::V4(Ipv4Addr::UNSPECIFIED), destination: Some(mac) });
             }
         }
         let membership_changed = self.expire_queried_memberships(now);
@@ -1887,11 +1884,7 @@ impl Link {
                 next_hop = Some(destination);
             }
         }
-        if best_bits >= 0 {
-            next_hop
-        } else {
-            None
-        }
+        if best_bits >= 0 { next_hop } else { None }
     }
 }
 
@@ -1932,11 +1925,7 @@ fn ipv6_at(data: &[u8], offset: usize) -> Option<Ipv6Addr> {
 }
 
 fn clamp_mtu(mtu: u32) -> u32 {
-    if mtu == 0 {
-        DEFAULT_NETWORK_MTU
-    } else {
-        mtu.clamp(MIN_NETWORK_MTU, MAX_NETWORK_MTU)
-    }
+    if mtu == 0 { DEFAULT_NETWORK_MTU } else { mtu.clamp(MIN_NETWORK_MTU, MAX_NETWORK_MTU) }
 }
 
 fn automatic_multicast_subscriptions(assigned: &[IpNet]) -> BTreeMap<IpAddr, MulticastGroup> {
@@ -2095,10 +2084,11 @@ fn multicast_group_for_ip(address: IpAddr) -> Option<MulticastGroup> {
     if let Some(mac) = ipv4_multicast_mac(address) {
         return Some(MulticastGroup::new(mac, 0));
     }
-    if let IpAddr::V6(v6) = address {
-        if valid_ipv6_multicast_group(v6) && v6.octets()[1] & 0x0f > 1 {
-            return Some(MulticastGroup::new(ipv6_multicast_mac(address), 0));
-        }
+    if let IpAddr::V6(v6) = address
+        && valid_ipv6_multicast_group(v6)
+        && v6.octets()[1] & 0x0f > 1
+    {
+        return Some(MulticastGroup::new(ipv6_multicast_mac(address), 0));
     }
     None
 }

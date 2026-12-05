@@ -5,7 +5,7 @@ use tokio::net::{TcpListener, TcpStream};
 
 use murmur_common_net::io::Stream as NetStream;
 
-use crate::{client, default_config, server, verify_config, Config, Session};
+use crate::{Config, Session, client, default_config, server, verify_config};
 
 async fn tcp_pair() -> (TcpStream, TcpStream) {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind loopback listener");

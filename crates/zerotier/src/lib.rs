@@ -43,8 +43,8 @@ pub mod ztcrypto;
 
 pub use address::{Address, AddressError};
 pub use bonding::{
-    default_bonding_options, normalize_bonding_options, BondingError, BondingLink, BondingLinkMode,
-    BondingLinkSelectMethod, BondingOptions, BondingOptionsInput, BondingPolicy, BondingQuality,
+    BondingError, BondingLink, BondingLinkMode, BondingLinkSelectMethod, BondingOptions, BondingOptionsInput,
+    BondingPolicy, BondingQuality, default_bonding_options, normalize_bonding_options,
 };
 pub use frame::{ExtendedFrame, Frame, FrameDestination, FrameError, MulticastGroup};
 pub use identity::{Identity, IdentityError};
@@ -55,4 +55,4 @@ pub use node::{
     NodeError, NodeHost, PathKey, Peer, PeerPath, PeerPathConfig, PeerRole, PeerRoute, PeerStatus,
     PendingOutboundFrame, PendingRequest, PhysicalPathConfig, StateStore,
 };
-pub use rules::{parse_network_rules, FrameRuleContext, FrameRuleDecision, NetworkRule, RuleResult};
+pub use rules::{FrameRuleContext, FrameRuleDecision, NetworkRule, RuleResult, parse_network_rules};

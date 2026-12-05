@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use url::Url as StdUrl;
 
 use super::converter::{parse_bool, unique_name};
@@ -457,13 +457,14 @@ impl Url {
 
 fn split_host_port(host_port: &str) -> (String, String) {
     let mut host = host_port;
-    let mut port = "";
-    if let Some((before, after)) = host_port.rsplit_once(':') {
-        if after.bytes().all(|b| b.is_ascii_digit()) {
-            host = before;
-            port = after;
-        }
-    }
+    let port = if let Some((before, after)) = host_port.rsplit_once(':')
+        && after.bytes().all(|b| b.is_ascii_digit())
+    {
+        host = before;
+        after
+    } else {
+        ""
+    };
     if let Some(inner) = host.strip_prefix('[').and_then(|host| host.strip_suffix(']')) {
         host = inner;
     }
@@ -544,12 +545,11 @@ fn insert_reality_opts(query: &UrlValues, proxy: &mut Map<String, Value>) {
     }
     let mut reality_opts = json!({ "public-key": reality_public_key, "short-id": query.get("sid") });
     let mlkem = query.get("support-x25519mlkem768");
-    if !mlkem.is_empty() {
-        if let Some(enabled) = parse_bool(&mlkem) {
-            if let Some(opts) = reality_opts.as_object_mut() {
-                opts.insert("support-x25519mlkem768".to_owned(), json!(enabled));
-            }
-        }
+    if !mlkem.is_empty()
+        && let Some(enabled) = parse_bool(&mlkem)
+        && let Some(opts) = reality_opts.as_object_mut()
+    {
+        opts.insert("support-x25519mlkem768".to_owned(), json!(enabled));
     }
     proxy.insert("reality-opts".to_owned(), reality_opts);
 }
@@ -693,10 +693,10 @@ fn insert_xhttp_opts(query: &UrlValues, proxy: &mut Map<String, Value>) {
     }
 
     let extra = query.get("extra");
-    if !extra.is_empty() {
-        if let Ok(Value::Object(extra_map)) = serde_json::from_str::<Value>(&extra) {
-            parse_xhttp_extra(&extra_map, &mut xhttp_opts);
-        }
+    if !extra.is_empty()
+        && let Ok(Value::Object(extra_map)) = serde_json::from_str::<Value>(&extra)
+    {
+        parse_xhttp_extra(&extra_map, &mut xhttp_opts);
     }
 
     proxy.insert("xhttp-opts".to_owned(), Value::Object(xhttp_opts));
@@ -707,10 +707,10 @@ pub(crate) fn parse_xhttp_extra(extra: &Map<String, Value>, opts: &mut Map<Strin
     if matches!(extra.get("noGRPCHeader"), Some(Value::Bool(true))) {
         opts.insert("no-grpc-header".to_owned(), json!(true));
     }
-    if let Some(Value::Object(headers)) = extra.get("headers") {
-        if !headers.is_empty() {
-            opts.insert("headers".to_owned(), Value::Object(headers.clone()));
-        }
+    if let Some(Value::Object(headers)) = extra.get("headers")
+        && !headers.is_empty()
+    {
+        opts.insert("headers".to_owned(), Value::Object(headers.clone()));
     }
 
     insert_extra_string(extra, opts, "xPaddingBytes", "x-padding-bytes");
@@ -744,10 +744,10 @@ pub(crate) fn parse_xhttp_extra(extra: &Map<String, Value>, opts: &mut Map<Strin
 
 /// Inserts `dst` for the non-empty string `src`.
 fn insert_extra_string(extra: &Map<String, Value>, opts: &mut Map<String, Value>, src: &str, dst: &str) {
-    if let Some(text) = extra.get(src).and_then(Value::as_str) {
-        if !text.is_empty() {
-            opts.insert(dst.to_owned(), json!(text));
-        }
+    if let Some(text) = extra.get(src).and_then(Value::as_str)
+        && !text.is_empty()
+    {
+        opts.insert(dst.to_owned(), json!(text));
     }
 }
 
@@ -757,10 +757,10 @@ fn insert_first_extra_string(extra: &Map<String, Value>, opts: &mut Map<String, 
         if !text.is_empty() {
             opts.insert(dst.to_owned(), json!(text));
         }
-    } else if let Some(text) = extra.get(keys.1).and_then(Value::as_str) {
-        if !text.is_empty() {
-            opts.insert(dst.to_owned(), json!(text));
-        }
+    } else if let Some(text) = extra.get(keys.1).and_then(Value::as_str)
+        && !text.is_empty()
+    {
+        opts.insert(dst.to_owned(), json!(text));
     }
 }
 
@@ -856,12 +856,12 @@ fn insert_download_settings(settings: &Map<String, Value>, opts: &mut Map<String
 fn insert_download_tls_settings(tls_settings: &Map<String, Value>, ds: &mut Map<String, Value>) {
     insert_extra_string(tls_settings, ds, "serverName", "servername");
     insert_extra_string(tls_settings, ds, "fingerprint", "client-fingerprint");
-    if let Some(Value::Array(alpn)) = tls_settings.get("alpn") {
-        if !alpn.is_empty() {
-            let alpn_list: Vec<Value> = alpn.iter().filter(|a| matches!(a, Value::String(_))).cloned().collect();
-            if !alpn_list.is_empty() {
-                ds.insert("alpn".to_owned(), Value::Array(alpn_list));
-            }
+    if let Some(Value::Array(alpn)) = tls_settings.get("alpn")
+        && !alpn.is_empty()
+    {
+        let alpn_list: Vec<Value> = alpn.iter().filter(|a| matches!(a, Value::String(_))).cloned().collect();
+        if !alpn_list.is_empty() {
+            ds.insert("alpn".to_owned(), Value::Array(alpn_list));
         }
     }
     if matches!(tls_settings.get("allowInsecure"), Some(Value::Bool(true))) {
@@ -873,15 +873,15 @@ fn insert_download_tls_settings(tls_settings: &Map<String, Value>, ds: &mut Map<
 fn insert_download_xhttp_settings(xhttp_settings: &Map<String, Value>, ds: &mut Map<String, Value>) {
     insert_extra_string(xhttp_settings, ds, "path", "path");
     insert_extra_string(xhttp_settings, ds, "host", "host");
-    if let Some(Value::Object(headers)) = xhttp_settings.get("headers") {
-        if !headers.is_empty() {
-            ds.insert("headers".to_owned(), Value::Object(headers.clone()));
-        }
+    if let Some(Value::Object(headers)) = xhttp_settings.get("headers")
+        && !headers.is_empty()
+    {
+        ds.insert("headers".to_owned(), Value::Object(headers.clone()));
     }
-    if let Some(Value::Object(xhttp_extra)) = xhttp_settings.get("extra") {
-        if let Some(Value::Object(xmux)) = xhttp_extra.get("xmux") {
-            insert_reuse_settings(xmux, ds);
-        }
+    if let Some(Value::Object(xhttp_extra)) = xhttp_settings.get("extra")
+        && let Some(Value::Object(xmux)) = xhttp_extra.get("xmux")
+    {
+        insert_reuse_settings(xmux, ds);
     }
 }
 

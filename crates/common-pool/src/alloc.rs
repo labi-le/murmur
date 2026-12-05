@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use parking_lot::Mutex;
 pub trait Allocator: Send + Sync {
     /// a buffer of `size` bytes, taken from the smallest pooled block

@@ -10,9 +10,9 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use rand::RngCore;
 
-use crate::address::{Address, ADDRESS_SIZE};
+use crate::address::{ADDRESS_SIZE, Address};
 use crate::capability::Capability;
-use crate::frame::{Frame, ETHER_TYPE_ARP, ETHER_TYPE_IPV4, ETHER_TYPE_IPV6};
+use crate::frame::{ETHER_TYPE_ARP, ETHER_TYPE_IPV4, ETHER_TYPE_IPV6, Frame};
 use crate::mac::Mac;
 use crate::network_config::NetworkConfigData;
 use crate::ownership::CertificateOfOwnership;
@@ -264,11 +264,7 @@ pub fn rule_forward_flags(inbound: bool, watch: bool) -> u8 {
 /// The `EXT_FRAME` flags a rule-generated redirect carries.
 #[must_use]
 pub fn rule_redirect_flags(inbound: bool) -> u8 {
-    if inbound {
-        0x0a
-    } else {
-        0x04
-    }
+    if inbound { 0x0a } else { 0x04 }
 }
 
 /// Serializes the `EXT_FRAME` body a tee, watch, or redirect emits.
@@ -459,13 +455,13 @@ impl NetworkConfigData {
         if !state.set_matches {
             let forwards =
                 rule_type == RULE_ACTION_TEE || rule_type == RULE_ACTION_WATCH || rule_type == RULE_ACTION_REDIRECT;
-            if context.inbound && forwards {
-                if let Some((target, _)) = parse_rule_forward(&rule.value) {
-                    if target == local_address {
-                        state.decision.super_accept = true;
-                        context.super_accept = true;
-                    }
-                }
+            if context.inbound
+                && forwards
+                && let Some((target, _)) = parse_rule_forward(&rule.value)
+                && target == local_address
+            {
+                state.decision.super_accept = true;
+                context.super_accept = true;
             }
             state.set_matches = true;
             return false;
@@ -627,11 +623,7 @@ impl NetworkConfigData {
         let Ok(mac) = Mac::from_bytes(value) else {
             return not_applicable;
         };
-        if rule_type == RULE_MATCH_MAC_SOURCE {
-            mac == frame.source
-        } else {
-            mac == frame.destination
-        }
+        if rule_type == RULE_MATCH_MAC_SOURCE { mac == frame.source } else { mac == frame.destination }
     }
 
     fn match_ipv4_prefix(rule_type: u8, value: &[u8], frame: &Frame, payload: &[u8], not_applicable: bool) -> bool {
@@ -785,16 +777,17 @@ impl NetworkConfigData {
             characteristics |= CHARACTERISTIC_BROADCAST;
         }
         characteristics |= self.ownership_characteristics(frame, context, requested);
-        if let Some((pos, protocol)) = ip_payload(frame.ether_type, &frame.payload) {
-            if protocol == 6 && frame.payload.len() - pos > 13 {
-                if let Some(&tcp_flags) = frame.payload.get(pos + 13) {
-                    characteristics |= u64::from(tcp_flags);
-                }
-                // Bits 8..11 carry the data-offset byte's low (reserved) nibble, which is what the
-                // reference computes; the header length in its high nibble is not a characteristic.
-                if let Some(&reserved) = frame.payload.get(pos + 12) {
-                    characteristics |= u64::from(reserved & 0x0f) << 8;
-                }
+        if let Some((pos, protocol)) = ip_payload(frame.ether_type, &frame.payload)
+            && protocol == 6
+            && frame.payload.len() - pos > 13
+        {
+            if let Some(&tcp_flags) = frame.payload.get(pos + 13) {
+                characteristics |= u64::from(tcp_flags);
+            }
+            // Bits 8..11 carry the data-offset byte's low (reserved) nibble, which is what the
+            // reference computes; the header length in its high nibble is not a characteristic.
+            if let Some(&reserved) = frame.payload.get(pos + 12) {
+                characteristics |= u64::from(reserved & 0x0f) << 8;
             }
         }
         characteristics & requested != 0
@@ -817,12 +810,11 @@ impl NetworkConfigData {
             if characteristics & CHARACTERISTIC_MAC_AUTH == 0 && certificate.owns_mac(frame.source) {
                 characteristics |= CHARACTERISTIC_MAC_AUTH;
             }
-            if characteristics & CHARACTERISTIC_IP_AUTH == 0 {
-                if let Some(source_ip) = frame_source_ip(frame) {
-                    if certificate.owns_ip(source_ip) {
-                        characteristics |= CHARACTERISTIC_IP_AUTH;
-                    }
-                }
+            if characteristics & CHARACTERISTIC_IP_AUTH == 0
+                && let Some(source_ip) = frame_source_ip(frame)
+                && certificate.owns_ip(source_ip)
+            {
+                characteristics |= CHARACTERISTIC_IP_AUTH;
             }
         }
         characteristics

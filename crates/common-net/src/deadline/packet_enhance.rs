@@ -6,7 +6,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use tokio::time::Instant;
 
-use crate::packet::datagram::{enhance_datagram_as_old_enhance_packet_conn, EnhanceDatagram};
+use crate::packet::datagram::{EnhanceDatagram, enhance_datagram_as_old_enhance_packet_conn};
 use crate::packet::packet::{
     EnhancePacketConn as EnhancePacketConnTrait, ReaderWithUpstream, WaitReadFrom, WithUpstream, WriterWithUpstream,
 };

@@ -4,7 +4,7 @@ use murmur_common::time::zero_time;
 use murmur_common::utils::hash::HashType;
 use murmur_log::warnln;
 
-use super::cache::{CacheFile, BUCKET_ETAG};
+use super::cache::{BUCKET_ETAG, CacheFile};
 use super::msgpack;
 
 /// The `EtagWithHash` struct; its msgpack map keys are the field names.

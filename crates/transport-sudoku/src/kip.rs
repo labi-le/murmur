@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use byteorder::{BigEndian, ByteOrder};
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
@@ -103,12 +103,12 @@ pub(crate) fn kip_user_hash_from_key(psk: &str) -> [u8; KIP_HELLO_USER_HASH_SIZE
         return out;
     }
 
-    if let Ok(key_bytes) = hex::decode(psk) {
-        if !key_bytes.is_empty() {
-            let sum = Sha256::digest(&key_bytes);
-            out.copy_from_slice(sum.split_at(KIP_HELLO_USER_HASH_SIZE).0);
-            return out;
-        }
+    if let Ok(key_bytes) = hex::decode(psk)
+        && !key_bytes.is_empty()
+    {
+        let sum = Sha256::digest(&key_bytes);
+        out.copy_from_slice(sum.split_at(KIP_HELLO_USER_HASH_SIZE).0);
+        return out;
     }
 
     let sum = Sha256::digest(psk.as_bytes());

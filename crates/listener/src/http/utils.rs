@@ -1,8 +1,8 @@
-use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use http::HeaderMap;
 
-use super::hack::{split_host_port, Request};
+use super::hack::{Request, split_host_port};
 
 /// Removes `Proxy-*` headers.
 pub(crate) fn remove_proxy_headers(header: &mut HeaderMap) {
@@ -38,18 +38,18 @@ pub(crate) fn remove_hop_by_hop_headers(header: &mut HeaderMap) {
 /// some HTTP servers that do not handle a `host:80` suffix.
 pub(crate) fn remove_extra_http_host_port(req: &mut Request) {
     let mut host = if req.host.is_empty() { req.authority.clone() } else { req.host.clone() };
-    if let Some((p_host, port)) = split_host_port(&host) {
-        if port == "80" {
-            let mut new_host = p_host.to_owned();
-            if let Ok(ip) = p_host.parse::<std::net::IpAddr>() {
-                if matches!(ip, std::net::IpAddr::V6(_)) {
-                    // RFC 2617 Sec 3.2.2, for IPv6 literal addresses the Host header needs to
-                    // follow the RFC 2732 grammar for "host".
-                    new_host = format!("[{new_host}]");
-                }
-            }
-            host = new_host;
+    if let Some((p_host, port)) = split_host_port(&host)
+        && port == "80"
+    {
+        let mut new_host = p_host.to_owned();
+        if let Ok(ip) = p_host.parse::<std::net::IpAddr>()
+            && matches!(ip, std::net::IpAddr::V6(_))
+        {
+            // RFC 2617 Sec 3.2.2, for IPv6 literal addresses the Host header needs to
+            // follow the RFC 2732 grammar for "host".
+            new_host = format!("[{new_host}]");
         }
+        host = new_host;
     }
 
     req.host.clone_from(&host);

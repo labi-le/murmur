@@ -3,7 +3,7 @@ use std::time::Duration;
 use murmur_common::time::{duration_from_nanos, duration_to_nanos};
 use murmur_quic::{congestion, monotime};
 
-use super::bandwidth::{Bandwidth, BYTES_PER_SECOND};
+use super::bandwidth::{BYTES_PER_SECOND, Bandwidth};
 use super::minmax::{max, min};
 
 pub(crate) const INITIAL_MAX_DATAGRAM_SIZE: congestion::ByteCount = 1252;

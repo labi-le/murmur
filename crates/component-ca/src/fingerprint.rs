@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
-use rustls::pki_types::CertificateDer;
+use anyhow::{Result, anyhow};
 use rustls::RootCertStore;
+use rustls::pki_types::CertificateDer;
 use sha2::{Digest, Sha256};
 
 use murmur_component_tls::utls::{TimeFn, X509Certificate};
@@ -20,7 +20,7 @@ pub fn new_fingerprint_verifier(fingerprint: &str, time: Option<TimeFn>) -> Resu
         "chrome" | "firefox" | "safari" | "ios" | "android" | "edge" | "360" | "qq" | "random" | "randomized" => {
             return Err(anyhow!(
                 "`fingerprint` is used for TLS certificate pinning. If you need to specify the browser fingerprint, use `client-fingerprint`"
-            ))
+            ));
         }
         _ => {}
     }

@@ -21,7 +21,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::{mpsc, oneshot};
 
 use super::frame::Frame;
-use super::session::{broken_pipe, SessionInner, WriteRequest, MAX_FRAME_SIZE};
+use super::session::{MAX_FRAME_SIZE, SessionInner, WriteRequest, broken_pipe};
 
 pub(super) struct SmuxStreamHandle {
     id: u32,

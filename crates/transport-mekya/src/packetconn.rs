@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use murmur_std_compat::net::{Addr, PacketConn as NetPacketConn};
 
-use super::deadline::{new_pipe_deadlines, PipeDeadlines};
+use super::deadline::{PipeDeadlines, new_pipe_deadlines};
 use super::server::ServerSession;
 
 fn err_net_closed() -> io::Error {

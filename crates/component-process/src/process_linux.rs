@@ -236,10 +236,10 @@ pub(crate) fn find_process_name(network: &str, ip: Option<IpAddr>, src_port: i32
         match resolved {
             Err(_) => resolved = resolve_socket_by_proc_fs(network, ip, src_port),
             Ok((0, _)) => {
-                if let Ok((p_uid, p_inode)) = resolve_socket_by_proc_fs(network, ip, src_port) {
-                    if p_uid != 0 {
-                        resolved = Ok((p_uid, p_inode));
-                    }
+                if let Ok((p_uid, p_inode)) = resolve_socket_by_proc_fs(network, ip, src_port)
+                    && p_uid != 0
+                {
+                    resolved = Ok((p_uid, p_inode));
                 }
             }
             Ok(_) => {}
@@ -489,11 +489,7 @@ pub(crate) fn resolve_socket_by_proc_fs(
         let is_v6 = path.ends_with('6');
 
         let match_ip = if let Some(IpAddr::V4(v4)) = unmapped {
-            if is_v6 {
-                Some(IpAddr::V6(v4.to_ipv6_mapped()))
-            } else {
-                Some(IpAddr::V4(v4))
-            }
+            if is_v6 { Some(IpAddr::V6(v4.to_ipv6_mapped())) } else { Some(IpAddr::V4(v4)) }
         } else {
             if !is_v6 {
                 continue;

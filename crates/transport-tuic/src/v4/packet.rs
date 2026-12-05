@@ -13,7 +13,7 @@ use crate::quic::Conn as QuicConn;
 use crate::types::type_ as types;
 use murmur_common::atomic::type_::Bool as AtomicBool2;
 use murmur_common_net::bufconn::BufferedConn;
-use murmur_common_net::io::{old_addr_to_socket_addr, socket_addr_from_udp_addr, Datagram};
+use murmur_common_net::io::{Datagram, old_addr_to_socket_addr, socket_addr_from_udp_addr};
 use murmur_common_net::packet::datagram::WaitReadFromDatagram;
 use murmur_common_pool as pool;
 use murmur_std_compat::net::Conn;
@@ -184,11 +184,11 @@ impl Datagram for QuicStreamPacketConn {
         if self.closed.load(Ordering::SeqCst) {
             return Err(err_net_closed());
         }
-        if let Some(write_closed) = &self.write_closed {
-            if write_closed.load() {
-                let _ = self.close();
-                return Err(err_net_closed());
-            }
+        if let Some(write_closed) = &self.write_closed
+            && write_closed.load()
+        {
+            let _ = self.close();
+            return Err(err_net_closed());
         }
         let result = self.write_to_impl(p, addr).await;
         if let Some(defer_quic_conn_fn) = &self.defer_quic_conn_fn {

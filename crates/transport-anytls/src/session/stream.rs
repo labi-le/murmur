@@ -1,22 +1,22 @@
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 
 use chrono::{DateTime, Utc};
 use parking_lot::Mutex;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use crate::pipe::io_pipe::{pipe, PipeReader, PipeWriter};
-use murmur_common_net::deadline::pipe::{make_pipe_deadline, PipeDeadline};
-use murmur_common_net::io::{old_addr_to_socket_addr, Stream as NetStream};
+use crate::pipe::io_pipe::{PipeReader, PipeWriter, pipe};
+use murmur_common_net::deadline::pipe::{PipeDeadline, make_pipe_deadline};
+use murmur_common_net::io::{Stream as NetStream, old_addr_to_socket_addr};
 use murmur_std_compat::net::deadline_time;
 use murmur_std_compat::net::{Addr, Conn};
 
-use super::frame::{new_frame, CMD_SYNACK};
-use super::session::{err_closed_pipe, err_deadline_exceeded, err_net_closed, Session};
+use super::frame::{CMD_SYNACK, new_frame};
+use super::session::{Session, err_closed_pipe, err_deadline_exceeded, err_net_closed};
 
 type DieHook = Box<dyn Fn() + Send + Sync>;
 type PendingWrite = Mutex<Option<tokio::task::JoinHandle<io::Result<usize>>>>;
@@ -476,13 +476,13 @@ mod bridge_tests {
 
     use arc_swap::ArcSwapOption;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::time::{timeout, Duration};
+    use tokio::time::{Duration, timeout};
 
     use murmur_common_net::io::{OldConnAsStream, StreamAsOldConn};
     use murmur_std_compat::net::TcpAddr;
 
     use super::*;
-    use crate::padding::padding::{new_padding_factory, PaddingFactory};
+    use crate::padding::padding::{PaddingFactory, new_padding_factory};
     use crate::session::session::Session;
 
     struct DuplexConn(tokio::io::DuplexStream);

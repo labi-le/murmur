@@ -1,7 +1,7 @@
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -15,13 +15,13 @@ use murmur_constant::adapters::{
     AdapterType, Conn as CConn, PacketConn as CPacketConn, Proxy, ProxyAdapter as CProxyAdapter, ProxyInfo,
 };
 use murmur_constant::metadata::Metadata;
-use murmur_sing::metadata::{parse_socksaddr_host_port, Socksaddr};
+use murmur_sing::metadata::{Socksaddr, parse_socksaddr_host_port};
 use murmur_sing::uot;
 use murmur_std_compat::net::PacketConn as NetPacketConn;
-use murmur_transport_anytls::client::{new_client, Client, ClientConfig};
+use murmur_transport_anytls::client::{Client, ClientConfig, new_client};
 use murmur_transport_vmess::tls::TlsConfig;
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
 
 pub struct AnyTLS {
     self_weak: Weak<Self>,

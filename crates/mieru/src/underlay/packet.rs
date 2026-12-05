@@ -1,18 +1,18 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
-use tokio::sync::{mpsc, Mutex as AsyncMutex};
+use tokio::sync::{Mutex as AsyncMutex, mpsc};
 
 use crate::cipher::{self, BlockCipher};
 use crate::io::{ClientDialer, DialedPacket, PacketIo};
 use crate::session::{ReadEnd, SegmentSink, Session, SessionError, SessionMeta, SessionPeer, Transport};
 use crate::wire::{self, DataAckStruct, ProtocolType, SessionStruct};
 
-use super::{discover, fragment_size, Result, ServerUsers, DEFAULT_MTU};
+use super::{DEFAULT_MTU, Result, ServerUsers, discover, fragment_size};
 
 use crate::padding::{self, AsciiPaddingOpts, PaddingOpts, PaddingPosition};
 use crate::trafficpattern::Config;
@@ -443,10 +443,9 @@ impl Inner {
         }
         let cached = {
             let sessions = self.sessions.lock().await;
-            let opened = sessions
+            sessions
                 .candidates(peer)
-                .find_map(|entry| entry.cipher.decrypt(encrypted_meta).ok().map(|pt| (Arc::clone(&entry.cipher), pt)));
-            opened
+                .find_map(|entry| entry.cipher.decrypt(encrypted_meta).ok().map(|pt| (Arc::clone(&entry.cipher), pt)))
         };
         if let Some((cipher, plaintext)) = cached {
             return Some(DecryptedMeta { cipher, plaintext, discovered_user: None });

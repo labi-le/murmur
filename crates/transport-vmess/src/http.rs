@@ -376,11 +376,7 @@ mod tests {
                     Poll::Pending => {}
                 }
             }
-            if read_done && write_done {
-                Poll::Ready(())
-            } else {
-                Poll::Pending
-            }
+            if read_done && write_done { Poll::Ready(()) } else { Poll::Pending }
         });
 
         tokio::time::timeout(std::time::Duration::from_secs(5), drive)

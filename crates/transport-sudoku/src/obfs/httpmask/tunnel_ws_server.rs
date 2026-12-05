@@ -10,19 +10,19 @@
 use std::collections::HashMap;
 
 use anyhow::Result;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use url::Url;
 
-use murmur_common_net::io::{close_stream, Stream};
+use murmur_common_net::io::{Stream, close_stream};
 use murmur_ws::STATE_SERVER_SIDE;
 
 use super::conn_helpers::write_full;
 use super::early_handshake::PreparedServerEarlyHandshake;
 use super::pathroot::strip_path_root;
 use super::tunnel_api::{HandleResult, TunnelMode};
-use super::tunnel_dial::{parse_early_data_query, TUNNEL_EARLY_DATA_HEADER};
-use super::tunnel_server::{new_pre_buffered_conn, HttpRequestHeader, TunnelServer};
+use super::tunnel_dial::{TUNNEL_EARLY_DATA_HEADER, parse_early_data_query};
+use super::tunnel_server::{HttpRequestHeader, TunnelServer, new_pre_buffered_conn};
 use super::tunnel_ws::compute_ws_accept;
 use super::ws_auth::TUNNEL_AUTH_QUERY_KEY;
 use super::ws_stream_conn::new_ws_stream_conn;
@@ -37,11 +37,7 @@ pub(crate) fn looks_like_web_socket_upgrade(headers: &HashMap<String, String>) -
 }
 
 fn ensure_leading_slash(target: &str) -> String {
-    if target.starts_with('/') {
-        target.to_owned()
-    } else {
-        format!("/{target}")
-    }
+    if target.starts_with('/') { target.to_owned() } else { format!("/{target}") }
 }
 
 impl TunnelServer {
@@ -87,12 +83,12 @@ impl TunnelServer {
             return self.reject_or_reply(raw_conn, header_bytes, buffered, 400, "bad request").await;
         };
         let mut prepared: Option<PreparedServerEarlyHandshake> = None;
-        if !early_payload.is_empty() {
-            if let Some(early_handshake) = &self.early_handshake {
-                match (early_handshake.prepare)(&early_payload) {
-                    Ok(p) => prepared = Some(p),
-                    Err(_) => return self.reject_or_reply(raw_conn, header_bytes, buffered, 404, "not found").await,
-                }
+        if !early_payload.is_empty()
+            && let Some(early_handshake) = &self.early_handshake
+        {
+            match (early_handshake.prepare)(&early_payload) {
+                Ok(p) => prepared = Some(p),
+                Err(_) => return self.reject_or_reply(raw_conn, header_bytes, buffered, 404, "not found").await,
             }
         }
 
@@ -108,13 +104,13 @@ impl TunnelServer {
         response.extend_from_slice(b"Sec-WebSocket-Accept: ");
         response.extend_from_slice(accept.as_bytes());
         response.extend_from_slice(b"\r\n");
-        if let Some(prepared) = &prepared {
-            if !prepared.response_payload.is_empty() {
-                response.extend_from_slice(TUNNEL_EARLY_DATA_HEADER.as_bytes());
-                response.extend_from_slice(b": ");
-                response.extend_from_slice(URL_SAFE_NO_PAD.encode(&prepared.response_payload).as_bytes());
-                response.extend_from_slice(b"\r\n");
-            }
+        if let Some(prepared) = &prepared
+            && !prepared.response_payload.is_empty()
+        {
+            response.extend_from_slice(TUNNEL_EARLY_DATA_HEADER.as_bytes());
+            response.extend_from_slice(b": ");
+            response.extend_from_slice(URL_SAFE_NO_PAD.encode(&prepared.response_payload).as_bytes());
+            response.extend_from_slice(b"\r\n");
         }
         response.extend_from_slice(b"\r\n");
 
@@ -128,15 +124,15 @@ impl TunnelServer {
 
         let mut out_conn: Box<dyn Stream> = new_ws_stream_conn(ws_conn_raw, STATE_SERVER_SIDE);
         let mut early_user_hash: Option<String> = None;
-        if let Some(prepared) = prepared {
-            if let Some(wrap_conn) = &prepared.wrap_conn {
-                match wrap_conn(out_conn).await {
-                    Ok(wrapped) => {
-                        out_conn = wrapped;
-                        early_user_hash = Some(prepared.user_hash);
-                    }
-                    Err(_) => return Ok((HandleResult::Done, None)),
+        if let Some(prepared) = prepared
+            && let Some(wrap_conn) = &prepared.wrap_conn
+        {
+            match wrap_conn(out_conn).await {
+                Ok(wrapped) => {
+                    out_conn = wrapped;
+                    early_user_hash = Some(prepared.user_hash);
                 }
+                Err(_) => return Ok((HandleResult::Done, None)),
             }
         }
         Ok((HandleResult::StartTunnel(early_user_hash), Some(out_conn)))

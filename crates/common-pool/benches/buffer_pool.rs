@@ -21,9 +21,9 @@
 use std::hint::black_box;
 
 use bytes::BytesMut;
-use criterion::{criterion_group, criterion_main, Criterion, Throughput};
+use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 
-use murmur_common_pool::alloc::{new_allocator, Allocator};
+use murmur_common_pool::alloc::{Allocator, new_allocator};
 use murmur_common_pool::{get, get_buffer, put, put_buffer};
 
 /// Relay/UDP sizes, pooled class boundaries, and an allocation above the 64 KiB pool ceiling.

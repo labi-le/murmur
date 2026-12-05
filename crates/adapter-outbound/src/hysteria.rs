@@ -1,10 +1,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use async_trait::async_trait;
-use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use parking_lot::Mutex as SyncMutex;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -29,11 +29,11 @@ use murmur_transport_hysteria::obfs::xplus::new_xplus_obfuscator;
 use murmur_transport_hysteria::pmtud_fix::DISABLE_PATH_MTU_DISCOVERY;
 use murmur_transport_hysteria::transport::client::ClientTransport;
 use murmur_transport_hysteria::transport::quic::{
-    new_transport_factory, Config as QuicConfig, TlsConfig as QuicTlsConfig,
+    Config as QuicConfig, TlsConfig as QuicTlsConfig, new_transport_factory,
 };
 use murmur_transport_hysteria::utils::misc::PacketDialer;
 
-use super::base::{new_conn, new_packet_conn, Base, BaseOption, BasicOption, ProxyAdapter};
+use super::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
 use super::util::resolve_udp_addr;
 
 pub(crate) const MBPS_TO_BPS: u64 = 125_000;

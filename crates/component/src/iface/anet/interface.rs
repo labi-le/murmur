@@ -1,6 +1,6 @@
 use anyhow::Result;
 
-use super::{net_interface_addrs, net_interface_addrs_of, net_interfaces, Interface};
+use super::{Interface, net_interface_addrs, net_interface_addrs_of, net_interfaces};
 use murmur_std_compat::net::Addr;
 
 /// Returns a list of the system's network interfaces.

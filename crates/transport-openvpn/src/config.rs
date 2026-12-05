@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 
 use super::tlscrypt_v2::{decode_tls_crypt_v2_client_key, pem_decode};
 use murmur_common::time::TimeDuration;
@@ -366,11 +366,7 @@ fn bytes_trim_space(input: &[u8]) -> &[u8] {
 
 /// Joins a host and port: a literal IPv6 host is bracketed.
 fn join_host_port(host: &str, port: u16) -> String {
-    if host.contains(':') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
-    }
+    if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") }
 }
 
 /// Render a string list as `[a b c]` for an error message.

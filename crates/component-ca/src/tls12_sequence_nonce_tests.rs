@@ -12,7 +12,7 @@ mod tests {
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
     use rustls::{ClientConfig, ClientConnection, ServerConfig, ServerConnection};
 
-    use crate::keypair::{new_random_tls_key_pair, x509_key_pair, KeyPairType};
+    use crate::keypair::{KeyPairType, new_random_tls_key_pair, x509_key_pair};
     use murmur_component_tls::utls;
 
     const TARGET_SUITE: rustls::CipherSuite = rustls::CipherSuite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256;
