@@ -274,13 +274,29 @@ async fn http_echo_handler(req: Request<Incoming>) -> std::result::Result<Respon
 pub struct HttpTestTunnel {
     ctx: CancellationToken,
     cancel: CancellationToken,
+    /// In-flight round trips the concurrent phase drives at once; `usize::MAX` fires the whole
+    /// batch together, the shape every protocol but the KCP-based ones is written for.
+    concurrent_requests: usize,
 }
 
 impl HttpTestTunnel {
     #[must_use]
     pub fn new() -> Arc<Self> {
         let ctx = CancellationToken::new();
-        Arc::new(Self { ctx: ctx.clone(), cancel: ctx })
+        Arc::new(Self { ctx: ctx.clone(), cancel: ctx, concurrent_requests: usize::MAX })
+    }
+
+    /// A tunnel whose concurrent phase keeps at most `limit` round trips in flight.
+    ///
+    /// Only the KCP-based transports need this: their engine declares a peer dead after 30 s of
+    /// wall-clock silence, so an unbounded burst on a slow debug-build runner can outlast that
+    /// window for requests the transport would otherwise complete. The full batch still runs and
+    /// every request must still succeed.
+    #[must_use]
+    pub fn with_concurrent_requests(limit: usize) -> Arc<Self> {
+        assert!(limit > 0, "the concurrent phase needs at least one request in flight");
+        let ctx = CancellationToken::new();
+        Arc::new(Self { ctx: ctx.clone(), cancel: ctx, concurrent_requests: limit })
     }
 
     /// Cancels the shared context, stopping every connection the tunnel is serving.
@@ -396,10 +412,22 @@ impl HttpTestTunnel {
         for i in 1..=num {
             tasks.push(("http", i * 1024));
         }
-        let results =
-            futures::future::join_all(tasks.into_iter().map(|(proto, size)| self.request(proxy, proto, size))).await;
-        for result in results {
-            result.expect("concurrent round trip");
+        // The default limit is `usize::MAX`, so this is one batch and identical to the old
+        // `join_all`; only a tunnel built with `with_concurrent_requests` splits the phase.
+        let limit = self.concurrent_requests;
+        let mut tasks = tasks.into_iter();
+        loop {
+            let mut batch = tasks.by_ref().take(limit).peekable();
+            if batch.peek().is_none() {
+                break;
+            }
+            let mut pending = Vec::with_capacity(limit.min(num * 2));
+            for (proto, size) in batch {
+                pending.push(self.request(proxy, proto, size));
+            }
+            for result in futures::future::join_all(pending).await {
+                result.expect("concurrent round trip");
+            }
         }
     }
 
