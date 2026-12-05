@@ -1,0 +1,4 @@
+[target.'cfg(target_os = "macos")']
+# ld64 warns when the debug binary's __eh_frame outgrows the compact-unwind table;
+# with `build.warnings = deny` that linker diagnostic fails the build.
+rustflags = ["-Clink-arg=-Wl,-no_compact_unwind"]
