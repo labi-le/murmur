@@ -55,6 +55,14 @@ pub(crate) const STATE_TERMINATING: ConnState = 3;
 pub(crate) const STATE_PEER_TERMINATING: ConnState = 4;
 pub(crate) const STATE_TERMINATED: ConnState = 5;
 
+/// No inbound traffic for this long makes an active connection idle once its output is drained.
+const IDLE_SILENCE_MS: u32 = 30_000;
+/// A peer that never acknowledges still gets a bounded lease on the queued output: five idle
+/// windows, long enough for a starved host to answer, short enough that a vanished peer - one that
+/// never ACKs, so its segments never leave the send window - cannot hold the connection,
+/// retransmitting, forever.
+const UNACKNOWLEDGED_SILENCE_MS: u32 = 300_000;
+
 #[derive(Debug, Clone, Copy)]
 struct AckItem {
     number: u32,
@@ -545,13 +553,15 @@ impl Conn {
                 return;
             }
 
-            // Only a connection that is quiet in both directions is idle. With segments still
-            // queued the application is actively writing: a slow peer (a loaded CI host, a
-            // small OpenWrt device under a burst) must be allowed to answer, and the write is
-            // retransmitted until it does or the application closes the handle.
+            // Silence alone does not mean the peer is gone: with segments still queued the
+            // application is actively writing, and a slow peer (a loaded CI host, a small OpenWrt
+            // device under a burst) must be allowed to answer while the write is retransmitted.
+            // A peer that never acknowledges has no other detector, though, so the exemption is
+            // bounded: past the lease the connection is declared dead and the queued output is
+            // released instead of retransmitting forever.
+            let silent = current.wrapping_sub(data.last_incoming);
             if data.state == STATE_ACTIVE
-                && data.send_window.is_empty()
-                && current.wrapping_sub(data.last_incoming) >= 30000
+                && (silent >= UNACKNOWLEDGED_SILENCE_MS || (data.send_window.is_empty() && silent >= IDLE_SILENCE_MS))
             {
                 self.inner.set_state_locked(&mut data, STATE_READY_TO_CLOSE);
             }
@@ -1466,7 +1476,8 @@ mod tests {
 
     /// A write the peer has not acknowledged is not an idle connection. Closing it 30 s after the
     /// write made `poll_read` return EOF on a tunnel whose peer was only slow to answer, which is
-    /// what a debug-build CI host (or a small OpenWrt device) does under a concurrent burst.
+    /// what a debug-build CI host (or a small OpenWrt device) does under a concurrent burst. The
+    /// lease ends eventually; the next test covers that bound.
     #[tokio::test(start_paused = true)]
     async fn unacknowledged_output_keeps_the_connection_out_of_the_idle_close() {
         let mut conn = test_conn(Config::default());
@@ -1495,6 +1506,34 @@ mod tests {
             conn.inner.mu.lock().state,
             STATE_TERMINATING,
             "a quiet connection must still be reaped by the idle timer"
+        );
+    }
+
+    /// The exemption for unacknowledged output is bounded. A peer that never answers ages out of
+    /// it: the connection is declared close-ready even with segments queued, then terminates, so
+    /// a vanished peer cannot pin the session and its retransmissions forever.
+    #[tokio::test(start_paused = true)]
+    async fn an_unanswered_write_is_released_after_the_bounded_lease() {
+        let mut conn = test_conn(Config::default());
+        assert_eq!(conn.write(b"pending").await.expect("queue one segment"), 7);
+        assert!(!conn.inner.mu.lock().send_window.is_empty(), "the write must still be unacknowledged");
+
+        tokio::time::advance(Duration::from_secs(301)).await;
+        conn.flush().await;
+
+        assert_eq!(
+            conn.inner.mu.lock().state,
+            STATE_READY_TO_CLOSE,
+            "a peer that never acknowledges must not pin the connection in the active state"
+        );
+
+        tokio::time::advance(Duration::from_secs(16)).await;
+        conn.flush().await;
+
+        assert_eq!(
+            conn.inner.mu.lock().state,
+            STATE_TERMINATING,
+            "the queued output must be released once the close state times out"
         );
     }
 
