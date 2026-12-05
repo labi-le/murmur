@@ -57,11 +57,12 @@ pub(crate) const STATE_TERMINATED: ConnState = 5;
 
 /// No inbound traffic for this long makes an active connection idle once its output is drained.
 const IDLE_SILENCE_MS: u32 = 30_000;
-/// A peer that never acknowledges still gets a bounded lease on the queued output: five idle
-/// windows, long enough for a starved host to answer, short enough that a vanished peer - one that
-/// never ACKs, so its segments never leave the send window - cannot hold the connection,
-/// retransmitting, forever.
-const UNACKNOWLEDGED_SILENCE_MS: u32 = 300_000;
+/// A peer that stops acknowledging - a vanished client, a black-holed path, a hung peer - leaves
+/// segments in the send window that only an ACK or a peer receive-window advance removes. Pings
+/// can keep the silence timer fresh while the window never drains, so the exemption is bounded by
+/// the last confirmed progress instead: past this the connection is declared dead and the queued
+/// output is released rather than retransmitted forever.
+const NO_PROGRESS_MS: u32 = 300_000;
 
 #[derive(Debug, Clone, Copy)]
 struct AckItem {
@@ -186,6 +187,8 @@ struct ConnData {
     state_begin: u32,
     last_incoming: u32,
     last_ping: u32,
+    /// Elapsed ms at the last accepted ACK or peer receive-window advance.
+    last_progress: u32,
 
     read_buf: Vec<u8>,
     recv_cache: HashMap<u32, DataSegment>,
@@ -391,6 +394,7 @@ pub(crate) fn new_conn(
             state_begin: 0,
             last_incoming: 0,
             last_ping: 0,
+            last_progress: 0,
             read_buf: Vec::new(),
             recv_cache: HashMap::new(),
             recv_next: 0,
@@ -480,14 +484,14 @@ impl Conn {
                         if s.receiving_window > data.remote_recv_win {
                             data.remote_recv_win = s.receiving_window;
                         }
-                        self.inner.process_receiving_next_locked(&mut data, s.receiving_next);
+                        self.inner.process_receiving_next_locked(&mut data, s.receiving_next, current);
                         if s.number_list.is_empty() {
                             continue;
                         }
                         let mut maxack: u32 = 0;
                         let mut maxack_removed = false;
                         for number in &s.number_list {
-                            let removed = self.inner.process_ack_locked(&mut data, *number);
+                            let removed = self.inner.process_ack_locked(&mut data, *number, current);
                             if maxack < *number {
                                 maxack = *number;
                                 maxack_removed = removed;
@@ -517,7 +521,7 @@ impl Conn {
                                 _ => {}
                             }
                         }
-                        self.inner.process_receiving_next_locked(&mut data, s.receiving_next);
+                        self.inner.process_receiving_next_locked(&mut data, s.receiving_next, current);
                         ConnInner::process_sending_next_locked(&mut data, s.sending_next);
                         ConnInner::update_peer_rto_locked(&mut data, s.peer_rto, current);
                         if s.option == SEGMENT_OPTION_CLOSE || s.cmd == COMMAND_TERMINATE {
@@ -556,13 +560,15 @@ impl Conn {
             // Silence alone does not mean the peer is gone: with segments still queued the
             // application is actively writing, and a slow peer (a loaded CI host, a small OpenWrt
             // device under a burst) must be allowed to answer while the write is retransmitted.
-            // A peer that never acknowledges has no other detector, though, so the exemption is
-            // bounded: past the lease the connection is declared dead and the queued output is
-            // released instead of retransmitting forever.
-            let silent = current.wrapping_sub(data.last_incoming);
-            if data.state == STATE_ACTIVE
-                && (silent >= UNACKNOWLEDGED_SILENCE_MS || (data.send_window.is_empty() && silent >= IDLE_SILENCE_MS))
-            {
+            // A peer that never acknowledges has no other detector, though - pings keep
+            // `last_incoming` fresh while the send window never drains - so queued output is kept
+            // only until the last confirmed progress ages out.
+            let idle = if data.send_window.is_empty() {
+                current.wrapping_sub(data.last_incoming) >= IDLE_SILENCE_MS
+            } else {
+                current.wrapping_sub(data.last_progress) >= NO_PROGRESS_MS
+            };
+            if data.state == STATE_ACTIVE && idle {
                 self.inner.set_state_locked(&mut data, STATE_READY_TO_CLOSE);
             }
             if data.state == STATE_READY_TO_CLOSE && data.send_window.is_empty() {
@@ -707,16 +713,17 @@ impl ConnInner {
         }
     }
 
-    fn process_receiving_next_locked(&self, data: &mut ConnData, next: u32) {
+    fn process_receiving_next_locked(&self, data: &mut ConnData, next: u32, current: u32) {
         let before = data.send_window.len();
         data.send_window.retain(|seg| seg.number >= next);
         Self::find_first_unacked_locked(data);
         if data.send_window.len() != before {
+            data.last_progress = current;
             self.signal_write_locked();
         }
     }
 
-    fn process_ack_locked(&self, data: &mut ConnData, number: u32) -> bool {
+    fn process_ack_locked(&self, data: &mut ConnData, number: u32, current: u32) -> bool {
         if number.wrapping_sub(data.first_unacked) > 0x7fff_ffff || number.wrapping_sub(data.send_next) < 0x7fff_ffff {
             return false;
         }
@@ -727,6 +734,7 @@ impl ConnInner {
             data.total_in_flight_size -= 1;
         }
         data.send_window.remove(index);
+        data.last_progress = current;
         Self::find_first_unacked_locked(data);
         self.signal_write_locked();
         true
@@ -1534,6 +1542,26 @@ mod tests {
             conn.inner.mu.lock().state,
             STATE_TERMINATING,
             "the queued output must be released once the close state times out"
+        );
+    }
+
+    /// A peer that keeps sending (a ping keeps `last_incoming` fresh) but never moves the send
+    /// window must not pin the connection either: the exemption tracks confirmed progress, not
+    /// mere inbound traffic.
+    #[tokio::test(start_paused = true)]
+    async fn a_chatty_peer_that_never_acknowledges_is_released() {
+        let mut conn = test_conn(Config::default());
+        assert_eq!(conn.write(b"pending").await.expect("queue one segment"), 7);
+
+        tokio::time::advance(Duration::from_secs(301)).await;
+        let now = conn.inner.elapsed();
+        conn.inner.mu.lock().last_incoming = now; // a ping arrived; the ACK never did
+        conn.flush().await;
+
+        assert_eq!(
+            conn.inner.mu.lock().state,
+            STATE_READY_TO_CLOSE,
+            "inbound traffic without progress must not keep queued output alive forever"
         );
     }
 
