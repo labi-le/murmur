@@ -212,7 +212,9 @@ unused_extern_crates = "warn"
 unused_import_braces = "warn"
 unreachable_pub = "warn"
 missing_debug_implementations = "warn"
-linker_messages = "warn"
+# allow: ld64 warns that a debug binary's __eh_frame outgrows the compact-unwind
+# table; it is a performance note from the linker, not a defect in this tree.
+linker_messages = "allow"
 # allow: `dead_code_pub_in_binary` is documented as a *binary-crate* lint
 # ("Opt in for binary crates; leave it off for library crates, where `pub` items
 # are the intended API surface"). Every member of this workspace except the
