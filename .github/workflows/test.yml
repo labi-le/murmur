@@ -36,11 +36,10 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      # ld64 cannot encode the debug binary's __eh_frame in the compact-unwind table.
+      # `ld: __eh_frame section too large (max 16MB)` is informational; disabling
+      # compact unwind to silence it broke the unwinder.
       - if: runner.os == 'macOS'
-        run: |
-          echo 'CARGO_PROFILE_DEV_DEBUG=0' >> "$GITHUB_ENV"
-          echo 'CARGO_PROFILE_TEST_DEBUG=0' >> "$GITHUB_ENV"
+        run: echo 'RUSTFLAGS=-A linker_messages' >> "$GITHUB_ENV"
       # --no-fail-fast so one crate's failure does not hide the rest of the matrix.
       - run: cargo test --workspace --no-fail-fast --locked
       # Lints every target-gated body the runner's platform compiles; the manifest's
