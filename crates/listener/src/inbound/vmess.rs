@@ -169,6 +169,11 @@ mod tests {
     };
     use murmur_transport_tlsmirror::config::RECOMMENDED_EXPLICIT_NONCE_CIPHER_SUITES;
 
+    /// Fan-out for the KCP-based transports in the concurrent phase. Their engine tears a peer
+    /// down after 30 s of wall-clock silence, which a debug-build runner can exceed while the
+    /// whole 128-request burst is in flight; the full batch still runs, just in waves.
+    const KCP_CONCURRENT_REQUESTS: usize = 16;
+
     async fn test_inbound_vmess(inbound_options: VmessOption, mut outbound_options: OutVmessOption) {
         let inbound_options = VmessOption {
             base: BaseOption {
@@ -180,9 +185,14 @@ mod tests {
             users: vec![VmessUser { username: "test".to_owned(), uuid: USER_UUID.clone(), alter_id: 0 }],
             ..inbound_options
         };
+        let kcp_transport = inbound_options.mekya_config.enable || inbound_options.mkcp_config.enable;
         let inbound = Vmess::new(Arc::new(inbound_options)).expect("vmess inbound construction");
 
-        let tunnel = HttpTestTunnel::new();
+        let tunnel = if kcp_transport {
+            HttpTestTunnel::with_concurrent_requests(KCP_CONCURRENT_REQUESTS)
+        } else {
+            HttpTestTunnel::new()
+        };
         let listener_tunnel = Arc::clone(&tunnel);
         inbound.listen(listener_tunnel).await.expect("vmess inbound listen");
 
