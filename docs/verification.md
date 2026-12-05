@@ -108,13 +108,12 @@ and `test` (`cargo test --workspace --no-fail-fast --locked`) on `ubuntu-latest`
 and `windows-latest`. The lint, format and supply-chain jobs run once, on Linux: the source tree is
 identical on all three, so repeating them would only print the same finding three times.
 
-`.github/workflows/pr-review.yml` runs `tools/pr_review.py` on pull-request `opened`, `synchronize`,
-`reopened` and `ready_for_review` events (and on `workflow_dispatch` with a `pr` input). It checks
-out the repository's default branch so untrusted pull-request code never runs with `REVIEWER_TOKEN`
-in scope, loads `AGENTS.md` plus matching `docs/*.md` guides into the prompt, exposes a bounded
-read-only `read_file` tool over the base checkout, and submits `APPROVE` or `REQUEST_CHANGES` under
-the account owning `REVIEWER_TOKEN` via `REVIEWER_LLM_API_KEY` (model `PR_REVIEW_MODEL`, defaulting
-to `gemini-4-argon`). Offline tests live in `tools/test_pr_review.py`.
+No CI job reviews pull requests. `tools/pr_review.py` is a standalone reviewer, run by hand with
+`GITHUB_REPOSITORY`, `PR_NUMBER`, `GH_TOKEN` and `LLM_API_KEY` set (model `LLM_MODEL`, default
+`gemini-4-argon`; gateway `LLM_BASE_URL`). It loads `AGENTS.md` plus matching `docs/*.md` guides
+into the prompt, exposes a bounded read-only `read_file` tool over the checkout, and submits
+`APPROVE` or `REQUEST_CHANGES` under the token's account; `PR_REVIEW_DRY_RUN=1` prints the payload
+instead of submitting. Offline tests live in `tools/test_pr_review.py`.
 
 The release workflow is `rust/.github/workflows/release.yml`. It runs on a push of a `v*` tag and
 on `workflow_dispatch`; a `guard-tag` job fails the run when the tag disagrees with the version in
