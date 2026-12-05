@@ -32,7 +32,7 @@ async fn yielding_hit() -> usize {
     1
 }
 
-fn bridge_block_on<F: std::future::Future>(fut: F) -> F::Output {
+fn bridge_block_on<F: Future>(fut: F) -> F::Output {
     tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(fut))
 }
 
