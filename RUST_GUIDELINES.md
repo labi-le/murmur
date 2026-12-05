@@ -2816,7 +2816,8 @@ a linker diagnostic: the macOS `test` job sets
 `__eh_frame section too large` message. `linker_messages` is not in the
 `warnings` lint group, so `CARGO_BUILD_WARNINGS` cannot express it (Section
 9); the flag costs that job's build cache and nothing else. No other job
-carries a neutralizer, and no warning-level lint is neutralized anywhere. The
+carries a neutralizer, and `linker_messages` is the only warning-level lint
+muted anywhere. The
 workflow-level env sets `CARGO_BUILD_WARNINGS: deny`, so rustc warnings fail
 the build for local packages without a cache-busting warning flag on every
 job.

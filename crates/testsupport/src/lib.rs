@@ -416,22 +416,14 @@ impl Tunnel for HttpTestTunnel {
             return;
         }
         if metadata.dst_port == 443 {
-            let mut tls_conn = utls::server(conn, TLS_CONFIG.clone());
+            let tls_conn = utls::server(conn, TLS_CONFIG.clone());
             if tls_conn.handshake_context(&self.ctx).await.is_err() {
                 return;
             }
-            let negotiated_h2 = tls_conn.connection_state().negotiated_protocol == "h2";
-            let io = TokioIo::new(&mut tls_conn);
-            if negotiated_h2 {
-                let _ = hyper::server::conn::http2::Builder::new(TokioExecutor::new())
-                    .serve_connection(io, service_fn(http_echo_handler))
-                    .await;
-            } else {
-                let _ = hyper::server::conn::http1::Builder::new()
-                    .serve_connection(io, service_fn(http_echo_handler))
-                    .await;
-            }
-            let _ = tokio::io::AsyncWriteExt::shutdown(&mut tls_conn).await;
+            let io = TokioIo::new(tls_conn);
+            let _ = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new())
+                .serve_connection(io, service_fn(http_echo_handler))
+                .await;
         } else {
             let io = TokioIo::new(conn);
             let _ = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new())

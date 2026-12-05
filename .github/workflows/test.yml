@@ -1,5 +1,8 @@
 name: Test
 
+# Pinned to rustc 1.97.1 like the repo's gate toolchain (`nix develop .`, MSRV 1.97),
+# not to stable; see RUST_GUIDELINES §12.
+#
 # Runs the workspace suite against an explicit commit, tag or branch, so a revision
 # that no longer sits at a branch head can still be proven.
 on:
@@ -36,8 +39,10 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      # `ld: __eh_frame section too large (max 16MB)` is informational; disabling
-      # compact unwind to silence it broke the unwinder.
+      # The one -A exception in CI (RUST_GUIDELINES §12): Apple ld reports
+      # `__eh_frame section too large (max 16MB)` for debug binaries, and muting
+      # just `linker_messages` keeps the linker's other diagnostics. The earlier
+      # compact-unwind workaround silenced it by breaking the unwinder.
       - if: runner.os == 'macOS'
         run: echo 'RUSTFLAGS=-A linker_messages' >> "$GITHUB_ENV"
       # --no-fail-fast so one crate's failure does not hide the rest of the matrix.
