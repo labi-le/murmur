@@ -187,7 +187,9 @@ struct ConnData {
     state_begin: u32,
     last_incoming: u32,
     last_ping: u32,
-    /// Elapsed ms at the last accepted ACK or peer receive-window advance.
+    /// Elapsed ms at the last accepted ACK, peer receive-window advance, or queued write. A write
+    /// starts the no-progress lease for the output it queued; an idle connection whose window
+    /// drained must not be closed by the age of its last ACK when new output arrives.
     last_progress: u32,
 
     read_buf: Vec<u8>,
@@ -1125,6 +1127,7 @@ impl AsyncWrite for Conn {
                     };
                     data.send_next = data.send_next.wrapping_add(1);
                     data.send_window.push(seg);
+                    data.last_progress = inner.elapsed();
                     inner.signal_write_locked();
                     data.write_progress = end;
                     drop(data);
@@ -1562,6 +1565,27 @@ mod tests {
             conn.inner.mu.lock().state,
             STATE_READY_TO_CLOSE,
             "inbound traffic without progress must not keep queued output alive forever"
+        );
+    }
+
+    /// A long-idle connection keeps the age of its last ACK out of the no-progress lease: the
+    /// first write after the window drained starts a fresh lease, so a ping-alive peer is not
+    /// closed the moment new output arrives.
+    #[tokio::test(start_paused = true)]
+    async fn a_write_after_a_long_idle_stretch_starts_a_fresh_lease() {
+        let mut conn = test_conn(Config::default());
+
+        tokio::time::advance(Duration::from_secs(301)).await;
+        let now = conn.inner.elapsed();
+        conn.inner.mu.lock().last_incoming = now; // pings kept the connection alive while idle
+        assert_eq!(conn.write(b"pending").await.expect("queue one segment"), 7);
+
+        conn.flush().await;
+
+        assert_eq!(
+            conn.inner.mu.lock().state,
+            STATE_ACTIVE,
+            "a fresh write must not inherit the age of the last acknowledged segment"
         );
     }
 
