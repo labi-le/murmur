@@ -667,6 +667,8 @@ struct RequestClientSession {
     /// the server's `max_write_duration`, so letting the poll loop outrun that turns every
     /// retransmitted KCP segment into another request and starves a loaded peer.
     poll_permits: Arc<tokio::sync::Semaphore>,
+    /// How long one request may live, round trip and body together, before its permit returns.
+    request_lifetime: Duration,
 }
 
 impl RequestClientSession {
@@ -720,6 +722,7 @@ fn new_request_client_session(
     max_request_size: i64,
     max_write_delay: i64,
     max_simultaneous_write_connection: i64,
+    max_write_duration_ms: i64,
     rt: Arc<dyn RoundTripper>,
 ) -> anyhow::Result<Arc<RequestClientSession>> {
     let mut session_id = vec![0u8; 16];
@@ -742,6 +745,7 @@ fn new_request_client_session(
         read_future: Mutex::new(None),
         write_future: Mutex::new(None),
         poll_permits: Arc::new(tokio::sync::Semaphore::new(in_flight_limit(max_simultaneous_write_connection))),
+        request_lifetime: request_lifetime(max_write_duration_ms),
     });
     tokio::spawn(keep_running(Arc::clone(&session), writer_rx));
     Ok(session)
@@ -786,6 +790,20 @@ fn in_flight_limit(max_simultaneous_write_connection: i64) -> usize {
         return DEFAULT_IN_FLIGHT;
     }
     usize::try_from(max_simultaneous_write_connection).unwrap_or(usize::MAX).min(tokio::sync::Semaphore::MAX_PERMITS)
+}
+
+/// Floor for [`request_lifetime`]: a request that outlives this is on a black-holed path.
+const MIN_REQUEST_LIFETIME: Duration = Duration::from_secs(60);
+/// Ceiling for [`request_lifetime`], so an absurd config value cannot overflow the timer deadline.
+const MAX_REQUEST_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// How long one request may live before its permit returns. The server holds a response for at
+/// most its `max_write_duration`; doubling it leaves a slow peer room to answer, while a path that
+/// blackholes the response cannot pin a permit - and through it the flush loop that reaps a dead
+/// session - forever.
+fn request_lifetime(max_write_duration_ms: i64) -> Duration {
+    let hold = Duration::from_millis(u64::try_from(max_write_duration_ms.max(0)).unwrap_or(0));
+    hold.saturating_mul(2).max(MIN_REQUEST_LIFETIME).min(MAX_REQUEST_LIFETIME)
 }
 
 async fn run_once(
@@ -837,6 +855,12 @@ async fn run_once(
 }
 
 async fn session_round_trip(session: &Arc<RequestClientSession>, body: Vec<u8>) {
+    // The permit lives until this returns: a peer that blackholes the response body must not pin
+    // the poll loop, and through it the flush loop and the transport's dead-session reaper.
+    let _ = tokio::time::timeout(session.request_lifetime, session_round_trip_inner(session, body)).await;
+}
+
+async fn session_round_trip_inner(session: &Arc<RequestClientSession>, body: Vec<u8>) {
     let Ok(uri) = session.url.parse::<hyper::Uri>() else { return };
     let Some(authority) = uri.authority().cloned() else { return };
     let Ok(req) = Request::builder()
@@ -1102,6 +1126,7 @@ impl Client {
             self.cfg.max_request_size,
             self.cfg.max_write_delay,
             self.cfg.max_simultaneous_write_connection,
+            self.cfg.max_write_duration_ms,
             Arc::clone(&self.rt),
         )
     }
@@ -1956,6 +1981,7 @@ mod tests {
             read_future: Mutex::new(None),
             write_future: Mutex::new(None),
             poll_permits: Arc::new(tokio::sync::Semaphore::new(in_flight_limit(0))),
+            request_lifetime: request_lifetime(0),
         });
 
         let mut next_write = None;
@@ -2016,6 +2042,94 @@ mod tests {
         assert_eq!(in_flight_limit(-1), DEFAULT_IN_FLIGHT);
     }
 
+    /// The request deadline floors at a usable minimum and caps an absurd config value instead of
+    /// building a timer deadline that could overflow.
+    #[test]
+    fn a_request_lifetime_is_floored_and_capped() {
+        assert_eq!(request_lifetime(0), MIN_REQUEST_LIFETIME);
+        assert_eq!(request_lifetime(1_000), MIN_REQUEST_LIFETIME);
+        assert_eq!(request_lifetime(13 * 60 * 60 * 1000), MAX_REQUEST_LIFETIME);
+        assert_eq!(request_lifetime(i64::MAX), MAX_REQUEST_LIFETIME);
+    }
+
+    /// A request whose peer never answers must return its permit at the request deadline. The poll
+    /// loop then keeps draining, so the transport's idle reaper can still close a dead session.
+    #[tokio::test(start_paused = true)]
+    async fn a_hung_request_releases_its_permit() {
+        struct Hung {
+            calls: Arc<AtomicUsize>,
+        }
+
+        impl force_close::RoundTripper for Hung {}
+
+        #[async_trait]
+        impl RoundTripper for Hung {
+            async fn round_trip(
+                &self,
+                _ctx: CancellationToken,
+                _req: Request<Full<Bytes>>,
+            ) -> anyhow::Result<RoundTripResult> {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                std::future::pending::<anyhow::Result<RoundTripResult>>().await
+            }
+        }
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let ctx = CancellationToken::new();
+        let (writer_tx, mut writer_rx) = mpsc::channel::<Vec<u8>>(8);
+        let (reader_tx, reader_rx) = mpsc::channel::<Vec<u8>>(1);
+        let session = Arc::new(RequestClientSession {
+            ctx: ctx.child_token(),
+            session_id: vec![0u8; 16],
+            rt: Arc::new(Hung { calls: Arc::clone(&calls) }),
+            url: "https://127.0.0.1:1/mekya".to_owned(),
+            current_polling_interval: 1,
+            max_request_size: 96000,
+            max_write_delay: 1,
+            writer_tx,
+            reader_tx,
+            reader_rx: tokio::sync::Mutex::new(reader_rx),
+            deadlines: new_pipe_deadlines(),
+            addr: RwLock::new(AddrState { local: None, remote: None }),
+            read_future: Mutex::new(None),
+            write_future: Mutex::new(None),
+            poll_permits: Arc::new(tokio::sync::Semaphore::new(1)),
+            request_lifetime: request_lifetime(0),
+        });
+
+        let mut next_write = None;
+        run_once(&session, &mut writer_rx, &mut next_write).await;
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while calls.load(Ordering::SeqCst) < 1 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the first request must start");
+
+        let mut next_write = None;
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), run_once(&session, &mut writer_rx, &mut next_write))
+                .await
+                .is_err(),
+            "the poll loop must wait while the permit is held"
+        );
+
+        tokio::time::advance(request_lifetime(0) + Duration::from_secs(1)).await;
+        let mut next_write = None;
+        tokio::time::timeout(Duration::from_secs(1), run_once(&session, &mut writer_rx, &mut next_write))
+            .await
+            .expect("the request deadline must return the permit");
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while calls.load(Ordering::SeqCst) < 2 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the next request must start once the hung one is abandoned");
+        session.ctx.cancel();
+    }
+
     /// A response body that never completes and a server that never closes the connection stand
     /// in for the real mekya server holding a response open for `max_write_duration_ms`.
     /// `session_round_trip`'s body read must still return
@@ -2069,6 +2183,7 @@ mod tests {
             read_future: Mutex::new(None),
             write_future: Mutex::new(None),
             poll_permits: Arc::new(tokio::sync::Semaphore::new(in_flight_limit(0))),
+            request_lifetime: request_lifetime(0),
         });
 
         let handle = tokio::spawn({
@@ -2136,6 +2251,7 @@ mod tests {
             read_future: Mutex::new(None),
             write_future: Mutex::new(None),
             poll_permits: Arc::new(tokio::sync::Semaphore::new(in_flight_limit(0))),
+            request_lifetime: request_lifetime(0),
         });
 
         let handle = tokio::spawn({
