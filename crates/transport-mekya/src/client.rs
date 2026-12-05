@@ -231,7 +231,7 @@ impl HttpBody for H1IdleGuardBody {
 
 #[async_trait]
 impl RoundTripper for H1Transport {
-    // NOT cancel-safe: the request borrows a locked send half and has already started writing, so a dropped call abandons the request on a connection that cannot be reused safely; the arms that await it drop it only while the connection is being torn down.
+    // NOT cancel-safe: the request borrows a locked send half and has already started writing, so a dropped call abandons the request on a connection that cannot be reused safely; the arms that await it drop it only while the connection is being torn down or when the request deadline (`RequestClientSession::request_lifetime`) expires.
     async fn round_trip(&self, ctx: CancellationToken, req: Request<Full<Bytes>>) -> anyhow::Result<RoundTripResult> {
         let addr = round_trip_addr(req.uri());
         if let Some(mut pooled) = self.take_idle(&addr)
@@ -313,7 +313,7 @@ fn h2_error(err: &hyper::Error) -> Option<&h2::Error> {
 
 #[async_trait]
 impl RoundTripper for H2Transport {
-    // NOT cancel-safe: the request borrows a locked send half and has already started writing, so a dropped call abandons the request on a connection that cannot be reused safely; the arms that await it drop it only while the connection is being torn down.
+    // NOT cancel-safe: the request borrows a locked send half and has already started writing, so a dropped call abandons the request on a connection that cannot be reused safely; the arms that await it drop it only while the connection is being torn down or when the request deadline (`RequestClientSession::request_lifetime`) expires.
     async fn round_trip(&self, ctx: CancellationToken, req: Request<Full<Bytes>>) -> anyhow::Result<RoundTripResult> {
         let addr = round_trip_addr(req.uri());
         let existing = self.conn.lock().clone();
@@ -399,7 +399,7 @@ struct RoundTripperPool {
 
 #[async_trait]
 impl RoundTripper for RoundTripperPool {
-    // NOT cancel-safe: the request borrows a locked send half and has already started writing, so a dropped call abandons the request on a connection that cannot be reused safely; the arms that await it drop it only while the connection is being torn down.
+    // NOT cancel-safe: the request borrows a locked send half and has already started writing, so a dropped call abandons the request on a connection that cannot be reused safely; the arms that await it drop it only while the connection is being torn down or when the request deadline (`RequestClientSession::request_lifetime`) expires.
     async fn round_trip(&self, ctx: CancellationToken, req: Request<Full<Bytes>>) -> anyhow::Result<RoundTripResult> {
         let rt = {
             let mut next = self.next.lock();
@@ -583,7 +583,7 @@ impl AlpnAwareRoundTripper {
 
 #[async_trait]
 impl RoundTripper for AlpnAwareRoundTripper {
-    // NOT cancel-safe: the request borrows a locked send half and has already started writing, so a dropped call abandons the request on a connection that cannot be reused safely; the arms that await it drop it only while the connection is being torn down.
+    // NOT cancel-safe: the request borrows a locked send half and has already started writing, so a dropped call abandons the request on a connection that cannot be reused safely; the arms that await it drop it only while the connection is being torn down or when the request deadline (`RequestClientSession::request_lifetime`) expires.
     async fn round_trip(&self, ctx: CancellationToken, req: Request<Full<Bytes>>) -> anyhow::Result<RoundTripResult> {
         if req.uri().scheme_str() != Some("https") {
             return Err(anyhow!("mekya: unsupported url scheme {:?}", req.uri().scheme_str().unwrap_or_default()));
@@ -854,12 +854,17 @@ async fn run_once(
     });
 }
 
+// NOT cancel-safe: the inner request borrows a send half that has already started writing, so
+// dropping this future abandons that request on a connection it cannot reuse safely; the timeout
+// below relies on exactly that to return the poll permit when the peer stops answering.
 async fn session_round_trip(session: &Arc<RequestClientSession>, body: Vec<u8>) {
     // The permit lives until this returns: a peer that blackholes the response body must not pin
     // the poll loop, and through it the flush loop and the transport's dead-session reaper.
     let _ = tokio::time::timeout(session.request_lifetime, session_round_trip_inner(session, body)).await;
 }
 
+// NOT cancel-safe: a dropped call abandons the request and its response body read; only the
+// request deadline above and a closing session drop it.
 async fn session_round_trip_inner(session: &Arc<RequestClientSession>, body: Vec<u8>) {
     let Ok(uri) = session.url.parse::<hyper::Uri>() else { return };
     let Some(authority) = uri.authority().cloned() else { return };
