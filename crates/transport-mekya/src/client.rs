@@ -779,12 +779,13 @@ const DEFAULT_IN_FLIGHT: usize = 2;
 /// segment becomes another request and starves a loaded peer. A configured
 /// `max_simultaneous_write_connection` sets the bound; zero (the default) keeps two. The value
 /// comes straight from user config, so it is clamped to what `Semaphore::new` accepts instead of
-/// panicking a 32-bit router on an "unlimited" value.
+/// panicking a 32-bit router on an "unlimited" value, and a value too large for that target's
+/// `usize` stays "unbounded" instead of falling back to the default two.
 fn in_flight_limit(max_simultaneous_write_connection: i64) -> usize {
-    match usize::try_from(max_simultaneous_write_connection) {
-        Ok(limit) if limit > 0 => limit.min(tokio::sync::Semaphore::MAX_PERMITS),
-        _ => DEFAULT_IN_FLIGHT,
+    if max_simultaneous_write_connection <= 0 {
+        return DEFAULT_IN_FLIGHT;
     }
+    usize::try_from(max_simultaneous_write_connection).unwrap_or(usize::MAX).min(tokio::sync::Semaphore::MAX_PERMITS)
 }
 
 async fn run_once(
@@ -2001,11 +2002,12 @@ mod tests {
     }
 
     /// The bound comes straight from user config, so an "unlimited" value must be clamped to what
-    /// the semaphore accepts instead of panicking session creation on a 32-bit build.
+    /// the semaphore accepts instead of panicking session creation on a 32-bit build - and it must
+    /// stay unbounded there rather than falling back to the default two.
     #[test]
     fn an_unbounded_in_flight_limit_is_clamped_instead_of_panicking() {
         let max = tokio::sync::Semaphore::MAX_PERMITS;
-        assert_eq!(in_flight_limit(i64::MAX), max);
+        assert_eq!(in_flight_limit(i64::MAX), max, "a value past usize on a 32-bit target must clamp, not default");
         assert_eq!(
             in_flight_limit(i64::from(i32::MAX)),
             usize::try_from(i32::MAX).expect("i32 fits in usize").min(max)
