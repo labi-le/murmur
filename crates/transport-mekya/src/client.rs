@@ -667,6 +667,10 @@ struct RequestClientSession {
     /// the server's `max_write_duration`, so letting the poll loop outrun that turns every
     /// retransmitted KCP segment into another request and starves a loaded peer.
     poll_permits: Arc<tokio::sync::Semaphore>,
+    /// Permits an empty poll (no upstream data) must leave free. One request is reserved for the
+    /// write direction whenever more than one poll is allowed; with a single permit the read and
+    /// write sides have to share it.
+    write_reserve: usize,
     /// How long one request may live, round trip and body together, before its permit returns.
     request_lifetime: Duration,
 }
@@ -729,6 +733,7 @@ fn new_request_client_session(
     OsRng.try_fill_bytes(&mut session_id).map_err(|err| anyhow!("{err}"))?;
     let (writer_tx, writer_rx) = mpsc::channel(256);
     let (reader_tx, reader_rx) = mpsc::channel(256);
+    let poll_limit = in_flight_limit(max_simultaneous_write_connection);
     let session = Arc::new(RequestClientSession {
         ctx: ctx.child_token(),
         session_id,
@@ -744,7 +749,8 @@ fn new_request_client_session(
         addr: RwLock::new(AddrState { local: None, remote: None }),
         read_future: Mutex::new(None),
         write_future: Mutex::new(None),
-        poll_permits: Arc::new(tokio::sync::Semaphore::new(in_flight_limit(max_simultaneous_write_connection))),
+        poll_permits: Arc::new(tokio::sync::Semaphore::new(poll_limit)),
+        write_reserve: usize::from(poll_limit > 1),
         request_lifetime: request_lifetime(max_write_duration_ms),
     });
     tokio::spawn(keep_running(Arc::clone(&session), writer_rx));
@@ -843,9 +849,13 @@ async fn run_once(
         }
     }
 
-    // Acquire only once the request is assembled: while a permit is held the loop is waiting on
-    // a response the server can park for `max_write_duration`, so the packets collected here go
-    // out immediately when one frees instead of waiting another polling interval.
+    // A poll with no upstream data only reads, so it may not take the permit reserved for a
+    // request that carries a write; otherwise a steady state of parked empty polls would put
+    // every write behind `max_write_duration`. A request with data waits for a permit, then goes
+    // out immediately.
+    if request_body.is_empty() && session.poll_permits.available_permits() <= session.write_reserve {
+        return;
+    }
     let Ok(permit) = Arc::clone(&session.poll_permits).acquire_owned().await else { return };
     let session = Arc::clone(session);
     tokio::spawn(async move {
@@ -1969,6 +1979,7 @@ mod tests {
         let gate = Arc::new(tokio::sync::Semaphore::new(0));
         let ctx = CancellationToken::new();
         let (writer_tx, mut writer_rx) = mpsc::channel::<Vec<u8>>(8);
+        let write_tx = writer_tx.clone();
         let (reader_tx, reader_rx) = mpsc::channel::<Vec<u8>>(1);
         let session = Arc::new(RequestClientSession {
             ctx: ctx.child_token(),
@@ -1986,6 +1997,7 @@ mod tests {
             read_future: Mutex::new(None),
             write_future: Mutex::new(None),
             poll_permits: Arc::new(tokio::sync::Semaphore::new(in_flight_limit(0))),
+            write_reserve: 1,
             request_lifetime: request_lifetime(0),
         });
 
@@ -1999,6 +2011,13 @@ mod tests {
         .await
         .expect("the first request must start");
 
+        // An empty poll may not take the permit reserved for the write direction.
+        let mut next_write = None;
+        run_once(&session, &mut writer_rx, &mut next_write).await;
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "an empty poll must leave a permit for a write");
+
+        // A request carrying data uses the reserved permit immediately.
+        write_tx.send(b"first".to_vec()).await.expect("queue one packet");
         let mut next_write = None;
         run_once(&session, &mut writer_rx, &mut next_write).await;
         tokio::time::timeout(Duration::from_secs(1), async {
@@ -2007,8 +2026,10 @@ mod tests {
             }
         })
         .await
-        .expect("the second request must start while the first is parked");
+        .expect("a data request must start while an empty poll is parked");
 
+        // Both permits are now held; another write waits for one to finish.
+        write_tx.send(b"second".to_vec()).await.expect("queue another packet");
         let mut next_write = None;
         assert!(
             tokio::time::timeout(Duration::from_millis(100), run_once(&session, &mut writer_rx, &mut next_write))
@@ -2019,6 +2040,7 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 2, "only the configured number of responses may be open");
 
         gate.add_permits(2);
+        write_tx.send(b"third".to_vec()).await.expect("queue a packet for the next request");
         tokio::time::timeout(Duration::from_secs(1), run_once(&session, &mut writer_rx, &mut next_write))
             .await
             .expect("a finished response must free its permit");
@@ -2082,6 +2104,7 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let ctx = CancellationToken::new();
         let (writer_tx, mut writer_rx) = mpsc::channel::<Vec<u8>>(8);
+        let write_tx = writer_tx.clone();
         let (reader_tx, reader_rx) = mpsc::channel::<Vec<u8>>(1);
         let session = Arc::new(RequestClientSession {
             ctx: ctx.child_token(),
@@ -2099,6 +2122,7 @@ mod tests {
             read_future: Mutex::new(None),
             write_future: Mutex::new(None),
             poll_permits: Arc::new(tokio::sync::Semaphore::new(1)),
+            write_reserve: 0,
             request_lifetime: request_lifetime(0),
         });
 
@@ -2112,6 +2136,8 @@ mod tests {
         .await
         .expect("the first request must start");
 
+        // A data-carrying request waits for the only permit.
+        write_tx.send(b"blocked".to_vec()).await.expect("queue one packet");
         let mut next_write = None;
         assert!(
             tokio::time::timeout(Duration::from_secs(1), run_once(&session, &mut writer_rx, &mut next_write))
@@ -2121,6 +2147,7 @@ mod tests {
         );
 
         tokio::time::advance(request_lifetime(0) + Duration::from_secs(1)).await;
+        write_tx.send(b"next".to_vec()).await.expect("queue a packet for the next request");
         let mut next_write = None;
         tokio::time::timeout(Duration::from_secs(1), run_once(&session, &mut writer_rx, &mut next_write))
             .await
@@ -2188,6 +2215,7 @@ mod tests {
             read_future: Mutex::new(None),
             write_future: Mutex::new(None),
             poll_permits: Arc::new(tokio::sync::Semaphore::new(in_flight_limit(0))),
+            write_reserve: 1,
             request_lifetime: request_lifetime(0),
         });
 
@@ -2256,6 +2284,7 @@ mod tests {
             read_future: Mutex::new(None),
             write_future: Mutex::new(None),
             poll_permits: Arc::new(tokio::sync::Semaphore::new(in_flight_limit(0))),
+            write_reserve: 1,
             request_lifetime: request_lifetime(0),
         });
 
