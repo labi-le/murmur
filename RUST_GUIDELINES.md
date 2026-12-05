@@ -2813,9 +2813,10 @@ followed by `cargo check --workspace --all-targets --locked --keep-going`),
 `machete` (`cargo-machete`). No job carries an `-A` neutralizer. The
 workflow-level env sets `CARGO_BUILD_WARNINGS: deny`, so rustc warnings fail
 the build for local packages without the cache bust that `RUSTFLAGS` costs.
-Two things to keep straight: the jobs track `stable` rather than the declared
-floor, so they prove the workspace builds on a current toolchain but re-check
-nothing about the `rust-version = "1.97"` claim (Version Policy below); and
+Two things to keep straight: the jobs pin `1.97.1`, the same toolchain the dev
+shell provides and a patch release of the `rust-version = "1.97"` floor, so
+they prove the workspace builds on the MSRV rather than a newer stable (Version
+Policy below); and
 `make act-test` drives the same job locally through `act`, with `-W` pointing at
 `rust/.github/workflows/test.yml` -- the file `release.yml` sits beside. The
 workflow triggers on a push to `main`, any pull request, and
@@ -2962,9 +2963,8 @@ run on the shared host `pc` through `tools/cargo-slot`, inside the `flake.nix`
 dev shell pinned by `flake.lock`: `rustc 1.97.1` / `cargo 1.97.0`. Upstream
 stable is 1.98, newer than the host, so "it is stable" and "this workspace can
 use it" are different questions, and only the second one matters here. There is
-no `rust-toolchain.toml` pin, and CI (`rust/.github/workflows/test.yml`) tracks
-`stable` rather than this floor, so neither the host nor a green CI run is
-evidence about the MSRV.
+no `rust-toolchain.toml` pin, but CI (`rust/.github/workflows/test.yml`) pins
+`1.97.1` like the host, so a green CI run is evidence about the MSRV too.
 
 **The rule.** An API or language feature stabilised *after* 1.97 may only be
 used in the change that raises `rust-version` alongside it. The `(Rust 1.98+)`
