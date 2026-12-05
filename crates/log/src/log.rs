@@ -157,7 +157,7 @@ pub fn enabled(log_level: LogLevel) -> bool {
 static SUBSCRIBERS: AtomicUsize = AtomicUsize::new(0);
 
 fn release_subscriber() {
-    let _ = SUBSCRIBERS.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| Some(count.saturating_sub(1)));
+    let _ = SUBSCRIBERS.try_update(Ordering::SeqCst, Ordering::SeqCst, |count| Some(count.saturating_sub(1)));
 }
 
 #[cfg(test)]

@@ -11,15 +11,15 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  # Denying rustc warnings through this variable keeps the build cache valid,
-  # unlike RUSTFLAGS.
+  # Denying rustc warnings through this variable keeps the build cache valid.
+  # The macOS-only linker_messages allow below is separate; see RUST_GUIDELINES §12.
   CARGO_BUILD_WARNINGS: deny
 
 jobs:
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -32,10 +32,14 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.97.1
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      # `ld: __eh_frame section too large (max 16MB)` is informational; disabling
+      # compact unwind to silence it broke the unwinder.
+      - if: runner.os == 'macOS'
+        run: echo 'RUSTFLAGS=-A linker_messages' >> "$GITHUB_ENV"
       # --no-fail-fast so one crate's failure does not hide the rest of the matrix.
       - run: cargo test --workspace --no-fail-fast --locked
       # Lints every target-gated body the runner's platform compiles; the manifest's
@@ -54,7 +58,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.ref }}
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.97.1
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2

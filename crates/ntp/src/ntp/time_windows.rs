@@ -16,7 +16,8 @@ struct SystemTime {
 }
 
 #[link(name = "kernel32")]
-extern "system" {
+#[allow(unsafe_code)]
+unsafe extern "system" {
     fn SetSystemTime(st: *const SystemTime) -> i32;
     #[link_name = "GetLastError"]
     fn get_last_error() -> u32;
