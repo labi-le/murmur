@@ -364,13 +364,17 @@ pub(crate) fn new_ws_stream_conn(conn: Box<dyn Stream>, state: State) -> Box<dyn
 
 #[cfg(test)]
 mod tests {
+    use std::io;
+    use std::net::SocketAddr;
+    use std::pin::Pin;
     use std::sync::Arc;
+    use std::task::{Context, Poll};
     use std::time::Duration;
 
     use base64::Engine as _;
     use base64::engine::general_purpose::STANDARD;
     use rand::RngCore;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
     use tokio::net::{TcpListener, TcpStream};
 
     use murmur_common::shared_conn::SharedConn;
@@ -679,19 +683,53 @@ mod tests {
         }
     }
 
+    /// One end of an in-memory pipe, presented as a [`Stream`] so the close path sees the surface
+    /// a socket would. Its fixed capacity is the point: a socket's kernel buffers can take the
+    /// whole payload (Windows loopback does, which is how the windows-latest job failed here), so
+    /// the peer stops being stalled and the close-time deadline has nothing left to tear.
+    struct PipeStream(tokio::io::DuplexStream);
+
+    impl AsyncRead for PipeStream {
+        fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.get_mut().0).poll_read(cx, buf)
+        }
+    }
+
+    impl AsyncWrite for PipeStream {
+        fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+            Pin::new(&mut self.get_mut().0).poll_write(cx, buf)
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.get_mut().0).poll_flush(cx)
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.get_mut().0).poll_shutdown(cx)
+        }
+    }
+
+    impl Stream for PipeStream {
+        fn local_addr(&self) -> io::Result<SocketAddr> {
+            Ok(SocketAddr::from(([127, 0, 0, 1], 0)))
+        }
+
+        fn peer_addr(&self) -> io::Result<SocketAddr> {
+            Ok(SocketAddr::from(([127, 0, 0, 1], 1)))
+        }
+    }
+
     /// Regression test for the review-of-410dbcba P2: when the close-time deadline tears an
     /// accepted frame write because the peer is stalled, close must not follow the torn frame
     /// with a close frame, which the peer would read as payload once it drains.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn close_after_a_torn_write_sends_no_foreign_bytes() {
         const FILL: u8 = 0xAB;
-        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind loopback listener");
-        let addr = listener.local_addr().expect("listener addr");
+        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
 
         let server = tokio::spawn(async move {
-            let (raw, _) = listener.accept().await.expect("accept test connection");
             tokio::time::sleep(Duration::from_secs(8)).await;
-            let conn: Box<dyn Stream> = Box::new(raw);
+            let conn: Box<dyn Stream> = Box::new(PipeStream(server_io));
             let mut ws_conn = new_ws_stream_conn(conn, STATE_SERVER_SIDE);
             let mut received = Vec::new();
             let mut chunk = [0u8; 64 * 1024];
@@ -704,8 +742,7 @@ mod tests {
             received
         });
 
-        let raw = TcpStream::connect(addr).await.expect("connect to test listener");
-        let conn: Box<dyn Stream> = Box::new(raw);
+        let conn: Box<dyn Stream> = Box::new(PipeStream(client_io));
         let mut ws_conn = new_ws_stream_conn(conn, STATE_CLIENT_SIDE);
         let huge = vec![FILL; 32 * 1024 * 1024];
         ws_conn.write_all(&huge).await.expect("the write is accepted");
