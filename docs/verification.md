@@ -108,13 +108,10 @@ and `test` (`cargo test --workspace --no-fail-fast --locked`) on `ubuntu-latest`
 and `windows-latest`. The lint, format and supply-chain jobs run once, on Linux: the source tree is
 identical on all three, so repeating them would only print the same finding three times.
 
-`.github/workflows/pr-review.yml` runs `tools/pr_review.py` on pull-request `opened`, `synchronize`,
-`reopened` and `ready_for_review` events (and on `workflow_dispatch` with a `pr` input). It checks
-out the repository's default branch so untrusted pull-request code never runs with `REVIEWER_TOKEN`
-in scope, loads `AGENTS.md` plus matching `docs/*.md` guides into the prompt, exposes a bounded
-read-only `read_file` tool over the base checkout, and submits `APPROVE` or `REQUEST_CHANGES` under
-the account owning `REVIEWER_TOKEN` via `REVIEWER_LLM_API_KEY` (model `PR_REVIEW_MODEL`, defaulting
-to `gemini-4-argon`). Offline tests live in `tools/test_pr_review.py`.
+Pull requests are reviewed outside this repository: the host service at `review.labile.cc`
+receives the repository's `pull_request` webhook, checks out the pull request, and submits the
+review as the reviewer account. Nothing under `.github/workflows/` runs a reviewer, and the old
+in-repo `tools/pr_review.py` and its tests were removed with this change.
 
 The release workflow is `rust/.github/workflows/release.yml`. It runs on a push of a `v*` tag and
 on `workflow_dispatch`; a `guard-tag` job fails the run when the tag disagrees with the version in
