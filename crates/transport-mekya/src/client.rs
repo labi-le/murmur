@@ -346,14 +346,18 @@ impl RoundTripper for H2Transport {
                     Err(err) => {
                         // Only two stream failures are retried on a fresh connection: an
                         // unprocessed-stream `GOAWAY` and a peer `RST_STREAM(PROTOCOL_ERROR)`.
-                        // Every other stream failure - including one that happens to race with
-                        // `sender.is_closed()` flipping true, e.g. a processed-then-closed
-                        // `GOAWAY` or a dead connection discovered by this very request - must
-                        // surface to the caller rather than silently redialing.
-                        let should_evict = h2_error(&err).is_some_and(|e| {
-                            (e.is_go_away() && e.is_remote())
-                                || (e.is_reset() && e.is_remote() && e.reason() == Some(h2::Reason::PROTOCOL_ERROR))
-                        });
+                        // A canceled request means the connection's dispatch task is gone, so
+                        // the pooled sender can never serve another request: evict it instead
+                        // of returning the same error to every later call. Every other stream
+                        // failure - including one that happens to race with `sender.is_closed()`
+                        // flipping true, e.g. a processed-then-closed `GOAWAY` or a dead
+                        // connection discovered by this very request - must surface to the
+                        // caller rather than silently redialing.
+                        let should_evict = err.is_canceled()
+                            || h2_error(&err).is_some_and(|e| {
+                                (e.is_go_away() && e.is_remote())
+                                    || (e.is_reset() && e.is_remote() && e.reason() == Some(h2::Reason::PROTOCOL_ERROR))
+                            });
                         if !should_evict {
                             return Err(err.into());
                         }
@@ -659,6 +663,10 @@ struct RequestClientSession {
     addr: RwLock<AddrState>,
     read_future: Mutex<Option<ReadFuture>>,
     write_future: Mutex<Option<WriteFuture>>,
+    /// Limits how many requests this session keeps open at once. Each response can be held for
+    /// the server's `max_write_duration`, so letting the poll loop outrun that turns every
+    /// retransmitted KCP segment into another request and starves a loaded peer.
+    poll_permits: Arc<tokio::sync::Semaphore>,
 }
 
 impl RequestClientSession {
@@ -711,6 +719,7 @@ fn new_request_client_session(
     current_polling_interval: i64,
     max_request_size: i64,
     max_write_delay: i64,
+    max_simultaneous_write_connection: i64,
     rt: Arc<dyn RoundTripper>,
 ) -> anyhow::Result<Arc<RequestClientSession>> {
     let mut session_id = vec![0u8; 16];
@@ -732,6 +741,7 @@ fn new_request_client_session(
         addr: RwLock::new(AddrState { local: None, remote: None }),
         read_future: Mutex::new(None),
         write_future: Mutex::new(None),
+        poll_permits: Arc::new(tokio::sync::Semaphore::new(in_flight_limit(max_simultaneous_write_connection))),
     });
     tokio::spawn(keep_running(Arc::clone(&session), writer_rx));
     Ok(session)
@@ -759,11 +769,20 @@ fn write_packet(
     bundle::write_packet_bundle(request_body, packet).is_ok()
 }
 
+/// How many requests a session keeps open at once. The server holds each response for up to
+/// `max_write_duration`, and one poll already receives every packet the server sends; a poll
+/// loop that outruns that turns each retransmitted KCP segment into another request. A configured
+/// `max_simultaneous_write_connection` raises the bound; zero keeps this default.
+fn in_flight_limit(max_simultaneous_write_connection: i64) -> usize {
+    usize::try_from(max_simultaneous_write_connection.max(1)).unwrap_or(1)
+}
+
 async fn run_once(
     session: &Arc<RequestClientSession>,
     writer_rx: &mut mpsc::Receiver<Vec<u8>>,
     next_write: &mut Option<Vec<u8>>,
 ) {
+    let Ok(permit) = Arc::clone(&session.poll_permits).acquire_owned().await else { return };
     let mut request_body = Vec::new();
     let mut seen_packet = false;
     let polling_interval = Duration::from_millis(session.current_polling_interval.max(0).cast_unsigned());
@@ -797,7 +816,10 @@ async fn run_once(
     }
 
     let session = Arc::clone(session);
-    tokio::spawn(async move { session_round_trip(&session, request_body).await });
+    tokio::spawn(async move {
+        let _permit = permit;
+        session_round_trip(&session, request_body).await;
+    });
 }
 
 async fn session_round_trip(session: &Arc<RequestClientSession>, body: Vec<u8>) {
@@ -1065,6 +1087,7 @@ impl Client {
             self.cfg.polling_interval_initial,
             self.cfg.max_request_size,
             self.cfg.max_write_delay,
+            self.cfg.max_simultaneous_write_connection,
             Arc::clone(&self.rt),
         )
     }
@@ -1869,6 +1892,90 @@ mod tests {
         );
     }
 
+    /// A session keeps one request open at a time. Each retransmitted KCP segment used to start
+    /// another request while the server still held the previous response, so a concurrent burst
+    /// multiplied into a backlog the server could not drain inside the KCP session's liveness
+    /// window.
+    #[tokio::test]
+    async fn a_session_keeps_one_request_open_at_a_time() {
+        struct Gated {
+            calls: Arc<AtomicUsize>,
+            gate: Arc<tokio::sync::Semaphore>,
+        }
+
+        impl force_close::RoundTripper for Gated {}
+
+        #[async_trait]
+        impl RoundTripper for Gated {
+            async fn round_trip(
+                &self,
+                _ctx: CancellationToken,
+                _req: Request<Full<Bytes>>,
+            ) -> anyhow::Result<RoundTripResult> {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                let permit = Arc::clone(&self.gate).acquire_owned().await.map_err(|err| anyhow!("{err}"))?;
+                permit.forget();
+                let body = Full::new(Bytes::new()).map_err(|never: Infallible| match never {}).boxed();
+                Ok(RoundTripResult { response: Response::new(body), local_addr: None, remote_addr: None })
+            }
+        }
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        let ctx = CancellationToken::new();
+        let (writer_tx, mut writer_rx) = mpsc::channel::<Vec<u8>>(8);
+        let (reader_tx, reader_rx) = mpsc::channel::<Vec<u8>>(1);
+        let session = Arc::new(RequestClientSession {
+            ctx: ctx.child_token(),
+            session_id: vec![0u8; 16],
+            rt: Arc::new(Gated { calls: Arc::clone(&calls), gate: Arc::clone(&gate) }),
+            url: "https://127.0.0.1:1/mekya".to_owned(),
+            current_polling_interval: 1,
+            max_request_size: 96000,
+            max_write_delay: 1,
+            writer_tx,
+            reader_tx,
+            reader_rx: tokio::sync::Mutex::new(reader_rx),
+            deadlines: new_pipe_deadlines(),
+            addr: RwLock::new(AddrState { local: None, remote: None }),
+            read_future: Mutex::new(None),
+            write_future: Mutex::new(None),
+            poll_permits: Arc::new(tokio::sync::Semaphore::new(in_flight_limit(0))),
+        });
+
+        let mut next_write = None;
+        run_once(&session, &mut writer_rx, &mut next_write).await;
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while calls.load(Ordering::SeqCst) == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the first request must start");
+
+        let second = tokio::spawn({
+            let session = Arc::clone(&session);
+            async move {
+                let mut next_write = None;
+                run_once(&session, &mut writer_rx, &mut next_write).await;
+            }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "a second request must wait for the first to finish");
+        assert!(!second.is_finished(), "the poll loop must not run ahead of the open request");
+
+        gate.add_permits(2);
+        tokio::time::timeout(Duration::from_secs(1), second).await.expect("the poll loop must resume").expect("task");
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while calls.load(Ordering::SeqCst) < 2 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the next request must start once the first finishes");
+        session.ctx.cancel();
+    }
+
     /// A response body that never completes and a server that never closes the connection stand
     /// in for the real mekya server holding a response open for `max_write_duration_ms`.
     /// `session_round_trip`'s body read must still return
@@ -1921,6 +2028,7 @@ mod tests {
             addr: RwLock::new(AddrState { local: None, remote: None }),
             read_future: Mutex::new(None),
             write_future: Mutex::new(None),
+            poll_permits: Arc::new(tokio::sync::Semaphore::new(in_flight_limit(0))),
         });
 
         let handle = tokio::spawn({
@@ -1987,6 +2095,7 @@ mod tests {
             addr: RwLock::new(AddrState { local: None, remote: None }),
             read_future: Mutex::new(None),
             write_future: Mutex::new(None),
+            poll_permits: Arc::new(tokio::sync::Semaphore::new(in_flight_limit(0))),
         });
 
         let handle = tokio::spawn({
