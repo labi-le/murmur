@@ -545,7 +545,14 @@ impl Conn {
                 return;
             }
 
-            if data.state == STATE_ACTIVE && current.wrapping_sub(data.last_incoming) >= 30000 {
+            // Only a connection that is quiet in both directions is idle. With segments still
+            // queued the application is actively writing: a slow peer (a loaded CI host, a
+            // small OpenWrt device under a burst) must be allowed to answer, and the write is
+            // retransmitted until it does or the application closes the handle.
+            if data.state == STATE_ACTIVE
+                && data.send_window.is_empty()
+                && current.wrapping_sub(data.last_incoming) >= 30000
+            {
                 self.inner.set_state_locked(&mut data, STATE_READY_TO_CLOSE);
             }
             if data.state == STATE_READY_TO_CLOSE && data.send_window.is_empty() {
@@ -1455,6 +1462,40 @@ mod tests {
         let res = tokio::time::timeout(Duration::from_millis(200), conn.write(&small)).await;
         assert!(res.is_err(), "the next write must block behind the full window, not report unsent bytes");
         assert_eq!(conn.inner.mu.lock().send_window.len(), queued_before);
+    }
+
+    /// A write the peer has not acknowledged is not an idle connection. Closing it 30 s after the
+    /// write made `poll_read` return EOF on a tunnel whose peer was only slow to answer, which is
+    /// what a debug-build CI host (or a small OpenWrt device) does under a concurrent burst.
+    #[tokio::test(start_paused = true)]
+    async fn unacknowledged_output_keeps_the_connection_out_of_the_idle_close() {
+        let mut conn = test_conn(Config::default());
+        assert_eq!(conn.write(b"pending").await.expect("queue one segment"), 7);
+        assert!(!conn.inner.mu.lock().send_window.is_empty(), "the write must still be unacknowledged");
+
+        tokio::time::advance(Duration::from_secs(31)).await;
+        conn.flush().await;
+
+        assert_eq!(
+            conn.inner.mu.lock().state,
+            STATE_ACTIVE,
+            "a connection with unacknowledged output must not be declared idle"
+        );
+    }
+
+    /// The idle close still reaps a connection that is quiet in both directions.
+    #[tokio::test(start_paused = true)]
+    async fn a_connection_quiet_in_both_directions_is_idle_closed() {
+        let conn = test_conn(Config::default());
+
+        tokio::time::advance(Duration::from_secs(31)).await;
+        conn.flush().await;
+
+        assert_eq!(
+            conn.inner.mu.lock().state,
+            STATE_TERMINATING,
+            "a quiet connection must still be reaped by the idle timer"
+        );
     }
 
     /// `current` is `uint32(time.Since(created))`, so a connection past 2^32 milliseconds wraps
