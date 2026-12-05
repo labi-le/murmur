@@ -769,12 +769,20 @@ fn write_packet(
     bundle::write_packet_bundle(request_body, packet).is_ok()
 }
 
+/// Requests a session keeps open when `max_simultaneous_write_connection` is unset.
+const DEFAULT_IN_FLIGHT: usize = 2;
+
 /// How many requests a session keeps open at once. The server holds each response for up to
-/// `max_write_duration`, and one poll already receives every packet the server sends; a poll
-/// loop that outruns that turns each retransmitted KCP segment into another request. A configured
-/// `max_simultaneous_write_connection` raises the bound; zero keeps this default.
+/// `max_write_duration`, so one request is parked reading while the next one carries what the
+/// application wrote in the meantime; with a single request the write side would wait behind
+/// every long poll. A poll loop must still not outrun that bound, or each retransmitted KCP
+/// segment becomes another request and starves a loaded peer. A configured
+/// `max_simultaneous_write_connection` sets the bound; zero (the default) keeps two.
 fn in_flight_limit(max_simultaneous_write_connection: i64) -> usize {
-    usize::try_from(max_simultaneous_write_connection.max(1)).unwrap_or(1)
+    match usize::try_from(max_simultaneous_write_connection) {
+        Ok(limit) if limit > 0 => limit,
+        _ => DEFAULT_IN_FLIGHT,
+    }
 }
 
 async fn run_once(
@@ -782,7 +790,6 @@ async fn run_once(
     writer_rx: &mut mpsc::Receiver<Vec<u8>>,
     next_write: &mut Option<Vec<u8>>,
 ) {
-    let Ok(permit) = Arc::clone(&session.poll_permits).acquire_owned().await else { return };
     let mut request_body = Vec::new();
     let mut seen_packet = false;
     let polling_interval = Duration::from_millis(session.current_polling_interval.max(0).cast_unsigned());
@@ -815,6 +822,10 @@ async fn run_once(
         }
     }
 
+    // Acquire only once the request is assembled: while a permit is held the loop is waiting on
+    // a response the server can park for `max_write_duration`, so the packets collected here go
+    // out immediately when one frees instead of waiting another polling interval.
+    let Ok(permit) = Arc::clone(&session.poll_permits).acquire_owned().await else { return };
     let session = Arc::clone(session);
     tokio::spawn(async move {
         let _permit = permit;
@@ -1892,12 +1903,13 @@ mod tests {
         );
     }
 
-    /// A session keeps one request open at a time. Each retransmitted KCP segment used to start
+    /// A session bounds the requests it keeps open. Each retransmitted KCP segment used to start
     /// another request while the server still held the previous response, so a concurrent burst
     /// multiplied into a backlog the server could not drain inside the KCP session's liveness
-    /// window.
+    /// window. The default keeps two open - one parked reading, one carrying the writes - and the
+    /// poll loop waits instead of starting a third.
     #[tokio::test]
-    async fn a_session_keeps_one_request_open_at_a_time() {
+    async fn a_session_bounds_the_requests_it_keeps_open() {
         struct Gated {
             calls: Arc<AtomicUsize>,
             gate: Arc<tokio::sync::Semaphore>,
@@ -1946,33 +1958,43 @@ mod tests {
         let mut next_write = None;
         run_once(&session, &mut writer_rx, &mut next_write).await;
         tokio::time::timeout(Duration::from_secs(1), async {
-            while calls.load(Ordering::SeqCst) == 0 {
+            while calls.load(Ordering::SeqCst) < 1 {
                 tokio::task::yield_now().await;
             }
         })
         .await
         .expect("the first request must start");
 
-        let second = tokio::spawn({
-            let session = Arc::clone(&session);
-            async move {
-                let mut next_write = None;
-                run_once(&session, &mut writer_rx, &mut next_write).await;
-            }
-        });
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        assert_eq!(calls.load(Ordering::SeqCst), 1, "a second request must wait for the first to finish");
-        assert!(!second.is_finished(), "the poll loop must not run ahead of the open request");
-
-        gate.add_permits(2);
-        tokio::time::timeout(Duration::from_secs(1), second).await.expect("the poll loop must resume").expect("task");
+        let mut next_write = None;
+        run_once(&session, &mut writer_rx, &mut next_write).await;
         tokio::time::timeout(Duration::from_secs(1), async {
             while calls.load(Ordering::SeqCst) < 2 {
                 tokio::task::yield_now().await;
             }
         })
         .await
-        .expect("the next request must start once the first finishes");
+        .expect("the second request must start while the first is parked");
+
+        let mut next_write = None;
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), run_once(&session, &mut writer_rx, &mut next_write))
+                .await
+                .is_err(),
+            "the poll loop must wait instead of opening a third request"
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 2, "only the configured number of responses may be open");
+
+        gate.add_permits(2);
+        tokio::time::timeout(Duration::from_secs(1), run_once(&session, &mut writer_rx, &mut next_write))
+            .await
+            .expect("a finished response must free its permit");
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while calls.load(Ordering::SeqCst) < 3 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the next request must start once a response finishes");
         session.ctx.cancel();
     }
 
