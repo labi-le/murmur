@@ -6,12 +6,14 @@ use super::memory::MemoryInfoStat;
 type Handle = *mut c_void;
 
 #[link(name = "psapi")]
-extern "system" {
+#[allow(unsafe_code)]
+unsafe extern "system" {
     fn GetProcessMemoryInfo(process: Handle, ppsmem_counters: *mut ProcessMemoryCounters, cb: u32) -> i32;
 }
 
 #[link(name = "kernel32")]
-extern "system" {
+#[allow(unsafe_code)]
+unsafe extern "system" {
     fn OpenProcess(dw_desired_access: u32, b_inherit_handle: i32, dw_process_id: u32) -> Handle;
     fn CloseHandle(h_object: Handle) -> i32;
 }
