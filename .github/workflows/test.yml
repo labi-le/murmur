@@ -11,8 +11,8 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  # Denying rustc warnings through this variable keeps the build cache valid,
-  # unlike RUSTFLAGS.
+  # Denying rustc warnings through this variable keeps the build cache valid.
+  # The macOS-only linker_messages allow below is separate; see RUST_GUIDELINES §12.
   CARGO_BUILD_WARNINGS: deny
 
 jobs:

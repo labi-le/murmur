@@ -2810,9 +2810,16 @@ followed by `cargo check --workspace --all-targets --locked --keep-going`),
 `deny` (`EmbarkStudios/cargo-deny-action@v2`), `audit`
 (`rustsec/audit-check@v2`), `test` on `ubuntu-latest` / `macos-latest` /
 `windows-latest` (`cargo test --workspace --no-fail-fast --locked`) and
-`machete` (`cargo-machete`). No job carries an `-A` neutralizer. The
+`machete` (`cargo-machete`). One job carries an `-A` neutralizer, and only for
+a linker diagnostic: the macOS `test` job sets
+`RUSTFLAGS=-A linker_messages` to silence Apple `ld`'s known-benign
+`__eh_frame section too large` message. `linker_messages` is not in the
+`warnings` lint group, so `CARGO_BUILD_WARNINGS` cannot express it (Section
+9); the flag costs that job's build cache and nothing else. No other job
+carries a neutralizer, and no warning-level lint is neutralized anywhere. The
 workflow-level env sets `CARGO_BUILD_WARNINGS: deny`, so rustc warnings fail
-the build for local packages without the cache bust that `RUSTFLAGS` costs.
+the build for local packages without a cache-busting warning flag on every
+job.
 Two things to keep straight: the jobs pin `1.97.1`, the same toolchain the dev
 shell provides and a patch release of the `rust-version = "1.97"` floor, so
 they prove the workspace builds on the MSRV rather than a newer stable (Version
