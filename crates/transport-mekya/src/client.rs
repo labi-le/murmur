@@ -344,11 +344,11 @@ impl RoundTripper for H2Transport {
                         }
                     }
                     Err(err) => {
-                        // Only two stream failures are retried on a fresh connection: an
-                        // unprocessed-stream `GOAWAY` and a peer `RST_STREAM(PROTOCOL_ERROR)`.
-                        // A canceled request means the connection's dispatch task is gone, so
-                        // the pooled sender can never serve another request: evict it instead
-                        // of returning the same error to every later call. Every other stream
+                        // A stream failure is retried once on a fresh connection in three cases:
+                        // a canceled request (the connection's dispatch task is gone, so the
+                        // pooled sender can never serve another request: evict it instead of
+                        // returning the same error to every later call), an unprocessed-stream
+                        // `GOAWAY`, and a peer `RST_STREAM(PROTOCOL_ERROR)`. Every other stream
                         // failure - including one that happens to race with `sender.is_closed()`
                         // flipping true, e.g. a processed-then-closed `GOAWAY` or a dead
                         // connection discovered by this very request - must surface to the
