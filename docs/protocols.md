@@ -44,7 +44,7 @@ and TLS. The client half is implemented as well: `crates/adapter-outbound/src/hy
 the full `realm-opts` block (all 12 fields, including the realm HTTP TLS block), the STUN discovery
 and UDP hole-punch behind the offer-new-realm step, and the exchange equivalent to the reference's
 control-client connect that hands the punched socket to the QUIC session. The filter
-`cargo test -p murmur-adapter-outbound hysteria2` reports 26 passed (16 `hysteria2` + 10
+`cargo test -p murmur-adapter-outbound hysteria2` reports 27 passed (16 `hysteria2` + 11
 `hysteria2_realm`). Two deviations remain from the reference: the punch runs once per adapter client
 build rather than once per QUIC connection attempt, because `murmur-transport-hysteria2`'s
 `ClientOptions` takes a bound packet conn and a fixed server address (the reference re-runs the
