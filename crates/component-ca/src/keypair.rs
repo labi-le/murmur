@@ -464,10 +464,9 @@ mod tests {
         let (certificate, private_key, _) =
             new_random_tls_key_pair(KeyPairType::P256).expect("generate a test key pair");
         // The path resolver only accepts the home directory or the configured safe paths, so a
-        // `/tmp` fixture would be rejected before the watcher is built.
-        let home = std::env::var("HOME").expect("HOME is set for the test");
-        let directory =
-            Path::new(&home).join(".config").join("murmur").join(format!("key-pair-shared-{}", std::process::id()));
+        // `/tmp` fixture would be rejected before the watcher is built. `PATH.home_dir()` is the
+        // resolver's own answer: `HOME` is unset on Windows runners, which resolve `USERPROFILE`.
+        let directory = Path::new(&PATH.home_dir()).join(format!("key-pair-shared-{}", std::process::id()));
         std::fs::create_dir_all(&directory).expect("create the temporary directory");
         let certificate_path = directory.join("certificate.pem");
         let private_key_path = directory.join("private-key.pem");
