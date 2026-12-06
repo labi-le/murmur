@@ -446,8 +446,9 @@ mod tests {
         let compat = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
 
         // macOS refuses a UDP payload above `net.inet.udp.maxdgram` (9216 bytes by default), so
-        // the two larger sizes cannot leave the socket there at all. 8193 still exceeds the
-        // loopback MTU and drives the same pooled-buffer path.
+        // the two larger sizes cannot leave the socket there at all. 8193 still crosses the
+        // 8 KiB receive-buffer boundary that used to truncate packets; the 16 KiB boundary is
+        // not reachable on macOS because no outbound datagram may exceed 9216 bytes.
         let sizes: &[usize] = if cfg!(target_os = "macos") { &[8193] } else { &[8193, 16385, 65000] };
         for &size in sizes {
             let payload = vec![0xa5; size];
