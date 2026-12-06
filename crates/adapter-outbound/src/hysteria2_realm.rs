@@ -532,6 +532,17 @@ impl IpFamily {
         }
     }
 
+    /// The dialer network that binds this family: the `4`/`6` suffix is the family signal
+    /// `listen_family` reads, and Windows and macOS keep `parse_network` at the bare `udp`, so the
+    /// r_addr_port family would otherwise be ignored and both sockets would be dual-stack
+    /// `AF_INET6`, which those platforms refuse to send an IPv4 datagram from.
+    const fn network(self) -> &'static str {
+        match self {
+            Self::V4 => "udp4",
+            Self::V6 => "udp6",
+        }
+    }
+
     fn matches(self, address: IpAddr) -> bool {
         address.is_ipv4() == (self == Self::V4)
     }
@@ -611,7 +622,7 @@ impl RealmClient {
         let mut families = Vec::new();
         let mut errs = Vec::new();
         for family in [IpFamily::V4, IpFamily::V6] {
-            match self.dialer.listen_packet(ctx, "udp", "", Some(family.unspecified())).await {
+            match self.dialer.listen_packet(ctx, family.network(), "", Some(family.unspecified())).await {
                 Ok(datagram) => {
                     let conn: Arc<dyn NetPacketConn> = Arc::new(DatagramAsOldPacketConn(datagram));
                     families.push(FamilyConn { family, conn });
@@ -855,6 +866,10 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod tests {
+    use async_trait::async_trait;
+    use murmur_common_net::io::{Datagram, Stream};
+    use murmur_component::dialer::dialer as component_dialer;
+
     use super::*;
 
     fn punch_metadata(nonce: u8, key: u8) -> PunchMetadata {
@@ -1029,6 +1044,54 @@ mod tests {
         let discovered = discover(&ctx, &conn, &[server_addr]).await.expect("the fake peer answers");
         assert_eq!(discovered.len(), 1, "the noise is ignored");
         assert!(rx.recv().await.is_some());
+    }
+
+    /// A family socket must be bound to its own domain. Without the `udp4`/`udp6` suffix
+    /// `listen_family` falls back to a dual-stack `AF_INET6` socket even for the v4 family, and
+    /// macOS and Windows reject an IPv4 `sendto` from one, so the STUN request never left.
+    #[tokio::test]
+    async fn each_family_socket_is_bound_to_its_own_domain() {
+        struct ComponentDialer(component_dialer::Dialer);
+
+        #[async_trait]
+        impl CDialer for ComponentDialer {
+            async fn dial_context(
+                &self,
+                ctx: &CancellationToken,
+                network: &str,
+                address: &str,
+            ) -> Result<Box<dyn Stream>> {
+                self.0.dial_context(ctx, network, address).await
+            }
+
+            async fn listen_packet(
+                &self,
+                ctx: &CancellationToken,
+                network: &str,
+                address: &str,
+                r_addr_port: Option<SocketAddr>,
+            ) -> Result<Box<dyn Datagram>> {
+                self.0.listen_packet(ctx, network, address, r_addr_port).await
+            }
+        }
+
+        let option = Hysteria2RealmOption {
+            enable: true,
+            server_url: "http://127.0.0.1:1".to_owned(),
+            ..Hysteria2RealmOption::default()
+        };
+        let client = RealmClient::new(&option, Arc::new(ComponentDialer(component_dialer::new_dialer(Vec::new()))))
+            .expect("the realm client builds");
+        let families = client.open_families(&CancellationToken::new()).await.expect("the family sockets bind");
+        assert!(!families.is_empty(), "at least one family socket must bind");
+        for family in families {
+            let local = family.conn.local_addr().expect("a bound family socket has an address");
+            let local = old_addr_to_socket_addr(local.as_ref()).expect("the address is a socket address");
+            match family.family {
+                IpFamily::V4 => assert!(local.is_ipv4(), "the v4 family must bind AF_INET, got {local}"),
+                IpFamily::V6 => assert!(local.is_ipv6(), "the v6 family must bind AF_INET6, got {local}"),
+            }
+        }
     }
 
     fn stun_response(transaction_id: &[u8; STUN_TRANSACTION_ID_SIZE], mapped: SocketAddr) -> Vec<u8> {
