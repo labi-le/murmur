@@ -55,6 +55,10 @@ pub struct Fetcher<V> {
     interval: Duration,
     on_update: Option<Arc<dyn Fn(V) + Send + Sync>>,
     watcher: RwLock<Option<notify::RecommendedWatcher>>,
+    /// Serializes a vehicle read with the snapshot it publishes. Held across the read await, so it
+    /// is a `tokio` mutex; without it, a watcher callback that read an older file can publish it
+    /// after a newer callback has already published, and the provider regresses to stale content.
+    update_lock: tokio::sync::Mutex<()>,
     load_buf_mutex: SyncMutex<()>,
     backoff: Backoff,
 }
@@ -138,6 +142,7 @@ impl<V: Clone + Default + Send + Sync + 'static> Fetcher<V> {
     }
 
     pub async fn update(&self) -> Result<(V, bool)> {
+        let _in_flight = self.update_lock.lock().await;
         let old_hash = *self.hash.read();
         let (buf, hash) = self.vehicle.read(&self.ctx, old_hash).await.inspect_err(|_| self.backoff.add_attempt())?;
         self.load_buf(&buf, hash, self.vehicle.type_() != VehicleType::FILE)
@@ -318,6 +323,7 @@ pub fn new_fetcher<V: Clone + Default + Send + Sync + 'static>(
         updated_at: RwLock::new(None),
         hash: RwLock::new(HashType::default()),
         watcher: RwLock::new(None),
+        update_lock: tokio::sync::Mutex::new(()),
         load_buf_mutex: SyncMutex::new(()),
         backoff: Backoff { factor: 2.0, jitter: false, min: min_backoff, max: interval, ..Backoff::default() },
     })
@@ -480,5 +486,93 @@ mod tests {
         let weak = Arc::downgrade(&fetcher);
         drop(fetcher);
         assert!(weak.upgrade().is_none(), "watcher callback must not own the fetcher that owns it");
+    }
+
+    /// A vehicle whose first read captures the old snapshot and then stalls, the way a watcher
+    /// callback can be preempted between reading the file and publishing it.
+    struct StalledReadVehicle {
+        reads: std::sync::atomic::AtomicUsize,
+        first_read_started: Arc<tokio::sync::Notify>,
+        release_first_read: Arc<tokio::sync::Notify>,
+    }
+
+    #[async_trait::async_trait]
+    impl Vehicle for StalledReadVehicle {
+        async fn read(&self, _ctx: &CancellationToken, _old_hash: HashType) -> Result<(Vec<u8>, HashType)> {
+            if self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                self.first_read_started.notify_one();
+                self.release_first_read.notified().await;
+                Ok((b"42".to_vec(), make_hash(b"42")))
+            } else {
+                Ok((b"99".to_vec(), make_hash(b"99")))
+            }
+        }
+
+        fn write(&self, _buf: &[u8]) -> Result<()> {
+            Ok(())
+        }
+
+        fn path(&self) -> String {
+            "stalled-read-provider".to_owned()
+        }
+
+        fn url(&self) -> String {
+            String::new()
+        }
+
+        fn proxy(&self) -> String {
+            String::new()
+        }
+
+        fn type_(&self) -> VehicleType {
+            VehicleType::FILE
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stale_update_snapshot_is_never_published_after_a_newer_one() {
+        let first_read_started = Arc::new(tokio::sync::Notify::new());
+        let release_first_read = Arc::new(tokio::sync::Notify::new());
+        let published = Arc::new(SyncMutex::new(Vec::new()));
+        let published_for_update = Arc::clone(&published);
+        let fetcher = new_fetcher(
+            "update-order",
+            Duration::ZERO,
+            Arc::new(StalledReadVehicle {
+                reads: std::sync::atomic::AtomicUsize::new(0),
+                first_read_started: Arc::clone(&first_read_started),
+                release_first_read: Arc::clone(&release_first_read),
+            }),
+            None,
+            Arc::new(|buf| Ok(std::str::from_utf8(buf)?.parse::<u32>()?)),
+            Some(Arc::new(move |value| published_for_update.lock().push(value))),
+        );
+
+        let first = tokio::spawn({
+            let fetcher = Arc::clone(&fetcher);
+            async move { fetcher.update().await }
+        });
+        first_read_started.notified().await;
+
+        let second = tokio::spawn({
+            let fetcher = Arc::clone(&fetcher);
+            async move { fetcher.update().await }
+        });
+        let second_published_before_first_finished = tokio::time::timeout(Duration::from_millis(100), async {
+            while published.lock().is_empty() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .is_ok();
+
+        release_first_read.notify_one();
+        first.await.expect("first update task").expect("first update");
+        second.await.expect("second update task").expect("second update");
+        assert!(
+            !second_published_before_first_finished,
+            "a newer update must wait for the read already in flight instead of publishing over it"
+        );
+        assert_eq!(*published.lock(), vec![42, 99], "an older snapshot must never be published after a newer one");
     }
 }
