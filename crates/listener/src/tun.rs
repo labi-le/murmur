@@ -744,7 +744,10 @@ mod tests {
     }
 
     /// The caller always asks for `Meta`, and a non-empty name is returned unchanged rather than
-    /// with an index appended.
+    /// with an index appended. macOS has no renamed `utun` device, so `calculate_interface_name`
+    /// ignores the requested prefix there and the verbatim rule only holds on the other
+    /// platforms.
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn calculate_interface_name_keeps_a_named_prefix_verbatim() {
         assert_eq!(calculate_interface_name(INTERFACE_NAME), "Meta");

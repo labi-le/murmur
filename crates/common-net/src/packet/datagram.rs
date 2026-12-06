@@ -445,7 +445,11 @@ mod tests {
         let legacy = crate::io::DatagramAsOldPacketConn(legacy_socket);
         let compat = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
 
-        for size in [8193, 16385, 65000] {
+        // macOS refuses a UDP payload above `net.inet.udp.maxdgram` (9216 bytes by default), so
+        // the two larger sizes cannot leave the socket there at all. 8193 still exceeds the
+        // loopback MTU and drives the same pooled-buffer path.
+        let sizes: &[usize] = if cfg!(target_os = "macos") { &[8193] } else { &[8193, 16385, 65000] };
+        for &size in sizes {
             let payload = vec![0xa5; size];
             sender.send_to(&payload, generic.local_addr().unwrap()).await.unwrap();
             let (data, put, from, result) =
