@@ -94,43 +94,52 @@ impl<V: Clone + Default + Send + Sync + 'static> Fetcher<V> {
     }
 
     pub async fn initial(self: &Arc<Self>) -> Result<V> {
-        let vehicle_path = self.vehicle.path();
-        if let Ok(metadata) = tokio::fs::metadata(&vehicle_path).await {
-            let mod_time: DateTime<Utc> = metadata.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH).into();
-            let buf = tokio::fs::read(&vehicle_path).await.unwrap_or_default();
-            let result = self.load_buf(&buf, make_hash(&buf), false);
-            *self.updated_at.write() = Some(mod_time);
+        // The snapshot read below and its publish must stay together: a `PUT /providers/{name}`
+        // update (which does not take `CONFIG_OPERATION`) can run while this provider is already in
+        // the live map, and a publish of this older snapshot after that update would regress the
+        // provider until its next file write or refresh. The fallback `update()` at the end takes
+        // the lock itself, so it stays outside this scope.
+        {
+            let _in_flight = self.update_lock.lock().await;
+            let vehicle_path = self.vehicle.path();
+            if let Ok(metadata) = tokio::fs::metadata(&vehicle_path).await {
+                let mod_time: DateTime<Utc> = metadata.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH).into();
+                let buf = tokio::fs::read(&vehicle_path).await.unwrap_or_default();
+                let result = self.load_buf(&buf, make_hash(&buf), false);
+                *self.updated_at.write() = Some(mod_time);
 
-            if let Ok((contents, _)) = result {
-                self.start_pull_loop(since_ns(mod_time) > duration_to_nanos(self.interval))?;
-                return Ok(contents);
+                if let Ok((contents, _)) = result {
+                    self.start_pull_loop(since_ns(mod_time) > duration_to_nanos(self.interval))?;
+                    return Ok(contents);
+                }
             }
-        }
 
-        if let Some(bundle_file) = self.bundle_file.clone() {
-            match bundle_file() {
-                Ok(mut file) => {
-                    let mut buf = Vec::new();
-                    let _ = file.read_to_end(&mut buf);
-                    let mod_time = file.mod_time().ok();
-                    let _ = file.close();
-                    let result = self.load_buf(&buf, make_hash(&buf), true);
-                    *self.updated_at.write() = mod_time;
+            if let Some(bundle_file) = self.bundle_file.clone() {
+                match bundle_file() {
+                    Ok(mut file) => {
+                        let mut buf = Vec::new();
+                        let _ = file.read_to_end(&mut buf);
+                        let mod_time = file.mod_time().ok();
+                        let _ = file.close();
+                        let result = self.load_buf(&buf, make_hash(&buf), true);
+                        *self.updated_at.write() = mod_time;
 
-                    match result {
-                        Ok((contents, _)) => {
-                            infoln!("[Provider] {} extract successful from bundle file", self.name());
-                            let force_update = mod_time.is_none_or(|t| since_ns(t) > duration_to_nanos(self.interval));
-                            self.start_pull_loop(force_update)?;
-                            return Ok(contents);
-                        }
-                        Err(err) => {
-                            warnln!("[Provider] {} read bundle file error: {err}", self.name());
+                        match result {
+                            Ok((contents, _)) => {
+                                infoln!("[Provider] {} extract successful from bundle file", self.name());
+                                let force_update =
+                                    mod_time.is_none_or(|t| since_ns(t) > duration_to_nanos(self.interval));
+                                self.start_pull_loop(force_update)?;
+                                return Ok(contents);
+                            }
+                            Err(err) => {
+                                warnln!("[Provider] {} read bundle file error: {err}", self.name());
+                            }
                         }
                     }
-                }
-                Err(err) => {
-                    warnln!("[Provider] {} read bundle file error: {err}", self.name());
+                    Err(err) => {
+                        warnln!("[Provider] {} read bundle file error: {err}", self.name());
+                    }
                 }
             }
         }
@@ -574,5 +583,130 @@ mod tests {
             "a newer update must wait for the read already in flight instead of publishing over it"
         );
         assert_eq!(*published.lock(), vec![42, 99], "an older snapshot must never be published after a newer one");
+    }
+
+    /// A bundle handle whose first read parks until the test releases it, modelling the window
+    /// between `initial`'s snapshot read and its publish.
+    struct GatedBundleRead {
+        started: Arc<std::sync::atomic::AtomicBool>,
+        released: Arc<std::sync::atomic::AtomicBool>,
+        delivered: bool,
+    }
+
+    impl Read for GatedBundleRead {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            use std::sync::atomic::Ordering;
+
+            if self.delivered {
+                return Ok(0);
+            }
+            self.started.store(true, Ordering::SeqCst);
+            while !self.released.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            self.delivered = true;
+            let payload = b"42";
+            let len = payload.len().min(buf.len());
+            buf[..len].copy_from_slice(&payload[..len]);
+            Ok(len)
+        }
+    }
+
+    impl BundleFileHandle for GatedBundleRead {
+        fn mod_time(&self) -> Result<DateTime<Utc>> {
+            Ok(Utc::now())
+        }
+
+        fn close(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    /// The vehicle a concurrent `update` reads; it always has the fresher snapshot.
+    struct FreshSnapshotVehicle;
+
+    #[async_trait::async_trait]
+    impl Vehicle for FreshSnapshotVehicle {
+        async fn read(&self, _ctx: &CancellationToken, _old_hash: HashType) -> Result<(Vec<u8>, HashType)> {
+            Ok((b"99".to_vec(), make_hash(b"99")))
+        }
+
+        fn write(&self, _buf: &[u8]) -> Result<()> {
+            Ok(())
+        }
+
+        fn path(&self) -> String {
+            "no-such-bundle-provider.txt".to_owned()
+        }
+
+        fn url(&self) -> String {
+            String::new()
+        }
+
+        fn proxy(&self) -> String {
+            String::new()
+        }
+
+        fn type_(&self) -> VehicleType {
+            VehicleType::HTTP
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_initial_snapshot_cannot_overwrite_a_concurrent_update() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let started = Arc::new(AtomicBool::new(false));
+        let released = Arc::new(AtomicBool::new(false));
+        let started_for_bundle = Arc::clone(&started);
+        let released_for_bundle = Arc::clone(&released);
+        let bundle_file: BundleFile = Arc::new(move || {
+            Ok(Box::new(GatedBundleRead {
+                started: Arc::clone(&started_for_bundle),
+                released: Arc::clone(&released_for_bundle),
+                delivered: false,
+            }))
+        });
+
+        let published = Arc::new(SyncMutex::new(Vec::new()));
+        let published_for_update = Arc::clone(&published);
+        let fetcher = new_fetcher(
+            "initial-order",
+            Duration::ZERO,
+            Arc::new(FreshSnapshotVehicle),
+            Some(bundle_file),
+            Arc::new(|buf| Ok(std::str::from_utf8(buf)?.parse::<u32>()?)),
+            Some(Arc::new(move |value| published_for_update.lock().push(value))),
+        );
+
+        let initial = tokio::spawn({
+            let fetcher = Arc::clone(&fetcher);
+            async move { fetcher.initial().await }
+        });
+        while !started.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+
+        let update = tokio::spawn({
+            let fetcher = Arc::clone(&fetcher);
+            async move { fetcher.update().await }
+        });
+        let update_published_first = tokio::time::timeout(Duration::from_millis(50), async {
+            while published.lock().is_empty() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .is_ok();
+        released.store(true, Ordering::SeqCst);
+
+        assert_eq!(initial.await.expect("initial task").expect("initial provider"), 42);
+        update.await.expect("update task").expect("provider update");
+        assert!(!update_published_first, "an update must wait for the initial read already in flight");
+        assert_eq!(
+            *published.lock(),
+            vec![42, 99],
+            "the initial snapshot must be published before the fresher update, never after it"
+        );
     }
 }
