@@ -744,13 +744,15 @@ mod tests {
     }
 
     /// The caller always asks for `Meta`, and a non-empty name is returned unchanged rather than
-    /// with an index appended. macOS has no renamed `utun` device, so `calculate_interface_name`
-    /// ignores the requested prefix there and the verbatim rule only holds on the other
-    /// platforms.
-    #[cfg(not(target_os = "macos"))]
+    /// with an index appended. macOS has no renamed `utun` device, so the same call answers
+    /// `utun` there instead of the requested prefix.
     #[test]
-    fn calculate_interface_name_keeps_a_named_prefix_verbatim() {
-        assert_eq!(calculate_interface_name(INTERFACE_NAME), "Meta");
+    fn calculate_interface_name_keeps_the_prefix_except_on_macos() {
+        if cfg!(target_os = "macos") {
+            assert_eq!(calculate_interface_name(INTERFACE_NAME), "utun");
+        } else {
+            assert_eq!(calculate_interface_name(INTERFACE_NAME), "Meta");
+        }
     }
 
     /// A delay is a real wait: nothing is installed early, the routes are installed once, and a
