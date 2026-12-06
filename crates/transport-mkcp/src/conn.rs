@@ -55,6 +55,15 @@ pub(crate) const STATE_TERMINATING: ConnState = 3;
 pub(crate) const STATE_PEER_TERMINATING: ConnState = 4;
 pub(crate) const STATE_TERMINATED: ConnState = 5;
 
+/// No inbound traffic for this long makes an active connection idle once its output is drained.
+const IDLE_SILENCE_MS: u32 = 30_000;
+/// A peer that stops acknowledging - a vanished client, a black-holed path, a hung peer - leaves
+/// segments in the send window that only an ACK or a peer receive-window advance removes. Pings
+/// can keep the silence timer fresh while the window never drains, so the exemption is bounded by
+/// the last confirmed progress instead: past this the connection is declared dead and the queued
+/// output is released rather than retransmitted forever.
+const NO_PROGRESS_MS: u32 = 300_000;
+
 #[derive(Debug, Clone, Copy)]
 struct AckItem {
     number: u32,
@@ -178,6 +187,10 @@ struct ConnData {
     state_begin: u32,
     last_incoming: u32,
     last_ping: u32,
+    /// Elapsed ms at the last accepted ACK, peer receive-window advance, or the write that found
+    /// the send window empty. Only a write that starts a fresh window restarts the no-progress
+    /// lease: output queued behind older unacknowledged segments must not extend their age.
+    last_progress: u32,
 
     read_buf: Vec<u8>,
     recv_cache: HashMap<u32, DataSegment>,
@@ -383,6 +396,7 @@ pub(crate) fn new_conn(
             state_begin: 0,
             last_incoming: 0,
             last_ping: 0,
+            last_progress: 0,
             read_buf: Vec::new(),
             recv_cache: HashMap::new(),
             recv_next: 0,
@@ -472,14 +486,14 @@ impl Conn {
                         if s.receiving_window > data.remote_recv_win {
                             data.remote_recv_win = s.receiving_window;
                         }
-                        self.inner.process_receiving_next_locked(&mut data, s.receiving_next);
+                        self.inner.process_receiving_next_locked(&mut data, s.receiving_next, current);
                         if s.number_list.is_empty() {
                             continue;
                         }
                         let mut maxack: u32 = 0;
                         let mut maxack_removed = false;
                         for number in &s.number_list {
-                            let removed = self.inner.process_ack_locked(&mut data, *number);
+                            let removed = self.inner.process_ack_locked(&mut data, *number, current);
                             if maxack < *number {
                                 maxack = *number;
                                 maxack_removed = removed;
@@ -509,7 +523,7 @@ impl Conn {
                                 _ => {}
                             }
                         }
-                        self.inner.process_receiving_next_locked(&mut data, s.receiving_next);
+                        self.inner.process_receiving_next_locked(&mut data, s.receiving_next, current);
                         ConnInner::process_sending_next_locked(&mut data, s.sending_next);
                         ConnInner::update_peer_rto_locked(&mut data, s.peer_rto, current);
                         if s.option == SEGMENT_OPTION_CLOSE || s.cmd == COMMAND_TERMINATE {
@@ -545,7 +559,18 @@ impl Conn {
                 return;
             }
 
-            if data.state == STATE_ACTIVE && current.wrapping_sub(data.last_incoming) >= 30000 {
+            // Silence alone does not mean the peer is gone: with segments still queued the
+            // application is actively writing, and a slow peer (a loaded CI host, a small OpenWrt
+            // device under a burst) must be allowed to answer while the write is retransmitted.
+            // A peer that never acknowledges has no other detector, though - pings keep
+            // `last_incoming` fresh while the send window never drains - so queued output is kept
+            // only until the last confirmed progress ages out.
+            let idle = if data.send_window.is_empty() {
+                current.wrapping_sub(data.last_incoming) >= IDLE_SILENCE_MS
+            } else {
+                current.wrapping_sub(data.last_progress) >= NO_PROGRESS_MS
+            };
+            if data.state == STATE_ACTIVE && idle {
                 self.inner.set_state_locked(&mut data, STATE_READY_TO_CLOSE);
             }
             if data.state == STATE_READY_TO_CLOSE && data.send_window.is_empty() {
@@ -690,16 +715,17 @@ impl ConnInner {
         }
     }
 
-    fn process_receiving_next_locked(&self, data: &mut ConnData, next: u32) {
+    fn process_receiving_next_locked(&self, data: &mut ConnData, next: u32, current: u32) {
         let before = data.send_window.len();
         data.send_window.retain(|seg| seg.number >= next);
         Self::find_first_unacked_locked(data);
         if data.send_window.len() != before {
+            data.last_progress = current;
             self.signal_write_locked();
         }
     }
 
-    fn process_ack_locked(&self, data: &mut ConnData, number: u32) -> bool {
+    fn process_ack_locked(&self, data: &mut ConnData, number: u32, current: u32) -> bool {
         if number.wrapping_sub(data.first_unacked) > 0x7fff_ffff || number.wrapping_sub(data.send_next) < 0x7fff_ffff {
             return false;
         }
@@ -710,6 +736,7 @@ impl ConnInner {
             data.total_in_flight_size -= 1;
         }
         data.send_window.remove(index);
+        data.last_progress = current;
         Self::find_first_unacked_locked(data);
         self.signal_write_locked();
         true
@@ -1099,6 +1126,12 @@ impl AsyncWrite for Conn {
                         transmit: 0,
                     };
                     data.send_next = data.send_next.wrapping_add(1);
+                    // Only output that starts a fresh window restarts the no-progress lease;
+                    // refreshing it for every write would let a continuously writing peer hold a
+                    // window whose oldest segment is never acknowledged.
+                    if data.send_window.is_empty() {
+                        data.last_progress = inner.elapsed();
+                    }
                     data.send_window.push(seg);
                     inner.signal_write_locked();
                     data.write_progress = end;
@@ -1455,6 +1488,130 @@ mod tests {
         let res = tokio::time::timeout(Duration::from_millis(200), conn.write(&small)).await;
         assert!(res.is_err(), "the next write must block behind the full window, not report unsent bytes");
         assert_eq!(conn.inner.mu.lock().send_window.len(), queued_before);
+    }
+
+    /// A write the peer has not acknowledged is not an idle connection. Closing it 30 s after the
+    /// write made `poll_read` return EOF on a tunnel whose peer was only slow to answer, which is
+    /// what a debug-build CI host (or a small OpenWrt device) does under a concurrent burst. The
+    /// lease ends eventually; the next test covers that bound.
+    #[tokio::test(start_paused = true)]
+    async fn unacknowledged_output_keeps_the_connection_out_of_the_idle_close() {
+        let mut conn = test_conn(Config::default());
+        assert_eq!(conn.write(b"pending").await.expect("queue one segment"), 7);
+        assert!(!conn.inner.mu.lock().send_window.is_empty(), "the write must still be unacknowledged");
+
+        tokio::time::advance(Duration::from_secs(31)).await;
+        conn.flush().await;
+
+        assert_eq!(
+            conn.inner.mu.lock().state,
+            STATE_ACTIVE,
+            "a connection with unacknowledged output must not be declared idle"
+        );
+    }
+
+    /// The idle close still reaps a connection that is quiet in both directions.
+    #[tokio::test(start_paused = true)]
+    async fn a_connection_quiet_in_both_directions_is_idle_closed() {
+        let conn = test_conn(Config::default());
+
+        tokio::time::advance(Duration::from_secs(31)).await;
+        conn.flush().await;
+
+        assert_eq!(
+            conn.inner.mu.lock().state,
+            STATE_TERMINATING,
+            "a quiet connection must still be reaped by the idle timer"
+        );
+    }
+
+    /// The exemption for unacknowledged output is bounded. A peer that never answers ages out of
+    /// it: the connection is declared close-ready even with segments queued, then terminates, so
+    /// a vanished peer cannot pin the session and its retransmissions forever.
+    #[tokio::test(start_paused = true)]
+    async fn an_unanswered_write_is_released_after_the_bounded_lease() {
+        let mut conn = test_conn(Config::default());
+        assert_eq!(conn.write(b"pending").await.expect("queue one segment"), 7);
+        assert!(!conn.inner.mu.lock().send_window.is_empty(), "the write must still be unacknowledged");
+
+        tokio::time::advance(Duration::from_secs(301)).await;
+        conn.flush().await;
+
+        assert_eq!(
+            conn.inner.mu.lock().state,
+            STATE_READY_TO_CLOSE,
+            "a peer that never acknowledges must not pin the connection in the active state"
+        );
+
+        tokio::time::advance(Duration::from_secs(16)).await;
+        conn.flush().await;
+
+        assert_eq!(
+            conn.inner.mu.lock().state,
+            STATE_TERMINATING,
+            "the queued output must be released once the close state times out"
+        );
+    }
+
+    /// A peer that keeps sending (a ping keeps `last_incoming` fresh) but never moves the send
+    /// window must not pin the connection either: the exemption tracks confirmed progress, not
+    /// mere inbound traffic.
+    #[tokio::test(start_paused = true)]
+    async fn a_chatty_peer_that_never_acknowledges_is_released() {
+        let mut conn = test_conn(Config::default());
+        assert_eq!(conn.write(b"pending").await.expect("queue one segment"), 7);
+
+        tokio::time::advance(Duration::from_secs(301)).await;
+        let now = conn.inner.elapsed();
+        conn.inner.mu.lock().last_incoming = now; // a ping arrived; the ACK never did
+        conn.flush().await;
+
+        assert_eq!(
+            conn.inner.mu.lock().state,
+            STATE_READY_TO_CLOSE,
+            "inbound traffic without progress must not keep queued output alive forever"
+        );
+    }
+
+    /// A long-idle connection keeps the age of its last ACK out of the no-progress lease: the
+    /// first write after the window drained starts a fresh lease, so a ping-alive peer is not
+    /// closed the moment new output arrives.
+    #[tokio::test(start_paused = true)]
+    async fn a_write_after_a_long_idle_stretch_starts_a_fresh_lease() {
+        let mut conn = test_conn(Config::default());
+
+        tokio::time::advance(Duration::from_secs(301)).await;
+        let now = conn.inner.elapsed();
+        conn.inner.mu.lock().last_incoming = now; // pings kept the connection alive while idle
+        assert_eq!(conn.write(b"pending").await.expect("queue one segment"), 7);
+
+        conn.flush().await;
+
+        assert_eq!(
+            conn.inner.mu.lock().state,
+            STATE_ACTIVE,
+            "a fresh write must not inherit the age of the last acknowledged segment"
+        );
+    }
+
+    /// A peer that is never acknowledged ages out even while the application keeps writing: a
+    /// later write must not restart the lease for segments that were queued long ago.
+    #[tokio::test(start_paused = true)]
+    async fn a_continuously_writing_peer_that_never_acks_still_ages_out() {
+        let mut conn = test_conn(Config::default());
+        assert_eq!(conn.write(b"first").await.expect("queue one segment"), 5);
+
+        tokio::time::advance(Duration::from_secs(100)).await;
+        assert_eq!(conn.write(b"second").await.expect("queue another segment"), 6);
+
+        tokio::time::advance(Duration::from_secs(201)).await;
+        conn.flush().await;
+
+        assert_eq!(
+            conn.inner.mu.lock().state,
+            STATE_READY_TO_CLOSE,
+            "output queued behind an unacknowledged segment must not extend its lease"
+        );
     }
 
     /// `current` is `uint32(time.Since(created))`, so a connection past 2^32 milliseconds wraps
