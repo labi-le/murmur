@@ -239,9 +239,19 @@ impl Socks5 {
         let watch_conn = SharedConn::from_boxed(tcp_conn);
         let watch_conn_task = watch_conn.clone();
         let watch_pc = Arc::clone(&pc);
+        // The packet conn's `close` cancels this. Shutting the control conn down does not wake a
+        // pending read on every platform (Windows keeps the overlapped receive pending), and the
+        // SOCKS server never closes its end of the association, so the watch task would outlive
+        // the packet conn otherwise.
+        let watch_cancel = CancellationToken::new();
+        let watch_cancel_task = watch_cancel.clone();
         tokio::spawn(async move {
             let mut reader = watch_conn_task;
-            let _ = tokio::io::copy(&mut reader, &mut tokio::io::sink()).await;
+            let mut sink = tokio::io::sink();
+            tokio::select! {
+                _ = tokio::io::copy(&mut reader, &mut sink) => {}
+                () = watch_cancel_task.cancelled() => {}
+            }
             let _ = reader.close();
             let _ = watch_pc.close();
         });
@@ -251,6 +261,7 @@ impl Socks5 {
             inner: pc,
             remote_addr: std::net::SocketAddr::new(bind_udp_addr.ip, bind_udp_addr.port),
             tcp_conn: watch_conn,
+            watch_cancel,
         });
         Ok(new_packet_conn(socks_pc, this))
     }
@@ -351,6 +362,9 @@ struct Socks5PacketConn {
     inner: Arc<dyn Datagram>,
     remote_addr: std::net::SocketAddr,
     tcp_conn: SharedConn,
+    /// Ends the watch task on `close` without relying on the control conn's shutdown waking its
+    /// pending read, which Windows does not do.
+    watch_cancel: CancellationToken,
 }
 
 #[async_trait]
@@ -388,6 +402,7 @@ impl Datagram for Socks5PacketConn {
     }
 
     fn close(&self) -> io::Result<()> {
+        self.watch_cancel.cancel();
         let _ = self.tcp_conn.close();
         self.inner.close()
     }
@@ -403,10 +418,11 @@ mod socks5_packet_conn_tests {
 
     use super::*;
 
-    /// Regression test for the socks5 UDP watch task leak: closing the packet conn closes the TCP
-    /// conn first, which ends the background copy loop even when the SOCKS server never closes its
-    /// end of the association. `Socks5PacketConn::close` must do the same, or the watch task and
-    /// its TCP connection outlive the packet conn indefinitely.
+    /// Regression test for the socks5 UDP watch task leak: closing the packet conn must end the
+    /// background copy loop even when the SOCKS server never closes its end of the association.
+    /// Shutting the control conn down does not wake a pending read on Windows, so `close` also
+    /// cancels the loop; without either, the watch task and its TCP connection outlive the packet
+    /// conn indefinitely.
     #[tokio::test]
     async fn close_ends_the_watch_task_by_closing_the_tcp_control_conn() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.expect("bind loopback listener");
@@ -421,6 +437,8 @@ mod socks5_packet_conn_tests {
         let tcp_conn: Box<dyn NetConn> = Box::new(client_conn);
         let watch_conn = SharedConn::from_boxed(tcp_conn);
         let watch_conn_task = watch_conn.clone();
+        let watch_cancel = CancellationToken::new();
+        let watch_cancel_task = watch_cancel.clone();
 
         let udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.expect("bind udp socket");
         let pc: Arc<dyn Datagram> = Arc::new(udp);
@@ -430,7 +448,11 @@ mod socks5_packet_conn_tests {
         let done_signal = Arc::clone(&done);
         tokio::spawn(async move {
             let mut reader = watch_conn_task;
-            let _ = tokio::io::copy(&mut reader, &mut tokio::io::sink()).await;
+            let mut sink = tokio::io::sink();
+            tokio::select! {
+                _ = tokio::io::copy(&mut reader, &mut sink) => {}
+                () = watch_cancel_task.cancelled() => {}
+            }
             let _ = reader.close();
             let _ = watch_pc.close();
             done_signal.notify_one();
@@ -440,6 +462,7 @@ mod socks5_packet_conn_tests {
             inner: pc,
             remote_addr: std::net::SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
             tcp_conn: watch_conn,
+            watch_cancel,
         };
 
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -490,6 +513,7 @@ mod socks5_packet_conn_tests {
             inner: Arc::new(SinglePacketDatagram { packet }),
             remote_addr: udp_addr,
             tcp_conn: SharedConn::from_boxed(Box::new(tcp_conn.expect("client connect"))),
+            watch_cancel: CancellationToken::new(),
         };
 
         let mut buf = [0u8; 64];
