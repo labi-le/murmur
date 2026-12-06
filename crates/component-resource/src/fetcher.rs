@@ -241,10 +241,7 @@ impl<V: Clone + Default + Send + Sync + 'static> Fetcher<V> {
 
     fn start_pull_loop(self: &Arc<Self>, force_update: bool) -> Result<()> {
         if self.vehicle.type_() == VehicleType::FILE {
-            let path = std::path::absolute(self.vehicle.path())?;
-            let parent =
-                path.parent().ok_or_else(|| anyhow::anyhow!("file provider path has no parent: {}", path.display()))?;
-            let target = path.clone();
+            let (parent, target) = watch_paths(&std::path::absolute(self.vehicle.path())?)?;
             // notify invokes this callback on its own thread, outside the Tokio context.
             let runtime = tokio::runtime::Handle::current();
             let handler_self = Arc::downgrade(self);
@@ -261,7 +258,7 @@ impl<V: Clone + Default + Send + Sync + 'static> Fetcher<V> {
                 });
             })?;
             // Editors and rule updaters replace the inode; its parent watch survives those renames.
-            watcher.watch(parent, notify::RecursiveMode::NonRecursive)?;
+            watcher.watch(&parent, notify::RecursiveMode::NonRecursive)?;
             *self.watcher.write() = Some(watcher);
         } else if self.interval > Duration::ZERO {
             tokio::spawn(Arc::clone(self).pull_loop(force_update));
@@ -287,6 +284,23 @@ impl<V: Clone + Default + Send + Sync + 'static> Fetcher<V> {
             }
         }
     }
+}
+
+/// The directory to watch and the path an event must name, both canonical.
+///
+/// notify's macOS FSEvents backend reports canonical event paths — `/private/var/...` for a watch
+/// registered under the `/var` symlink, which is the shape of the default `std::env::temp_dir()` —
+/// so a target spelled through the symlink would never match an event.
+fn watch_paths(path: &std::path::Path) -> Result<(std::path::PathBuf, std::path::PathBuf)> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("file provider path has no parent: {}", path.display()))?
+        .canonicalize()?;
+    let target = match path.file_name() {
+        Some(name) => parent.join(name),
+        None => path.to_path_buf(),
+    };
+    Ok((parent, target))
 }
 
 fn file_event_needs_update(event: &notify::Result<notify::Event>, target: &std::path::Path) -> bool {
@@ -476,6 +490,37 @@ mod tests {
             );
         }
         fetcher.close().expect("close replacement watcher");
+    }
+
+    /// notify's macOS FSEvents backend reports canonical event paths, so the watcher target has to
+    /// be canonical too: the default `std::env::temp_dir()` lives under the `/var` symlink
+    /// (`/private/var`), and a target that kept that spelling never matched an event.
+    #[cfg(unix)]
+    #[test]
+    fn a_watcher_target_under_a_symlinked_parent_matches_canonical_notify_paths() {
+        use std::os::unix::fs::symlink;
+
+        let file = TestFile::new();
+        std::fs::write(&file.0, b"17").expect("write initial provider");
+        let parent = file.0.parent().expect("provider directory");
+        let link = parent.with_extension("link");
+        symlink(parent, &link).expect("link the provider directory");
+
+        let (watch_dir, target) = watch_paths(&link.join("provider.txt")).expect("the provider's watch paths");
+        let canonical = file.0.canonicalize().expect("canonical provider path");
+        assert_eq!(watch_dir, canonical.parent().expect("canonical provider directory"));
+        assert_eq!(target, canonical, "the watcher target must match notify's canonical event path");
+
+        let event = notify::Event::new(notify::EventKind::Modify(notify::event::ModifyKind::Data(
+            notify::event::DataChange::Any,
+        )))
+        .add_path(canonical);
+        assert!(file_event_needs_update(&Ok(event.clone()), &target), "a canonical event reaches the update");
+        assert!(
+            !file_event_needs_update(&Ok(event), &link.join("provider.txt")),
+            "the unresolved spelling is what the macOS watcher does not report"
+        );
+        std::fs::remove_file(link).expect("remove the provider directory link");
     }
 
     #[tokio::test]

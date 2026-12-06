@@ -2161,7 +2161,12 @@ mod tests {
             // `cfg!(feature = "cmfa")` branch in `murmur-constant`'s own path test.
             return;
         }
-        let message = failure("state-dir: /etc/zerotier-adapter-state-dir\n");
+        // A drive-rooted path is outside `%USERPROFILE%`; a bare `/etc/...` is not, because a
+        // leading `/` without a drive is drive-relative on Windows, so `join_path` resolves it
+        // under the murmur home the way the reference's `filepath.Join` does.
+        let unsafe_dir =
+            if cfg!(windows) { r"C:\Windows\zerotier-adapter-state-dir" } else { "/etc/zerotier-adapter-state-dir" };
+        let message = failure(&format!("state-dir: {unsafe_dir}\n"));
         assert!(message.contains("path is not subpath of home directory"), "{message}");
     }
 
