@@ -461,7 +461,15 @@ impl Masquerade {
     fn parse(spec: &str, tunnel: Arc<dyn Tunnel>) -> Result<Self> {
         let url = Url::parse(spec).map_err(|err| anyhow!("parse masquerade URL: {err}"))?;
         match url.scheme() {
-            "file" => Ok(Self::File(PathBuf::from(url.path()))),
+            // `url.path()` keeps the leading `/` in front of a drive letter (`/C:/www`), which
+            // `PathBuf` turns into a drive-relative path on Windows; `to_file_path` resolves the
+            // URL to the platform path it names.
+            "file" => {
+                let root = url
+                    .to_file_path()
+                    .map_err(|()| anyhow!("masquerade file URL is not a local absolute path: {spec}"))?;
+                Ok(Self::File(root))
+            }
             "http" | "https" => Ok(Self::Proxy { upstream: url, tunnel }),
             scheme => Err(anyhow!("unknown masquerade URL scheme: {scheme}")),
         }
@@ -1109,8 +1117,11 @@ mod tests {
         std::fs::write(root.join("index.html"), body).expect("write index.html");
 
         let tunnel: Arc<dyn Tunnel> = Arc::new(LoopbackTunnel::new());
-        let masquerade =
-            Masquerade::parse(&format!("file://{}", root.display()), tunnel).expect("parse the file masquerade");
+        // `Url::from_file_path` spells the platform's path as a file URL (`file:///C:/...` on
+        // Windows); `format!("file://{}", ...)` turns the drive letter into a URL host there, so
+        // the parsed root is not the directory the test wrote.
+        let root_url = Url::from_file_path(&root).expect("the masquerade directory is an absolute path");
+        let masquerade = Masquerade::parse(root_url.as_str(), tunnel).expect("parse the file masquerade");
         let response = masquerade.serve(&masquerade_request("/")).await;
         assert_eq!(response.status(), http::StatusCode::OK);
         assert_eq!(

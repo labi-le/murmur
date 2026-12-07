@@ -261,6 +261,12 @@ mod tests {
         let mut watch = start_watching(&target).await;
         assert_eq!(watch.target(), std::fs::canonicalize(&target).expect("the target must resolve").as_path());
 
+        // FSEvents assigns event ids asynchronously, so the target write that seeded the fixture
+        // just before the stream was created can still be delivered after it. Let that pre-roll
+        // arrive and drain it, so the sibling assertion below judges the sibling write.
+        tokio::time::sleep(SILENCE_WINDOW).await;
+        let _ = timeout(SILENCE_WINDOW, watch.settled()).await;
+
         std::fs::write(fixture.path("sibling.yaml"), "mode: rule\n").expect("the sibling must be writable");
         assert!(
             timeout(SILENCE_WINDOW, watch.settled()).await.is_err(),

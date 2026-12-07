@@ -257,7 +257,10 @@ mod tests {
         .expect("socks inbound construction");
 
         let err = inbound.listen(HttpTestTunnel::new()).await.expect_err("the held port must fail the listener");
-        assert!(err.to_string().contains("Address already in use"), "the failure names the reason: {err}");
+        // The OS text differs per platform (Windows spells WSAEADDRINUSE out), so the kind is the
+        // contract this pins.
+        let kind = err.chain().find_map(|cause| cause.downcast_ref::<std::io::Error>()).map(std::io::Error::kind);
+        assert_eq!(kind, Some(std::io::ErrorKind::AddrInUse), "the failure names the reason: {err}");
 
         std::net::TcpListener::bind(("127.0.0.1", free_port))
             .expect("the address that did bind must be released on the failure path");

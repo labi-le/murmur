@@ -568,7 +568,10 @@ mod tests {
         let executable = root.join("murmur");
         std::fs::write(&executable, b"previous executable").expect("write executable");
         let name = super::DEFAULT_CORE_UPDATER.core_base_name();
-        let base = serve_once(gzip(&name, 64));
+        // Windows ships (and unpacks) the `.zip` release asset with the `.exe` inside; the other
+        // platforms ship the single-member `.gz` named after the binary.
+        let package = if cfg!(target_os = "windows") { zip_of(&format!("{name}.exe"), 64) } else { gzip(&name, 64) };
+        let base = serve_once(package);
         let metadata = std::fs::metadata(&executable).expect("executable metadata");
         super::DEFAULT_CORE_UPDATER
             .update_locked(executable.to_str().expect("test path"), &metadata, &base, "9.9.9")

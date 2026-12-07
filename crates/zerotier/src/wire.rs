@@ -185,12 +185,19 @@ mod tests {
         UdpWire::bind(0, 0).await.expect("bind ephemeral UDP wire")
     }
 
+    /// The wire reports the unspecified address it listens on, which Linux happens to route to
+    /// the local host but macOS and Windows refuse as a `sendto` destination (`EINVAL` /
+    /// `WSAEADDRNOTAVAIL`): the endpoint a peer actually reaches is loopback on the same port.
+    fn reached_endpoint(endpoint: SocketAddr) -> SocketAddr {
+        SocketAddr::from((Ipv4Addr::LOCALHOST, endpoint.port()))
+    }
+
     #[tokio::test]
     async fn loopback_datagram_reaches_the_wire() {
         let mut receiver = ephemeral_wire().await;
         let sender = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await.expect("bind sender");
         let sender_endpoint = sender.local_addr().expect("sender endpoint");
-        let peer = receiver.local_endpoints()[0];
+        let peer = reached_endpoint(receiver.local_endpoints()[0]);
         assert_ne!(peer.port(), 0);
 
         let datagram = vec![0xabu8; 900];
@@ -210,7 +217,7 @@ mod tests {
     async fn send_uses_the_named_socket() {
         let mut peer = ephemeral_wire().await;
         let wire = ephemeral_wire().await;
-        let target = peer.local_endpoints()[0];
+        let target = reached_endpoint(peer.local_endpoints()[0]);
 
         let written = wire
             .send(WirePath { remote: target, socket: 0 }, b"zerotier-hello")

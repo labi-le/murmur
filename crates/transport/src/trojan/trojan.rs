@@ -166,6 +166,10 @@ where
 pub struct PacketConn {
     conn: SharedConn,
     state: tokio::sync::Mutex<PacketConnState>,
+    /// Set by `shutdown_read`. Windows' `shutdown(SD_RECEIVE)` leaves a pending
+    /// receive pending, so the flag is what makes a read after the half-close report EOF there;
+    /// it is set on every platform so the contract does not depend on the OS.
+    read_closed: std::sync::atomic::AtomicBool,
 }
 
 impl std::fmt::Debug for PacketConn {
@@ -184,12 +188,17 @@ pub fn new_packet_conn(conn: Box<dyn Conn>) -> PacketConn {
     PacketConn {
         conn: SharedConn::from_boxed(conn),
         state: tokio::sync::Mutex::new(PacketConnState { remain: 0, r_addr: None }),
+        read_closed: std::sync::atomic::AtomicBool::new(false),
     }
 }
 
 impl AsyncRead for PacketConn {
     fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().conn).poll_read(cx, buf)
+        let this = self.get_mut();
+        if this.read_closed.load(std::sync::atomic::Ordering::SeqCst) {
+            return Poll::Ready(Ok(()));
+        }
+        Pin::new(&mut this.conn).poll_read(cx, buf)
     }
 }
 
@@ -257,7 +266,9 @@ impl NetStream for PacketConn {
     }
 
     fn shutdown_read(&self) -> io::Result<()> {
-        self.conn.close_read()
+        self.conn.close_read()?;
+        self.read_closed.store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
     }
 
     fn shutdown_write(&self) -> io::Result<()> {
