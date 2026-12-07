@@ -31,16 +31,11 @@ pub struct ProcTaskInfo {
 #[allow(unsafe_code)]
 pub async fn get_memory_info(pid: i32) -> anyhow::Result<MemoryInfoStat> {
     let mut ti = ProcTaskInfo::default();
+    let size = i32::try_from(size_of::<ProcTaskInfo>())
+        .map_err(|_| anyhow::anyhow!("ProcTaskInfo size does not fit in a c_int"))?;
     // SAFETY: `ti` outlives the call and the size passed is exactly its size.
-    let ret = unsafe {
-        libc::proc_pidinfo(
-            pid,
-            PROC_PIDTASKINFO,
-            0,
-            ptr::addr_of_mut!(ti).cast::<libc::c_void>(),
-            size_of::<ProcTaskInfo>() as i32,
-        )
-    };
+    let ret =
+        unsafe { libc::proc_pidinfo(pid, PROC_PIDTASKINFO, 0, ptr::addr_of_mut!(ti).cast::<libc::c_void>(), size) };
     if ret <= 0 {
         return Err(std::io::Error::last_os_error().into());
     }

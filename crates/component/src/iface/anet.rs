@@ -464,7 +464,8 @@ pub(crate) fn name_to_mtu(name: &str) -> anyhow::Result<i32> {
     let fd = ioctl_socket_macos()?;
 
     let mut ifr = [0u8; IF_REQ_SIZE_MACOS];
-    ifr[..name.len()].copy_from_slice(name.as_bytes());
+    let (name_field, _) = ifr.split_at_mut(name.len());
+    name_field.copy_from_slice(name.as_bytes());
     ioctl_macos(fd.as_fd(), SIOCGIFMTU_MACOS, ifr.as_mut_ptr())?;
 
     Ok(i32::from_ne_bytes([ifr[IFNAMSIZ], ifr[IFNAMSIZ + 1], ifr[IFNAMSIZ + 2], ifr[IFNAMSIZ + 3]]))
@@ -482,7 +483,8 @@ pub(crate) fn name_to_flags(name: &str) -> anyhow::Result<Flags> {
     let fd = ioctl_socket_macos()?;
 
     let mut ifr = [0u8; IF_REQ_SIZE_MACOS];
-    ifr[..name.len()].copy_from_slice(name.as_bytes());
+    let (name_field, _) = ifr.split_at_mut(name.len());
+    name_field.copy_from_slice(name.as_bytes());
     ioctl_macos(fd.as_fd(), SIOCGIFFLAGS_MACOS, ifr.as_mut_ptr())?;
 
     Ok(link_flags_macos(u32::from_ne_bytes([ifr[IFNAMSIZ], ifr[IFNAMSIZ + 1], ifr[IFNAMSIZ + 2], ifr[IFNAMSIZ + 3]])))

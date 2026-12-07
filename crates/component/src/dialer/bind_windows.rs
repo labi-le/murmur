@@ -69,10 +69,10 @@ fn bind_control(iface_idx: i32, r_addr_port: Option<SocketAddr>) -> ControlFn {
     Arc::new(move |_ctx, network, address, fd| {
         Box::pin(async move {
             let addr_port = parse_addr_port(&address);
-            if let Some(addr_port) = addr_port {
-                if !is_global_unicast(Some(addr_port.ip())) {
-                    return Ok(());
-                }
+            if let Some(addr_port) = addr_port
+                && !is_global_unicast(Some(addr_port.ip()))
+            {
+                return Ok(());
             }
 
             let bind6err = bind6(fd, iface_idx).err();
