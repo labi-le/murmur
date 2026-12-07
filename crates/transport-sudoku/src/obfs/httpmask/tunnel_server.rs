@@ -1825,7 +1825,24 @@ mod tests {
 
         let accept_task = tokio::spawn(async move {
             loop {
-                let Ok((raw, _)) = listener.accept().await else { return };
+                let raw = match listener.accept().await {
+                    Ok((raw, _)) => raw,
+                    // A connection aborted before `accept` returns it reaches this call as
+                    // ECONNABORTED/WSAECONNRESET on the BSD and Windows stacks. The listener is
+                    // still valid, so keep serving: returning here would drop the only listener
+                    // and leave every later request retrying a dead port forever.
+                    Err(err)
+                        if matches!(
+                            err.kind(),
+                            io::ErrorKind::ConnectionAborted
+                                | io::ErrorKind::ConnectionReset
+                                | io::ErrorKind::Interrupted
+                        ) =>
+                    {
+                        continue;
+                    }
+                    Err(_) => return,
+                };
                 let server = Arc::clone(&server);
                 let tunnels_tx = tunnels_tx.clone();
                 tokio::spawn(async move {
