@@ -288,10 +288,11 @@ impl HttpTestTunnel {
 
     /// A tunnel whose concurrent phase keeps at most `limit` round trips in flight.
     ///
-    /// Only the KCP-based transports need this: their engine declares a peer dead after 30 s of
-    /// wall-clock silence, so an unbounded burst on a slow debug-build runner can outlast that
-    /// window for requests the transport would otherwise complete. The full batch still runs and
-    /// every request must still succeed.
+    /// Use it where the full batch could outlive a protocol window on a slow runner: the
+    /// KCP-based transports declare a peer dead after 30 s of wall-clock silence, and the
+    /// shadowsocks 2022 client rejects a response whose timestamp is more than 30 s old, so an
+    /// unbounded burst can fail requests the transport would otherwise complete. The full batch
+    /// still runs and every request must still succeed.
     #[must_use]
     pub fn with_concurrent_requests(limit: usize) -> Arc<Self> {
         assert!(limit > 0, "the concurrent phase needs at least one request in flight");

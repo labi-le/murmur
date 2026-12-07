@@ -100,7 +100,6 @@ pub fn fatal_line(payload: String) {
 
 pub async fn subscribe() -> anyhow::Result<Subscription<Event>> {
     init();
-    SUBSCRIBERS.fetch_add(1, Ordering::SeqCst);
     let mut source = SOURCE.lock().await;
     let needs_init = match source.as_ref() {
         None => true,
@@ -115,17 +114,12 @@ pub async fn subscribe() -> anyhow::Result<Subscription<Event>> {
     }
     let Some(observable) = source.as_ref().map(|(obs, _)| Arc::clone(obs)) else {
         drop(source);
-        release_subscriber();
         return Err(anyhow::anyhow!("log source is not initialized"));
     };
     drop(source);
-    match observable.subscribe().await {
-        Ok(subscription) => Ok(subscription),
-        Err(err) => {
-            release_subscriber();
-            Err(err)
-        }
-    }
+    let subscription = observable.subscribe().await?;
+    SUBSCRIBERS.fetch_add(1, Ordering::SeqCst);
+    Ok(subscription)
 }
 
 pub async fn un_subscribe(sub: Subscription<Event>) {
@@ -152,8 +146,10 @@ pub fn enabled(log_level: LogLevel) -> bool {
     log_level >= level() || SUBSCRIBERS.load(Ordering::SeqCst) > 0
 }
 
-/// The live subscriptions. It may over-count, which only costs formatting work; it must never
-/// under-count, since a record that was never built cannot be recovered for a subscriber.
+/// The registered subscriptions. The count is raised only after the observable has inserted the
+/// listener, and dropped only after it is removed, so `enabled` never reports a subscriber whose
+/// channel cannot receive the record. A record sent while a call to [`subscribe`] is still
+/// inserting its listener is not built for it; the caller cannot have observed anything yet.
 static SUBSCRIBERS: AtomicUsize = AtomicUsize::new(0);
 
 fn release_subscriber() {
@@ -671,6 +667,10 @@ pub use crate::{debugln, errorln, fatalln, infoln, warnln};
 mod tests {
     use super::*;
 
+    /// Serialises the tests that subscribe to the process-wide log source: one test's live
+    /// subscription would otherwise decide another's `SUBSCRIBERS` observation.
+    static SUBSCRIPTION_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     /// The default level hides debug lines; `SetLevel` is the config path that exposes them.
     #[test]
     fn default_level_hides_debug_lines_until_set_level() {
@@ -743,6 +743,7 @@ mod tests {
     async fn tracing_spans_and_instrumented_futures_attach_fields_to_events() {
         use tracing::Instrument as _;
 
+        let _guard = SUBSCRIPTION_TEST_LOCK.lock().await;
         init();
         let sub = subscribe().await.expect("log subscription");
 
@@ -808,6 +809,61 @@ mod tests {
 
         assert_eq!(direct_event.payload, direct_unique);
         assert_eq!(field_value(&direct_event, "peer"), Some("192.0.2.1:443"));
+
+        un_subscribe(sub).await;
+    }
+
+    /// A record sent once `SUBSCRIBERS` reports a subscription must reach it. The count used to be
+    /// raised before the observable inserted the listener, so a record emitted in that window was
+    /// drained to an empty listener map and lost; the `/logs` route waiting for its first frame
+    /// then timed out on a loaded runner.
+    #[tokio::test]
+    async fn a_record_sent_after_the_subscriber_count_is_raised_reaches_the_subscription() {
+        let _guard = SUBSCRIPTION_TEST_LOCK.lock().await;
+        init();
+        // Establish the source, then leave no subscription behind.
+        let warm = subscribe().await.expect("warm-up log subscription");
+        un_subscribe(warm).await;
+
+        let marker = "subscriber-count-delivery-test";
+        let source = SOURCE.lock().await;
+        let pending = tokio::spawn(subscribe());
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+        // Before the count moved after registration this was already true while the spawned
+        // subscribe() was still blocked here, with no listener in the observable.
+        let sent_before_registration = SUBSCRIBERS.load(Ordering::SeqCst) > 0;
+        if sent_before_registration {
+            log_line(LogLevel::DEBUG, marker.to_owned());
+            // Let the source drain the record to the still-empty listener map.
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        drop(source);
+
+        let sub = pending.await.expect("subscribe task").expect("log subscription");
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while SUBSCRIBERS.load(Ordering::SeqCst) == 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the subscriber count must report the registered listener");
+
+        if !sent_before_registration {
+            log_line(LogLevel::DEBUG, marker.to_owned());
+        }
+
+        let event = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while let Some(event) = sub.recv().await {
+                if event.payload == marker {
+                    return event;
+                }
+            }
+            panic!("subscription closed before the record arrived");
+        })
+        .await
+        .expect("a record sent after the count is raised must reach the subscription");
+        assert_eq!(event.payload, marker);
 
         un_subscribe(sub).await;
     }
