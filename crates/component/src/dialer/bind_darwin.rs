@@ -9,10 +9,10 @@ use super::control::{ControlFn, StdDialer, StdListenConfig, add_control_to_diale
 fn bind_control(iface_idx: i32) -> ControlFn {
     Arc::new(move |_ctx, network, address, fd| {
         Box::pin(async move {
-            if let Some(addr_port) = parse_addr_port(&address) {
-                if !is_global_unicast(Some(addr_port.ip())) {
-                    return Ok(());
-                }
+            if let Some(addr_port) = parse_addr_port(&address)
+                && !is_global_unicast(Some(addr_port.ip()))
+            {
+                return Ok(());
             }
 
             match network.as_str() {
@@ -28,16 +28,12 @@ fn bind_control(iface_idx: i32) -> ControlFn {
     reason = "`setsockopt` is a raw FFI call; the SAFETY comment below states the descriptor and buffer invariants"
 )]
 fn set_sockopt_int(fd: usize, level: libc::c_int, optname: libc::c_int, value: libc::c_int) -> anyhow::Result<()> {
-    // SAFETY: `fd` is a live socket and `value` outlives the call.
-    let rc = unsafe {
-        libc::setsockopt(
-            fd as libc::c_int,
-            level,
-            optname,
-            std::ptr::addr_of!(value).cast(),
-            size_of::<libc::c_int>() as libc::socklen_t,
-        )
-    };
+    let fd =
+        libc::c_int::try_from(fd).map_err(|_| anyhow::anyhow!("socket descriptor {fd} does not fit in a c_int"))?;
+    let optlen = libc::socklen_t::try_from(size_of::<libc::c_int>())
+        .map_err(|_| anyhow::anyhow!("c_int size does not fit in a socklen_t"))?;
+    // SAFETY: `fd` is a live socket, `value` outlives the call, and `optlen` is its exact size.
+    let rc = unsafe { libc::setsockopt(fd, level, optname, std::ptr::addr_of!(value).cast(), optlen) };
     if rc != 0 {
         return Err(std::io::Error::last_os_error().into());
     }
@@ -66,9 +62,10 @@ pub(crate) async fn bind_iface_to_listen_config(
     let iface_obj = iface::resolve_interface(iface_name).await?;
 
     add_control_to_listen_config(lc, bind_control(iface_obj.index));
-    Ok(address.to_string())
+    Ok(address.to_owned())
 }
 
+#[must_use]
 pub fn parse_network(network: &str, _addr: Option<IpAddr>) -> String {
-    network.to_string()
+    network.to_owned()
 }
