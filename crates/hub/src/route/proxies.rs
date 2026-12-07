@@ -527,17 +527,25 @@ mod tests {
         let direct: Arc<dyn CProxy> = ConcreteProxy::new(new_direct());
         let proxies = vec![("DIRECT".to_owned(), direct)];
 
-        // A port the test just released, not a fixed low one: Windows runners hold low ports in
-        // reserved (Hyper-V/WSL) ranges, where the connect is dropped and the probe reports its
-        // 2 s timeout instead of the refused connection this pins.
-        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
-        let closed_addr = closed.local_addr().expect("the free port");
-        drop(closed);
+        // A listener the probe reaches and that closes without answering: a transport error the
+        // URL test reports as a failure, on every platform. Dialling a released port is not
+        // usable here — the `request` helper below binds its own ephemeral listener, and Windows
+        // hands back the just-released port, so the probe would reach that listener, wait out the
+        // 2 s probe token on a connection it never answers, and report 504 instead of failing
+        // fast.
+        let backend = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
+        let backend_addr = backend.local_addr().expect("the free port");
+        let backend_task = tokio::spawn(async move {
+            while let Ok((conn, _)) = backend.accept().await {
+                drop(conn);
+            }
+        });
 
-        let target = format!("/proxies/DIRECT/delay?url=http://{closed_addr}/&timeout=2000&expected=");
+        let target = format!("/proxies/DIRECT/delay?url=http://{backend_addr}/&timeout=2000&expected=");
         let (status, body) = request("GET", &target, &["DIRECT", "delay"], proxies).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(body, b"{\"message\":\"An error occurred in the delay test\"}\n".to_vec());
+        backend_task.abort();
     }
 
     /// The timeout is milliseconds, so a value above the `i16` range must reach the probe like it

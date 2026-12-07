@@ -913,22 +913,16 @@ mod tests {
         let request = "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\nContent-Length: 1000000\r\n\r\n";
         client.write_all(request.as_bytes()).await.expect("client request write");
 
-        // The body floods in from beside the read, not before it: a server that closes with an
-        // unread body reset the connection, and on Windows the reset discards the response bytes
-        // already queued for a reader that had not asked for them yet. Arming the read first
-        // means the 407 is taken off the socket before the close can reset it, on every platform.
-        let (mut client_read, mut client_write) = client.into_split();
-        let body = vec![0x41u8; 1_000_000];
-        let body_write = tokio::spawn(async move {
-            // The server rejects on headers, so the tail of the body has nowhere to go once it
-            // closes; that outcome is what this test expects, not a failure.
-            let _ = client_write.write_all(&body).await;
-        });
-
+        // Read the response head before sending any body. The server rejects on the headers and
+        // closes; closing with a body still unread makes the stack reset the connection, and both
+        // Windows and macOS discard the already-written 407 from the peer's receive queue when
+        // that reset wins. Serializing the read ahead of the body keeps the head observable on
+        // every platform, and a server that instead waited for the body would stall this read
+        // against the hang-detection deadline.
         let mut response = Vec::new();
         let mut chunk = [0u8; 1024];
         loop {
-            match tokio::time::timeout(HANG_DEADLINE, client_read.read(&mut chunk)).await {
+            match tokio::time::timeout(HANG_DEADLINE, client.read(&mut chunk)).await {
                 Ok(Ok(0)) => break,
                 Ok(Ok(n)) => {
                     response.extend_from_slice(&chunk[..n]);
@@ -936,16 +930,20 @@ mod tests {
                         break;
                     }
                 }
-                // The reset that follows the abort ends the read wherever it surfaces; the head
-                // the server wrote before it is what this test judges.
+                // The head is what this test judges, so a close that surfaces as an error first
+                // still ends the read.
                 Ok(Err(_)) => break,
                 Err(_) => panic!("client read did not complete within the hang-detection deadline"),
             }
         }
         assert!(response.starts_with(b"HTTP/1.1 407"), "expected 407 Proxy Authentication Required, got {response:?}");
 
+        // Now offer the body the server must never read. It has already answered and closed, so
+        // the write failing or being cut short is the rejection this test pins, not a failure.
+        let body = vec![0x41u8; 1_000_000];
+        let _ = tokio::time::timeout(HANG_DEADLINE, client.write_all(&body)).await;
+
         server_task.await.expect("server task panicked");
-        let _ = body_write.await;
 
         let read = counters.total_read.load(Ordering::SeqCst);
         assert!(read < 8192, "server must reject on headers alone, without reading the 1 MB body; read {read} bytes");
