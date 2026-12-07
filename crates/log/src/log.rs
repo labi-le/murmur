@@ -29,8 +29,9 @@ static LEVEL: AtomicI32 = AtomicI32::new(LogLevel::INFO.0);
 
 static SENDER: Mutex<Option<mpsc::Sender<Event>>> = Mutex::new(None);
 
-/// the `source`; created by the first `subscribe`, which is where a runtime is guaranteed.
-static SOURCE: tokio::sync::Mutex<Option<(Arc<Observable<Event>>, tokio::task::JoinHandle<()>)>> =
+/// The `source`; created by the first `subscribe`. The handle watches the fan-out thread, so the
+/// source is rebuilt if that thread ever ends.
+static SOURCE: tokio::sync::Mutex<Option<(Arc<Observable<Event>>, std::thread::JoinHandle<()>)>> =
     tokio::sync::Mutex::const_new(None);
 
 static INIT: Once = Once::new();
@@ -108,9 +109,7 @@ pub async fn subscribe() -> anyhow::Result<Subscription<Event>> {
     if needs_init {
         let (sender, receiver) = mpsc::channel(LOG_CHANNEL_CAPACITY);
         *SENDER.lock() = Some(sender);
-        let observable = new_observable(receiver);
-        let watcher = tokio::spawn(std::future::pending::<()>());
-        *source = Some((observable, watcher));
+        *source = Some(spawn_source(receiver)?);
     }
     let Some(observable) = source.as_ref().map(|(obs, _)| Arc::clone(obs)) else {
         drop(source);
@@ -128,6 +127,27 @@ pub async fn un_subscribe(sub: Subscription<Event>) {
         observable.unsubscribe(sub).await;
     }
     release_subscriber();
+}
+
+/// Starts the process-wide fan-out on a runtime this crate owns.
+///
+/// The task drains [`SENDER`] into the registered listeners. Spawning it with `tokio::spawn`
+/// pins it to the runtime that first calls [`subscribe`]: when that runtime is dropped, as every
+/// `#[tokio::test]` runtime is, a listener registered from a later runtime is left with nothing
+/// serving it and its records never reach a `/logs` handler. A dedicated thread keeps the source
+/// alive for the whole process instead.
+fn spawn_source(
+    receiver: mpsc::Receiver<Event>,
+) -> std::io::Result<(Arc<Observable<Event>>, std::thread::JoinHandle<()>)> {
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    let observable = {
+        let _entered = runtime.enter();
+        new_observable(receiver)
+    };
+    let pump = std::thread::Builder::new()
+        .name("murmur-log-source".to_owned())
+        .spawn(move || runtime.block_on(std::future::pending::<()>()))?;
+    Ok((observable, pump))
 }
 
 pub fn level() -> LogLevel {
@@ -866,5 +886,47 @@ mod tests {
         assert_eq!(event.payload, marker);
 
         un_subscribe(sub).await;
+    }
+
+    /// A subscription must keep receiving records after the runtime that created the source is
+    /// dropped. The fan-out task was spawned on the first caller's runtime, so a `/logs` handler
+    /// that subscribed from a later runtime registered a listener nothing served; its first-frame
+    /// wait then timed out with `Elapsed(())`, as the router-features CI jobs did.
+    #[test]
+    fn a_subscription_outlives_the_runtime_that_created_the_source() {
+        let first_runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("first runtime");
+        let second_runtime =
+            tokio::runtime::Builder::new_current_thread().enable_all().build().expect("second runtime");
+        // The lock is acquired from the runtime that keeps the subscription, so the guard covers
+        // both runtimes. Let a source created by a finished test's runtime settle first.
+        let _guard = second_runtime.block_on(SUBSCRIPTION_TEST_LOCK.lock());
+        std::thread::sleep(std::time::Duration::from_millis(50));
+
+        let first = first_runtime.block_on(subscribe()).expect("subscribe on the runtime that creates the source");
+        let second = second_runtime.block_on(subscribe()).expect("subscribe from the second runtime");
+        // Before the fix the source's fan-out ran as a task on the first runtime, so dropping it
+        // left the second subscription with a listener nothing would serve.
+        drop(first_runtime);
+
+        let marker = "subscription-outlives-runtime-test";
+        let event = second_runtime.block_on(async {
+            log_line(LogLevel::DEBUG, marker.to_owned());
+            tokio::time::timeout(std::time::Duration::from_secs(2), async {
+                while let Some(event) = second.recv().await {
+                    if event.payload == marker {
+                        return event;
+                    }
+                }
+                panic!("the subscription closed before the record arrived");
+            })
+            .await
+            .expect("a record sent from a later runtime must reach its subscription")
+        });
+        assert_eq!(event.payload, marker);
+
+        second_runtime.block_on(async {
+            un_subscribe(second).await;
+            un_subscribe(first).await;
+        });
     }
 }
