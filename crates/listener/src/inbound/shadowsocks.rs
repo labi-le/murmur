@@ -187,13 +187,14 @@ mod tests {
         STANDARD.encode(bytes)
     });
 
-    /// In-flight round trips per cipher case in the concurrent phase.
+    /// In-flight round trips per 2022 cipher case in the concurrent phase.
     ///
-    /// The 2022 client rejects a server response whose timestamp is more than 30 s old
+    /// Only the 2022 client rejects a server response whose timestamp is more than 30 s old
     /// (`transport_shadowsocks::shadowaead_2022::protocol::check_timestamp`). Six full concurrent
     /// batches at once (one per cipher case) starve an overloaded runner long enough for a
     /// response header to age past that window, failing an otherwise healthy round trip. Wave the
-    /// batch instead; every request still runs and must still succeed.
+    /// 2022 batch instead; every request still runs and must still succeed. The classical
+    /// AEAD/stream/none ciphers have no such clock and keep the full burst.
     const CONCURRENT_REQUESTS: usize = 16;
 
     fn yaml_str(s: &str) -> yaml_serde::Value {
@@ -211,6 +212,7 @@ mod tests {
 
     async fn test_inbound_shadowsocks0(inbound_options: ShadowSocksOption, mut outbound_options: OutShadowSocksOption) {
         let password = if inbound_options.cipher.contains("-128-") { PASSWORD16.clone() } else { PASSWORD32.clone() };
+        let is_2022 = inbound_options.cipher.starts_with("2022-");
         let inbound_options = ShadowSocksOption {
             base: BaseOption {
                 name_str: "shadowsocks_inbound".to_owned(),
@@ -223,7 +225,8 @@ mod tests {
         };
         let inbound = ShadowSocks::new(Arc::new(inbound_options)).expect("shadowsocks inbound construction");
 
-        let tunnel = HttpTestTunnel::with_concurrent_requests(CONCURRENT_REQUESTS);
+        let tunnel =
+            if is_2022 { HttpTestTunnel::with_concurrent_requests(CONCURRENT_REQUESTS) } else { HttpTestTunnel::new() };
         let listener_tunnel = Arc::clone(&tunnel);
         inbound.listen(listener_tunnel).await.expect("shadowsocks inbound listen");
 
