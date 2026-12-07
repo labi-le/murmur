@@ -30,16 +30,10 @@ fn bind_control(iface_idx: i32) -> ControlFn {
 fn set_sockopt_int(fd: usize, level: libc::c_int, optname: libc::c_int, value: libc::c_int) -> anyhow::Result<()> {
     let fd =
         libc::c_int::try_from(fd).map_err(|_| anyhow::anyhow!("socket descriptor {fd} does not fit in a c_int"))?;
-    // SAFETY: `fd` is a live socket and `value` outlives the call.
-    let rc = unsafe {
-        libc::setsockopt(
-            fd,
-            level,
-            optname,
-            std::ptr::addr_of!(value).cast(),
-            libc::socklen_t::try_from(size_of::<libc::c_int>()).unwrap_or(libc::socklen_t::MAX),
-        )
-    };
+    let optlen = libc::socklen_t::try_from(size_of::<libc::c_int>())
+        .map_err(|_| anyhow::anyhow!("c_int size does not fit in a socklen_t"))?;
+    // SAFETY: `fd` is a live socket, `value` outlives the call, and `optlen` is its exact size.
+    let rc = unsafe { libc::setsockopt(fd, level, optname, std::ptr::addr_of!(value).cast(), optlen) };
     if rc != 0 {
         return Err(std::io::Error::last_os_error().into());
     }
