@@ -24,6 +24,13 @@ static STRUCT_SIZE: LazyLock<usize> = LazyLock::new(|| {
     }
 });
 
+/// Reads a fixed-size field out of a `pcblist_n` record, failing closed when it is truncated.
+fn read_field<const N: usize>(b: &[u8], offset: usize) -> anyhow::Result<[u8; N]> {
+    b.get(offset..offset + N)
+        .and_then(|field| field.try_into().ok())
+        .ok_or_else(|| anyhow::anyhow!("the kernel socket table entry is shorter than the platform layout"))
+}
+
 pub(crate) fn find_process_name(network: &str, ip: Option<IpAddr>, port: i32) -> anyhow::Result<(u32, String)> {
     let spath = match network {
         TCP => "net.inet.tcp.pcblist_n",
@@ -32,6 +39,7 @@ pub(crate) fn find_process_name(network: &str, ip: Option<IpAddr>, port: i32) ->
     };
 
     let is_ipv4 = matches!(ip, Some(IpAddr::V4(_)));
+    let port = u16::try_from(port).map_err(|_| anyhow::anyhow!("source port {port} does not fit in a u16"))?;
 
     let buf = sysctl_raw(spath)?;
 
@@ -44,44 +52,42 @@ pub(crate) fn find_process_name(network: &str, ip: Option<IpAddr>, port: i32) ->
     let mut fallback_udp_process = String::new();
     // skip the first xinpgen(24 bytes) block
     for i in (24..).step_by(item_size) {
-        if i + item_size > buf.len() {
+        let Some(record) = buf.get(i..i + item_size) else {
             break;
-        }
-        // offset of xinpcb_n and xsocket_n
-        let (inp, so) = (i, i + 104);
+        };
 
-        let src_port = u16::from_be_bytes([buf[inp + 18], buf[inp + 19]]);
-        if port as u16 != src_port {
+        // offset of xinpcb_n fields inside one record
+        let src_port = u16::from_be_bytes(read_field::<2>(record, 18)?);
+        if port != src_port {
             continue;
         }
 
         // xinpcb_n.inp_vflag
-        let flag = buf[inp + 44];
+        let [flag] = read_field::<1>(record, 44)?;
 
         let (src_ip, src_is_ipv4) = if flag & 0x1 > 0 && is_ipv4 {
             // ipv4
-            let ip = Ipv4Addr::new(buf[inp + 76], buf[inp + 77], buf[inp + 78], buf[inp + 79]);
-            (Some(IpAddr::V4(ip)), true)
+            let [a, b, c, d] = read_field::<4>(record, 76)?;
+            (Some(IpAddr::V4(Ipv4Addr::new(a, b, c, d))), true)
         } else if flag & 0x2 > 0 && !is_ipv4 {
             // ipv6
-            let mut a = [0u8; 16];
-            a.copy_from_slice(&buf[inp + 64..inp + 80]);
-            (Some(IpAddr::V6(Ipv6Addr::from(a))), false)
+            let address = read_field::<16>(record, 64)?;
+            (Some(IpAddr::V6(Ipv6Addr::from(address))), false)
         } else {
             continue;
         };
         let src_ip = src_ip.map(unmap);
 
+        // xsocket_n.so_last_pid: the socket block starts at 104, and the pid sits at 68 in it
         if ip == src_ip {
-            // xsocket_n.so_last_pid
-            let pid = read_native_u32(&buf, so + 68);
+            let pid = read_native_u32(record, 172)?;
             let pp = get_exec_path_from_pid(pid);
             return Ok((0, pp?));
         }
 
         // udp packet connection may be not equal with srcIP
         if network == UDP && src_ip.is_some_and(|ip| ip.is_unspecified()) && is_ipv4 == src_is_ipv4 {
-            fallback_udp_process = get_exec_path_from_pid(read_native_u32(&buf, so + 68)).unwrap_or_default();
+            fallback_udp_process = get_exec_path_from_pid(read_native_u32(record, 172)?).unwrap_or_default();
         }
     }
 
@@ -94,19 +100,14 @@ pub(crate) fn find_process_name(network: &str, ip: Option<IpAddr>, port: i32) ->
 
 #[allow(unsafe_code)]
 pub(crate) fn get_exec_path_from_pid(pid: u32) -> anyhow::Result<String> {
+    let pid = libc::c_int::try_from(pid).map_err(|_| anyhow::anyhow!("process id does not fit in a libc::c_int"))?;
+    let buffer_size = libc::c_int::try_from(PROCPIDPATHINFOSIZE)
+        .map_err(|_| anyhow::anyhow!("the proc_pidinfo buffer size does not fit in a libc::c_int"))?;
     let mut buf = vec![0u8; PROCPIDPATHINFOSIZE];
 
     // SAFETY: `buf` is a live buffer of the size passed as `buffersize`, and the call only writes
     // within it.
-    let ret = unsafe {
-        libc::proc_pidinfo(
-            pid as libc::c_int,
-            PROCPIDPATHINFO,
-            0,
-            buf.as_mut_ptr().cast(),
-            PROCPIDPATHINFOSIZE as libc::c_int,
-        )
-    };
+    let ret = unsafe { libc::proc_pidinfo(pid, PROCPIDPATHINFO, 0, buf.as_mut_ptr().cast(), buffer_size) };
     if ret < 0 {
         return Err(std::io::Error::last_os_error().into());
     }
@@ -114,19 +115,19 @@ pub(crate) fn get_exec_path_from_pid(pid: u32) -> anyhow::Result<String> {
     Ok(byte_slice_to_string(&buf))
 }
 
-pub(crate) fn read_native_u32(b: &[u8], offset: usize) -> u32 {
-    u32::from_ne_bytes([b[offset], b[offset + 1], b[offset + 2], b[offset + 3]])
+pub(crate) fn read_native_u32(b: &[u8], offset: usize) -> anyhow::Result<u32> {
+    Ok(u32::from_ne_bytes(read_field::<4>(b, offset)?))
 }
 
 fn byte_slice_to_string(b: &[u8]) -> String {
     let end = b.iter().position(|b| *b == 0).unwrap_or(b.len());
-    String::from_utf8_lossy(&b[..end]).into_owned()
+    String::from_utf8_lossy(b.get(..end).unwrap_or_default()).into_owned()
 }
 
 fn unmap(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
-        ip => ip,
+        ip @ IpAddr::V4(_) => ip,
     }
 }
 

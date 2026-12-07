@@ -31,9 +31,12 @@ struct PfiocNatlook {
     direction: u8,
 }
 
-const LEN: u32 = size_of::<PfiocNatlook>() as u32;
+/// The ioctl length field carries the `struct pfioc_natlook` size, whose layout the ABI fixes:
+/// four 16-byte addresses, four 4-byte ports and four trailing bytes.
+const LEN: u32 = 4 * 16 + 4 * 4 + 4;
+const _: () = assert!(size_of::<PfiocNatlook>() == LEN as usize);
 
-const DIOCNATLOOK: u64 = (IOC_INOUT | ((LEN & IOC_PARM_MASK) << 16) | (('D' as u32) << 8) | 23) as u64;
+const DIOCNATLOOK: u64 = (IOC_INOUT | ((LEN & IOC_PARM_MASK) << 16) | (('D' as u32) << 8) | 0x17) as u64;
 
 #[expect(unsafe_code, reason = "libc::open plus an ioctl on a repr(C) buffer")]
 pub(crate) fn parser_packet(c: &TcpStream) -> Result<socks5::Addr> {
@@ -47,31 +50,29 @@ pub(crate) fn parser_packet(c: &TcpStream) -> Result<socks5::Addr> {
 
         let result = (|| -> Result<socks5::Addr> {
             let mut nl: PfiocNatlook = std::mem::zeroed();
-            nl.af = libc::AF_INET as u8;
-            nl.proto = libc::IPPROTO_TCP as u8;
+            nl.af = u8::try_from(libc::AF_INET)
+                .map_err(|_| anyhow::anyhow!("AF_INET does not fit the natlook address family field"))?;
+            nl.proto = u8::try_from(libc::IPPROTO_TCP)
+                .map_err(|_| anyhow::anyhow!("IPPROTO_TCP does not fit the natlook protocol field"))?;
             nl.direction = PF_OUT;
 
             let saddr = c.peer_addr()?;
             let daddr = c.local_addr()?;
             copy_addr(&mut nl.saddr, saddr.ip());
             copy_addr(&mut nl.daddr, daddr.ip());
-            let sport = saddr.port();
-            let dport = daddr.port();
-            nl.sxport[0] = (sport >> 8) as u8;
-            nl.sxport[1] = sport as u8;
-            nl.dxport[0] = (dport >> 8) as u8;
-            nl.dxport[1] = dport as u8;
+            let [sport_hi, sport_lo] = saddr.port().to_be_bytes();
+            nl.sxport = [sport_hi, sport_lo, 0, 0];
+            let [dport_hi, dport_lo] = daddr.port().to_be_bytes();
+            nl.dxport = [dport_hi, dport_lo, 0, 0];
 
             let rc = libc::ioctl(fd, DIOCNATLOOK, std::ptr::addr_of_mut!(nl));
             if rc != 0 {
                 return Err(std::io::Error::last_os_error().into());
             }
 
-            let mut addr = vec![0u8; 1 + 4 + 2];
-            addr[0] = socks5::ATYP_IPV4;
-            addr[1..5].copy_from_slice(&nl.rdaddr[..4]);
-            addr[5..7].copy_from_slice(&nl.rdxport[..2]);
-            Ok(socks5::Addr(addr))
+            let [r0, r1, r2, r3, ..] = nl.rdaddr;
+            let [p0, p1, ..] = nl.rdxport;
+            Ok(socks5::Addr(vec![socks5::ATYP_IPV4, r0, r1, r2, r3, p0, p1]))
         })();
 
         libc::close(fd);
