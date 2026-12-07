@@ -494,7 +494,7 @@ fn sysctl_backlog(name: &str) -> i32 {
     if ret != 0 || value == 0 {
         return 128;
     }
-    value.min(u32::from(u16::MAX)) as i32
+    value.min(u32::from(u16::MAX)).cast_signed()
 }
 
 /// The `kern.somaxconn` sysctl on openbsd, which has no `sysctlbyname` and
@@ -520,7 +520,7 @@ fn sysctl_kern_somaxconn() -> i32 {
     if ret != 0 || value == 0 {
         return 128;
     }
-    value.min(u32::from(u16::MAX)) as i32
+    value.min(u32::from(u16::MAX)).cast_signed()
 }
 
 fn closed_conn_error() -> io::Error {
