@@ -34,6 +34,11 @@ const ALPN: [&str; 1] = ["shadowquic"];
 /// Generous enough that a loaded CI box does not turn a slow-but-correct handshake into a
 /// failure, and short enough that a genuinely dead handshake still fails the test.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
+/// QUIC DATAGRAM is unreliable by design, so one send/receive pair races the network even on
+/// loopback. Re-offering the datagram this many times, each for one window, keeps the bound at
+/// [`HANDSHAKE_TIMEOUT`] while a session whose keys are wrong still never echoes it.
+const DATAGRAM_ATTEMPTS: usize = 4;
+const DATAGRAM_WINDOW: Duration = Duration::from_secs(5);
 
 fn user() -> JlsUser {
     JlsUser { username: "alice".to_owned(), password: "s3cret".to_owned() }
@@ -211,11 +216,19 @@ async fn assert_session_carries_traffic(conn: &Arc<dyn Conn>) {
         .expect("read the echo");
     assert_eq!(&buf[..n], b"shadowquic", "the stream round-trips through 1-RTT keys");
 
-    conn.send_datagram(b"ping".to_vec()).expect("send a datagram");
-    let echoed = tokio::time::timeout(HANDSHAKE_TIMEOUT, conn.receive_datagram(&CancellationToken::new()))
-        .await
-        .expect("the datagram arrives in time")
-        .expect("receive the datagram");
+    // A lost DATAGRAM frame is never retransmitted: offer it again on each window rather than
+    // failing on the first loss.
+    let mut echoed = None;
+    for _ in 0..DATAGRAM_ATTEMPTS {
+        conn.send_datagram(b"ping".to_vec()).expect("send a datagram");
+        if let Ok(received) =
+            tokio::time::timeout(DATAGRAM_WINDOW, conn.receive_datagram(&CancellationToken::new())).await
+        {
+            echoed = Some(received);
+            break;
+        }
+    }
+    let echoed = echoed.expect("the datagram arrives in time").expect("receive the datagram");
     assert_eq!(echoed, b"ping", "the datagram round-trips through 1-RTT keys");
 }
 

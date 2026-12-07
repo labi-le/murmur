@@ -389,6 +389,11 @@ mod tests {
         let url = format!("http://{}/", listener.local_addr().expect("a bound port"));
         tokio::spawn(async move {
             let (mut sock, _) = listener.accept().await.expect("accept");
+            // Read the request before answering: closing with it still unread resets the
+            // connection, and on Windows that reset discards the response the client is about to
+            // read.
+            let mut request = [0u8; 4096];
+            let _ = sock.read(&mut request).await;
             let _ = sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await;
         });
 
@@ -522,8 +527,15 @@ mod tests {
         let direct: Arc<dyn CProxy> = ConcreteProxy::new(new_direct());
         let proxies = vec![("DIRECT".to_owned(), direct)];
 
-        let target = "/proxies/DIRECT/delay?url=http://127.0.0.1:1/&timeout=2000&expected=";
-        let (status, body) = request("GET", target, &["DIRECT", "delay"], proxies).await;
+        // A port the test just released, not a fixed low one: Windows runners hold low ports in
+        // reserved (Hyper-V/WSL) ranges, where the connect is dropped and the probe reports its
+        // 2 s timeout instead of the refused connection this pins.
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
+        let closed_addr = closed.local_addr().expect("the free port");
+        drop(closed);
+
+        let target = format!("/proxies/DIRECT/delay?url=http://{closed_addr}/&timeout=2000&expected=");
+        let (status, body) = request("GET", &target, &["DIRECT", "delay"], proxies).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(body, b"{\"message\":\"An error occurred in the delay test\"}\n".to_vec());
     }

@@ -912,17 +912,40 @@ mod tests {
         let mut client = TcpStream::connect(proxy_addr).await.expect("client connect");
         let request = "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\nContent-Length: 1000000\r\n\r\n";
         client.write_all(request.as_bytes()).await.expect("client request write");
+
+        // The body floods in from beside the read, not before it: a server that closes with an
+        // unread body reset the connection, and on Windows the reset discards the response bytes
+        // already queued for a reader that had not asked for them yet. Arming the read first
+        // means the 407 is taken off the socket before the close can reset it, on every platform.
+        let (mut client_read, mut client_write) = client.into_split();
         let body = vec![0x41u8; 1_000_000];
-        client.write_all(&body).await.expect("client body write");
+        let body_write = tokio::spawn(async move {
+            // The server rejects on headers, so the tail of the body has nowhere to go once it
+            // closes; that outcome is what this test expects, not a failure.
+            let _ = client_write.write_all(&body).await;
+        });
 
         let mut response = Vec::new();
-        tokio::time::timeout(HANG_DEADLINE, client.read_to_end(&mut response))
-            .await
-            .expect("client read did not complete within the hang-detection deadline")
-            .expect("client read");
+        let mut chunk = [0u8; 1024];
+        loop {
+            match tokio::time::timeout(HANG_DEADLINE, client_read.read(&mut chunk)).await {
+                Ok(Ok(0)) => break,
+                Ok(Ok(n)) => {
+                    response.extend_from_slice(&chunk[..n]);
+                    if response.windows(4).any(|window| window == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                // The reset that follows the abort ends the read wherever it surfaces; the head
+                // the server wrote before it is what this test judges.
+                Ok(Err(_)) => break,
+                Err(_) => panic!("client read did not complete within the hang-detection deadline"),
+            }
+        }
         assert!(response.starts_with(b"HTTP/1.1 407"), "expected 407 Proxy Authentication Required, got {response:?}");
 
         server_task.await.expect("server task panicked");
+        let _ = body_write.await;
 
         let read = counters.total_read.load(Ordering::SeqCst);
         assert!(read < 8192, "server must reject on headers alone, without reading the 1 MB body; read {read} bytes");
