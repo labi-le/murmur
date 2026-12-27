@@ -169,6 +169,7 @@ fn convert_hysteria2(
     if !alpn.is_empty() {
         hysteria2.insert("alpn".to_owned(), json!(alpn.split(',').collect::<Vec<&str>>()));
     }
+    hysteria2.insert("fingerprint".to_owned(), json!(query.get("pinSHA256")));
     hysteria2.insert("down".to_owned(), json!(query.get("down")));
     hysteria2.insert("up".to_owned(), json!(query.get("up")));
 
@@ -1089,6 +1090,7 @@ mod tests {
                 "obfs": "salamander",
                 "obfs-password": "gawrgura",
                 "alpn": ["h3", "h4"],
+                "fingerprint": "65b3acd7db555768304a16abb6f4366c1a0c0bb5cec81429617f0150d7d66726",
                 "password": "letmein",
                 "up": "114",
                 "down": "514",
