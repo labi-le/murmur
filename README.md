@@ -1,13 +1,14 @@
 # murmur
 
-murmur is a Rust proxy core. It reads the Clash-compatible YAML configuration format and exposes
-the matching HTTP control API, so configs and controller clients written for that interface drive it
-unchanged: the same `proxies` / `proxy-groups` / `rules` sections, the same `mixed-port` and
-`external-controller` keys, the same `/proxies`, `/configs`, `/rules`, `/connections` and `/logs`
-endpoints. That compatibility is deliberate — it is what lets this binary run side by side with
-another implementation of the same interface against real proxy servers, and be checked against it,
-rather than only against its own test suite. Where the documentation needs a baseline for a
-compatibility claim it says **the reference**: another implementation of that interface, which
+murmur is a Rust proxy core for OpenWrt routers, Linux and Windows. It reads the Clash/Mihomo
+(Clash Meta) YAML configuration format and exposes the matching HTTP control API, so configs and
+controller clients written for that interface drive it unchanged: the same `proxies` /
+`proxy-groups` / `rules` sections, the same `mixed-port` and `external-controller` keys, the same
+`/proxies`, `/configs`, `/rules`, `/connections` and `/logs` endpoints. That compatibility is
+deliberate — it is what lets this binary run side by side with another implementation of the same
+interface against real proxy servers, and be checked against it, rather than only against its own
+test suite. Where the documentation needs a baseline for a compatibility claim it says **the
+reference**: another implementation of that interface, which
 `tools/diff_sweep.py` (see [`docs/verification.md`](docs/verification.md)) can start and probe
 beside this binary, `tools/e2e_vm.py` drives both through a fixed set of controlled scenarios in a
 disposable NixOS/QEMU/KVM guest, and `tools/e2e-pc` runs the native protocol stability suite on the
@@ -17,6 +18,23 @@ Internally the design is idiomatic Rust: closed enums where a dynamic dispatch w
 needed, `Option` for absence instead of a zero value, typed errors instead of stringly-typed ones,
 and `unsafe` denied outside a handful of justified, audited exceptions. Code paths that were carried
 but never reached were deleted rather than kept.
+
+## Features
+
+- Clash/Mihomo YAML configuration: `proxies`, `proxy-groups`, providers, `rules`, `dns`, `tun`,
+  listeners and controller settings, with the matching REST API (`/proxies`, `/configs`, `/rules`,
+  `/connections`, `/logs`).
+- Outbound protocols: VLESS (including REALITY and XHTTP), VMess, Trojan, Shadowsocks and SSR,
+  Snell, Hysteria and Hysteria2, TUIC, AnyTLS, ShadowTLS, ShadowQUIC, WireGuard, OpenVPN, SSH,
+  MASQUE, Mieru, Sudoku, TrustTunnel, SOCKS5 and HTTP, plus Tailscale, ZeroTier and EasyTier
+  overlays.
+- Inbound listeners: mixed HTTP/SOCKS5, dedicated HTTP, SOCKS5, TPROXY, redirect, TUN and
+  per-protocol listeners for VLESS, VMess, Trojan, Shadowsocks, Snell, Hysteria2, TUIC, AnyTLS,
+  ShadowQUIC, Mieru, Sudoku and TrustTunnel.
+- Routing and DNS: rule providers, GEOSITE/GeoIP and MMDB rules, process rules, connection
+  sniffing, Fake-IP DNS and hosts.
+- Router builds: OpenWrt `.ipk` packages and nightly `x86_64`, `aarch64`, `mipsel` and Windows
+  binaries.
 
 ## Quick start
 

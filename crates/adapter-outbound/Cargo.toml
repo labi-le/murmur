@@ -37,6 +37,7 @@ thiserror.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
 tokio-util.workspace = true
+url.workspace = true
 uuid.workspace = true
 murmur-common = { path = "../common" }
 murmur-common-convert = { path = "../common-convert" }
