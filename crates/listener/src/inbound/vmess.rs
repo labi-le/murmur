@@ -546,6 +546,23 @@ mod tests {
         test_inbound_vmess(inbound_options, outbound_options).await;
     }
 
+    /// A non-browser WebSocket handshake may carry `Sec-Fetch-Mode: websocket` without `Origin`;
+    /// it must still be treated as WebSocket-framed, not raw HTTPUpgrade.
+    #[tokio::test]
+    async fn test_inbound_vmess_ws_with_sec_fetch_mode_uses_websocket_framing() {
+        let inbound_options = VmessOption { ws_path: "/ws".to_owned(), ..Default::default() };
+        let outbound_options = OutVmessOption {
+            network: "ws".to_owned(),
+            ws_opts: WsOptions {
+                path: "/ws".to_owned(),
+                headers: std::collections::HashMap::from([("Sec-Fetch-Mode".to_owned(), "websocket".to_owned())]),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        test_inbound_vmess(inbound_options, outbound_options).await;
+    }
+
     #[tokio::test]
     async fn test_inbound_vmess_wss1() {
         let inbound_options = VmessOption {
@@ -645,11 +662,12 @@ mod tests {
             .expect("ShadowTLS VMess round trip timed out");
     }
 
-    /// A raw HTTPUpgrade handshake carrying `Sec-WebSocket-Key` must receive the 101 response
-    /// with the matching `Sec-WebSocket-Accept`, as the WebSocket-key-bearing HTTPUpgrade client
-    /// now sends.
+    /// A raw HTTPUpgrade handshake carrying `Sec-WebSocket-Key` and the explicit HTTPUpgrade
+    /// marker must receive the 101 response with the matching `Sec-WebSocket-Accept`, as the
+    /// WebSocket-key-bearing HTTPUpgrade client now sends.
     #[tokio::test]
     async fn test_inbound_vmess_ws_upgrade_accepts_websocket_key() {
+        use murmur_transport_vmess::websocket::{HTTP_UPGRADE_HEADER, HTTP_UPGRADE_HEADER_VALUE};
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::TcpStream;
 
@@ -673,7 +691,7 @@ mod tests {
         let key = "dGhlIHNhbXBsZSBub25jZQ==";
         let expected_accept = murmur_common_net::websocket::get_websocket_sec_accept(key);
         let request = format!(
-            "GET /ws HTTP/1.1\r\nHost: {addr}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+            "GET /ws HTTP/1.1\r\nHost: {addr}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n{HTTP_UPGRADE_HEADER}: {HTTP_UPGRADE_HEADER_VALUE}\r\n\r\n"
         );
         let mut stream = TcpStream::connect(addr).await.expect("connect to vmess inbound");
         stream.write_all(request.as_bytes()).await.expect("write HTTPUpgrade request");
@@ -699,5 +717,31 @@ mod tests {
         drop(stream);
         inbound.close().expect("vmess inbound close");
         tunnel.close();
+    }
+
+    /// Regression test for raw HTTPUpgrade framing after `Sec-WebSocket-Key` was added to the
+    /// handshake: even with custom browser-like headers (`Origin`, nonstandard `Sec-Fetch-Mode`)
+    /// and a custom marker value, the client emits the explicit HTTPUpgrade marker and the server
+    /// carries the tunnel raw, not wrapped in WebSocket frames.
+    #[tokio::test]
+    async fn test_inbound_vmess_ws_upgrade_uses_raw_framing_with_custom_headers() {
+        use murmur_transport_vmess::websocket::{HTTP_UPGRADE_HEADER, HTTP_UPGRADE_HEADER_VALUE};
+
+        let inbound_options = VmessOption { ws_path: "/ws".to_owned(), ..Default::default() };
+        let outbound_options = OutVmessOption {
+            network: "ws".to_owned(),
+            ws_opts: WsOptions {
+                path: "/ws".to_owned(),
+                v2ray_http_upgrade: true,
+                headers: std::collections::HashMap::from([
+                    ("Origin".to_owned(), "https://example.com".to_owned()),
+                    ("Sec-Fetch-Mode".to_owned(), "cors".to_owned()),
+                    (HTTP_UPGRADE_HEADER.to_owned(), "custom".to_owned()),
+                ]),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        test_inbound_vmess(inbound_options, outbound_options).await;
     }
 }

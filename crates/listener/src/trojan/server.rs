@@ -64,7 +64,7 @@ use murmur_transport_kcptun::common::smux::{
     accept as smux_accept, default_config as smux_default_config, server as smux_server,
 };
 use murmur_transport_shadowsocks::core::cipher::{Cipher, pick_cipher};
-use murmur_transport_vmess::websocket::{is_http_upgrade_request, stream_upgraded_websocket_conn};
+use murmur_transport_vmess::websocket::{HTTP_UPGRADE_HEADER, is_http_upgrade_request, stream_upgraded_websocket_conn};
 
 /// `gun::server::Handler`'s private response-body alias, redeclared locally: identical
 /// underlying type, so implementing `Handler` here needs no access to the private name.
@@ -101,8 +101,7 @@ impl GunHandler for WsMuxHandler {
         let sec_protocol = req.headers().get("sec-websocket-protocol").and_then(|v| v.to_str().ok()).map(str::to_owned);
         let raw_http_upgrade = is_http_upgrade_request(
             Some(&sec_key),
-            req.headers().get("sec-fetch-mode").and_then(|v| v.to_str().ok()),
-            req.headers().get("origin").and_then(|v| v.to_str().ok()),
+            req.headers().get(HTTP_UPGRADE_HEADER).and_then(|v| v.to_str().ok()),
         );
         let accept = get_websocket_sec_accept(&sec_key);
 

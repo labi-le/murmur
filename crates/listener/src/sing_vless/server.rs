@@ -53,7 +53,7 @@ use murmur_std_compat::net::{Addr, Conn as NetConn, TcpAddr};
 use murmur_transport::gun::server as gun_server;
 use murmur_transport_vless::encryption::factory::new_server as new_decryption_server;
 use murmur_transport_vless::encryption::server::ServerInstance;
-use murmur_transport_vmess::websocket::{is_http_upgrade_request, stream_upgraded_websocket_conn};
+use murmur_transport_vmess::websocket::{HTTP_UPGRADE_HEADER, is_http_upgrade_request, stream_upgraded_websocket_conn};
 use murmur_transport_xhttp::config::Config as XhttpConfig;
 use murmur_transport_xhttp::server as xhttp_server;
 
@@ -145,11 +145,8 @@ impl HttpLayer for WsRouter {
 
         let sec_key = header_str(&req, "sec-websocket-key");
         let sec_protocol = header_str(&req, "sec-websocket-protocol");
-        let raw_http_upgrade = is_http_upgrade_request(
-            sec_key.as_deref(),
-            header_str(&req, "sec-fetch-mode").as_deref(),
-            header_str(&req, "origin").as_deref(),
-        );
+        let raw_http_upgrade =
+            is_http_upgrade_request(sec_key.as_deref(), header_str(&req, HTTP_UPGRADE_HEADER).as_deref());
         let response = switching_protocols_response(sec_key.as_deref());
 
         let service = Arc::clone(&self.service);

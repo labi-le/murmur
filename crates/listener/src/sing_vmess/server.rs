@@ -58,7 +58,7 @@ use murmur_transport_mekya as mekya;
 use murmur_transport_mkcp as mkcp;
 use murmur_transport_vmess::sing::client::{COMMAND_TCP, COMMAND_UDP};
 use murmur_transport_vmess::sing::service::Service as VmessSingService;
-use murmur_transport_vmess::websocket::{is_http_upgrade_request, stream_upgraded_websocket_conn};
+use murmur_transport_vmess::websocket::{HTTP_UPGRADE_HEADER, is_http_upgrade_request, stream_upgraded_websocket_conn};
 
 const VMESS_MUX_FQDN: &str = "v1.mux.cool";
 
@@ -94,8 +94,7 @@ impl GunHandler for WsMuxHandler {
         let sec_protocol = req.headers().get("sec-websocket-protocol").and_then(|v| v.to_str().ok()).map(str::to_owned);
         let raw_http_upgrade = is_http_upgrade_request(
             sec_key.as_deref(),
-            req.headers().get("sec-fetch-mode").and_then(|v| v.to_str().ok()),
-            req.headers().get("origin").and_then(|v| v.to_str().ok()),
+            req.headers().get(HTTP_UPGRADE_HEADER).and_then(|v| v.to_str().ok()),
         );
         let accept = sec_key.as_deref().map(get_websocket_sec_accept);
 
