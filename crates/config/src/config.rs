@@ -1052,8 +1052,8 @@ fn default_raw_dns() -> RawDNS {
         ],
         name_server: vec!["https://doh.pub/dns-query".to_owned(), "tls://223.5.5.5:853".to_owned()],
         fake_ip_filter: vec![
-            "dns.msftnsci.com".to_owned(),
-            "www.msftnsci.com".to_owned(),
+            "dns.msftncsi.com".to_owned(),
+            "www.msftncsi.com".to_owned(),
             "www.msftconnecttest.com".to_owned(),
         ],
         fake_ip_filter_mode: FilterMode::FILTER_BLACK_LIST,
@@ -2860,6 +2860,20 @@ proxy-providers:
         assert_eq!(
             cfg.dns.default_nameserver,
             vec!["114.114.114.114".to_owned(), "223.5.5.5".to_owned(), "8.8.8.8".to_owned(), "1.0.0.1".to_owned(),]
+        );
+    }
+
+    #[test]
+    fn default_fake_ip_filter_exempts_windows_connectivity_probes() {
+        let cfg = default_raw_config().unwrap();
+
+        assert_eq!(
+            cfg.dns.fake_ip_filter,
+            vec![
+                "dns.msftncsi.com".to_owned(),
+                "www.msftncsi.com".to_owned(),
+                "www.msftconnecttest.com".to_owned(),
+            ]
         );
     }
 
