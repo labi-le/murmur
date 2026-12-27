@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::sync::{Arc, Weak};
 
 use anyhow::{Result, anyhow};
@@ -5,7 +6,8 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
-use murmur_component::dialer::dialer::{dial_context, new_dialer};
+use murmur_common_net::io::Datagram;
+use murmur_component::dialer::dialer::{Dialer, dial_context, new_dialer};
 use murmur_component::dialer::options::with_resolver;
 use murmur_component::resolver::resolver::direct_host_resolver;
 use murmur_component_loopback::detector::{Detector, DetectorExt};
@@ -50,6 +52,55 @@ impl core::fmt::Debug for Direct {
             .field("loop_back", &self.loop_back)
             .finish_non_exhaustive()
     }
+}
+
+/// Darwin's kernel can hand a TUN flow's source port to the wildcard UDP socket a DIRECT
+/// dial opens for that flow. Return traffic for the flow then hits the outbound socket instead
+/// of leaving through TUN, looping forever. mihomo and Xray rebind once on Darwin while holding
+/// the colliding socket open, forcing the kernel to pick another ephemeral port.
+const REBIND_ON_SOURCE_PORT_COLLISION: bool = cfg!(any(target_os = "macos", target_os = "ios"));
+
+#[must_use]
+fn is_source_port_collision(local_port: u16, source_port: u16) -> bool {
+    source_port != 0 && local_port == source_port
+}
+
+#[async_trait]
+trait PacketSocketBinder {
+    async fn bind(&self) -> Result<Box<dyn Datagram>>;
+}
+
+struct DirectPacketSocketBinder<'a> {
+    dialer: Dialer,
+    ctx: &'a CancellationToken,
+    addr_port: Option<SocketAddr>,
+}
+
+#[async_trait]
+impl PacketSocketBinder for DirectPacketSocketBinder<'_> {
+    async fn bind(&self) -> Result<Box<dyn Datagram>> {
+        self.dialer.listen_packet(self.ctx, "udp", "", self.addr_port).await
+    }
+}
+
+async fn bind_packet_socket<B: PacketSocketBinder + ?Sized>(
+    binder: &B,
+    source_port: u16,
+    rebind_on_collision: bool,
+) -> Result<Box<dyn Datagram>> {
+    let first = binder.bind().await?;
+    if !rebind_on_collision {
+        return Ok(first);
+    }
+    let local_port = first.local_addr()?.port();
+    if !is_source_port_collision(local_port, source_port) {
+        return Ok(first);
+    }
+    // Keep the colliding socket open until the replacement is bound so the kernel cannot reuse
+    // its port, then release it.
+    let rebound = binder.bind().await?;
+    drop(first);
+    Ok(rebound)
 }
 
 impl Direct {
@@ -139,7 +190,8 @@ impl CProxyAdapter for Direct {
         self.loop_back.check_packet_conn(metadata).await?;
         self.resolve_udp_impl(ctx, metadata).await?;
         let addr_port = metadata.addr_port();
-        let pc = new_dialer(self.base.dial_options()).listen_packet(ctx, "udp", "", addr_port).await?;
+        let binder = DirectPacketSocketBinder { dialer: new_dialer(self.base.dial_options()), ctx, addr_port };
+        let pc = bind_packet_socket(&binder, metadata.src_port, REBIND_ON_SOURCE_PORT_COLLISION).await?;
         let packet_conn = new_packet_conn(Arc::from(pc), self.self_arc()?);
         Ok(self.loop_back.new_packet_conn(packet_conn))
     }
@@ -452,5 +504,127 @@ mod dial_close_bridge_tests {
             .expect("killed conn must wake the parked read within the timeout")
             .unwrap();
         assert!(result.is_err(), "killing the conn must fail the parked read with an error, not Ok(0)/EOF");
+    }
+}
+
+#[cfg(test)]
+mod source_port_collision_tests {
+    use std::collections::VecDeque;
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    use async_trait::async_trait;
+    use murmur_common_net::io::Datagram;
+
+    use super::{PacketSocketBinder, bind_packet_socket, is_source_port_collision};
+
+    struct FakeDatagram {
+        port: u16,
+        closed: Arc<Mutex<Vec<u16>>>,
+    }
+
+    #[async_trait]
+    impl Datagram for FakeDatagram {
+        async fn recv_from(&self, _buf: &mut [u8]) -> std::io::Result<(usize, SocketAddr)> {
+            std::future::pending().await
+        }
+
+        async fn send_to(&self, buf: &[u8], _addr: SocketAddr) -> std::io::Result<usize> {
+            Ok(buf.len())
+        }
+
+        fn local_addr(&self) -> std::io::Result<SocketAddr> {
+            Ok(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), self.port))
+        }
+    }
+
+    impl Drop for FakeDatagram {
+        fn drop(&mut self) {
+            self.closed.lock().unwrap().push(self.port);
+        }
+    }
+
+    struct FakeBinder {
+        ports: Mutex<VecDeque<u16>>,
+        opened: AtomicUsize,
+        closed: Arc<Mutex<Vec<u16>>>,
+        closed_at_open: Mutex<Vec<Vec<u16>>>,
+    }
+
+    impl FakeBinder {
+        fn new(ports: &[u16]) -> Self {
+            Self {
+                ports: Mutex::new(ports.iter().copied().collect()),
+                opened: AtomicUsize::new(0),
+                closed: Arc::new(Mutex::new(Vec::new())),
+                closed_at_open: Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl PacketSocketBinder for FakeBinder {
+        async fn bind(&self) -> anyhow::Result<Box<dyn Datagram>> {
+            let closed_now = self.closed.lock().unwrap().clone();
+            self.closed_at_open.lock().unwrap().push(closed_now);
+            self.opened.fetch_add(1, Ordering::SeqCst);
+            let port = self.ports.lock().unwrap().pop_front().expect("a fake port for every open");
+            Ok(Box::new(FakeDatagram { port, closed: Arc::clone(&self.closed) }))
+        }
+    }
+
+    fn returned_port(pc: &dyn Datagram) -> u16 {
+        pc.local_addr().expect("fake datagram local addr").port()
+    }
+
+    #[test]
+    fn source_port_collision_requires_a_matching_nonzero_port() {
+        assert!(is_source_port_collision(40000, 40000));
+        assert!(!is_source_port_collision(40000, 40001));
+        assert!(!is_source_port_collision(40000, 0));
+        assert!(!is_source_port_collision(0, 0));
+    }
+
+    #[tokio::test]
+    async fn a_colliding_socket_is_rebound_once_while_the_first_stays_open_until_rebind() {
+        let binder = FakeBinder::new(&[40000, 40001]);
+        let pc = bind_packet_socket(&binder, 40000, true).await.expect("bind succeeds");
+
+        assert_eq!(returned_port(&*pc), 40001);
+        assert_eq!(binder.opened.load(Ordering::SeqCst), 2, "collision must rebind exactly once");
+        let closed_at_open = binder.closed_at_open.lock().unwrap().clone();
+        assert_eq!(closed_at_open, vec![Vec::<u16>::new(), Vec::new()], "first socket stays open through the rebind");
+        let closed = binder.closed.lock().unwrap().clone();
+        assert_eq!(closed, vec![40000], "colliding socket closes after the replacement is bound");
+    }
+
+    #[tokio::test]
+    async fn a_collision_rebinds_only_once_even_if_the_replacement_also_matches() {
+        let binder = FakeBinder::new(&[40000, 40000, 40001]);
+        let pc = bind_packet_socket(&binder, 40000, true).await.expect("bind succeeds");
+
+        assert_eq!(returned_port(&*pc), 40000);
+        assert_eq!(binder.opened.load(Ordering::SeqCst), 2, "the rebind branch is not a loop");
+    }
+
+    #[tokio::test]
+    async fn a_noncolliding_socket_is_not_rebound() {
+        let binder = FakeBinder::new(&[40000, 40001]);
+        let pc = bind_packet_socket(&binder, 40001, true).await.expect("bind succeeds");
+
+        assert_eq!(returned_port(&*pc), 40000);
+        assert_eq!(binder.opened.load(Ordering::SeqCst), 1);
+        assert!(binder.closed.lock().unwrap().is_empty(), "the kept socket stays open");
+    }
+
+    #[tokio::test]
+    async fn other_platforms_keep_the_first_socket() {
+        let binder = FakeBinder::new(&[40000, 40001]);
+        let pc = bind_packet_socket(&binder, 40000, false).await.expect("bind succeeds");
+
+        assert_eq!(returned_port(&*pc), 40000);
+        assert_eq!(binder.opened.load(Ordering::SeqCst), 1);
+        assert!(binder.closed.lock().unwrap().is_empty());
     }
 }
