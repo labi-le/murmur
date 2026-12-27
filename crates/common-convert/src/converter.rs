@@ -349,7 +349,9 @@ fn convert_ss(names: &mut HashMap<String, i32>, line: &str, scheme: &str, proxie
     let port = url_ss.port();
 
     if port.is_empty() {
-        let Ok(dc_buf) = try_decode_base64(&url_ss.host()) else {
+        let raw_payload =
+            line.split_once("://").map_or("", |(_, rest)| rest).split(['#', '?']).next().unwrap_or_default();
+        let Ok(dc_buf) = try_decode_base64(raw_payload) else {
             return;
         };
 
@@ -870,23 +872,27 @@ mod tests {
 
         use crate::base64::ENC_URL;
 
-        let plain = "aes-256-gcm:~~~~@192.0.2.1:8888";
-        let encodings = [
-            ("padded", ENC.encode(plain)),
-            ("unpadded", ENC_RAW.encode(plain)),
-            ("url-padded", ENC_URL.encode(plain)),
-            ("url-unpadded", ENC_RAW_URL.encode(plain)),
-        ];
-        for (variant, encoded) in encodings {
-            let line = format!("ss://{encoded}#ss-legacy");
-            let proxies = converts_v2ray(line.as_bytes()).unwrap_or_else(|err| panic!("{variant}: {err}"));
-            assert_eq!(1, proxies.len(), "{variant}");
-            assert_eq!(json!("ss-legacy"), proxies[0]["name"], "{variant}");
-            assert_eq!(json!("ss"), proxies[0]["type"], "{variant}");
-            assert_eq!(json!("192.0.2.1"), proxies[0]["server"], "{variant}");
-            assert_eq!(json!("8888"), proxies[0]["port"], "{variant}");
-            assert_eq!(json!("aes-256-gcm"), proxies[0]["cipher"], "{variant}");
-            assert_eq!(json!("~~~~"), proxies[0]["password"], "{variant}");
+        let cases =
+            [("plus", "aes-256-gcm:~~~~@192.0.2.1:8888", "~~~~"), ("slash", "aes-256-gcm:пп@192.0.2.1:8888", "пп")];
+        for (kind, plain, password) in cases {
+            let encodings = [
+                ("padded", ENC.encode(plain)),
+                ("unpadded", ENC_RAW.encode(plain)),
+                ("url-padded", ENC_URL.encode(plain)),
+                ("url-unpadded", ENC_RAW_URL.encode(plain)),
+            ];
+            for (variant, encoded) in encodings {
+                let label = format!("{kind}/{variant}");
+                let line = format!("ss://{encoded}#ss-legacy");
+                let proxies = converts_v2ray(line.as_bytes()).unwrap_or_else(|err| panic!("{label}: {err}"));
+                assert_eq!(1, proxies.len(), "{label}");
+                assert_eq!(json!("ss-legacy"), proxies[0]["name"], "{label}");
+                assert_eq!(json!("ss"), proxies[0]["type"], "{label}");
+                assert_eq!(json!("192.0.2.1"), proxies[0]["server"], "{label}");
+                assert_eq!(json!("8888"), proxies[0]["port"], "{label}");
+                assert_eq!(json!("aes-256-gcm"), proxies[0]["cipher"], "{label}");
+                assert_eq!(json!(password), proxies[0]["password"], "{label}");
+            }
         }
     }
 
