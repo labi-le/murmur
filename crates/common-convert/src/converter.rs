@@ -10,7 +10,7 @@ use super::base64::{
     url_safe,
 };
 use super::util::{cut, rand_user_agent, verify_method};
-use super::v::{PathUrl, Url, handle_v_share_link, parse_query};
+use super::v::{Encoding, PathUrl, Url, handle_v_share_link, parse_query, unescape};
 
 pub(crate) fn parse_bool(s: &str) -> Option<bool> {
     match s {
@@ -341,23 +341,37 @@ fn convert_vmess(
 }
 
 fn convert_ss(names: &mut HashMap<String, i32>, line: &str, scheme: &str, proxies: &mut Vec<Map<String, Value>>) {
-    let Some(mut url_ss) = Url::parse(line) else {
-        return;
-    };
-
-    let name = unique_name(names, &url_ss.fragment());
-    let port = url_ss.port();
-
-    if port.is_empty() {
-        let Ok(dc_buf) = decode(&ENC_RAW, url_ss.host().as_bytes()) else {
+    let parsed = Url::parse(line);
+    let has_port = parsed.as_ref().is_some_and(|url_ss| !url_ss.port().is_empty());
+    let fragment = if let Some(url_ss) = &parsed {
+        url_ss.fragment()
+    } else {
+        let fragment = line.split_once('#').map_or("", |(_, fragment)| fragment);
+        let Ok(fragment) = unescape(fragment, Encoding::Fragment) else {
             return;
         };
+        fragment
+    };
+    let name = unique_name(names, &fragment);
 
-        match Url::parse(&format!("ss://{}", String::from_utf8_lossy(&dc_buf))) {
-            Some(reparsed) => url_ss = reparsed,
-            None => return,
-        }
-    }
+    let url_ss = if has_port {
+        let Some(url_ss) = parsed else {
+            return;
+        };
+        url_ss
+    } else {
+        let raw_payload =
+            line.split_once("://").map_or("", |(_, rest)| rest).split(['#', '?']).next().unwrap_or_default();
+        let reparsed = std::iter::once(raw_payload).chain(raw_payload.strip_suffix('/')).find_map(|candidate| {
+            let candidate = unescape(candidate, Encoding::Path).ok()?;
+            let dc_buf = try_decode_base64(&candidate).ok()?;
+            Url::parse(&format!("ss://{}", String::from_utf8_lossy(&dc_buf)))
+        });
+        let Some(reparsed) = reparsed else {
+            return;
+        };
+        reparsed
+    };
 
     let cipher_raw = url_ss.user_username();
     let mut cipher = cipher_raw.clone();
@@ -860,6 +874,59 @@ mod tests {
             proxies[0]["h2-opts"]
         );
         assert!(!proxies[0].contains_key("http-opts"));
+    }
+
+    /// Legacy `ss://` links are `base64(method:password@host:port)`; padded and URL-safe
+    /// variants in the wild must decode, not drop the node.
+    #[test]
+    fn test_converts_v2_ray_ss_legacy_base64() {
+        use base64::Engine as _;
+
+        use crate::base64::ENC_URL;
+
+        let cases =
+            [("plus", "aes-256-gcm:~~~~@192.0.2.1:8888", "~~~~"), ("slash", "aes-256-gcm:пп@192.0.2.1:8888", "пп")];
+        for (kind, plain, password) in cases {
+            let encodings = [
+                ("padded", ENC.encode(plain)),
+                ("unpadded", ENC_RAW.encode(plain)),
+                ("url-padded", ENC_URL.encode(plain)),
+                ("url-unpadded", ENC_RAW_URL.encode(plain)),
+            ];
+            for (variant, encoded) in encodings {
+                for (trailing, path) in [("", ""), ("/", "/")] {
+                    let label = format!("{kind}/{variant}{trailing}");
+                    let line = format!("ss://{encoded}{path}#ss-legacy");
+                    let proxies = converts_v2ray(line.as_bytes()).unwrap_or_else(|err| panic!("{label}: {err}"));
+                    assert_eq!(1, proxies.len(), "{label}");
+                    assert_eq!(json!("ss-legacy"), proxies[0]["name"], "{label}");
+                    assert_eq!(json!("ss"), proxies[0]["type"], "{label}");
+                    assert_eq!(json!("192.0.2.1"), proxies[0]["server"], "{label}");
+                    assert_eq!(json!("8888"), proxies[0]["port"], "{label}");
+                    assert_eq!(json!("aes-256-gcm"), proxies[0]["cipher"], "{label}");
+                    assert_eq!(json!(password), proxies[0]["password"], "{label}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_converts_v2_ray_ss_legacy_base64_percent_encoded() {
+        let cases = [
+            ("YWVzLTI1Ni1nY206fn5%2BfkAxOTIuMC4yLjE6ODg4OA==#ss-legacy", "~~~~"),
+            ("YWVzLTI1Ni1nY2060L%2FQv0AxOTIuMC4yLjE6ODg4OA==#ss-legacy", "пп"),
+        ];
+        for (payload, password) in cases {
+            let line = format!("ss://{payload}");
+            let proxies = converts_v2ray(line.as_bytes()).unwrap_or_else(|err| panic!("{payload}: {err}"));
+            assert_eq!(1, proxies.len(), "{payload}");
+            assert_eq!(json!("ss-legacy"), proxies[0]["name"], "{payload}");
+            assert_eq!(json!("ss"), proxies[0]["type"], "{payload}");
+            assert_eq!(json!("192.0.2.1"), proxies[0]["server"], "{payload}");
+            assert_eq!(json!("8888"), proxies[0]["port"], "{payload}");
+            assert_eq!(json!("aes-256-gcm"), proxies[0]["cipher"], "{payload}");
+            assert_eq!(json!(password), proxies[0]["password"], "{payload}");
+        }
     }
 
     /// The outbound adapters only understand `ws` with the upgrade flag, so the legacy
