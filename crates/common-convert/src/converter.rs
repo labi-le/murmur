@@ -349,7 +349,7 @@ fn convert_ss(names: &mut HashMap<String, i32>, line: &str, scheme: &str, proxie
     let port = url_ss.port();
 
     if port.is_empty() {
-        let Ok(dc_buf) = decode(&ENC_RAW, url_ss.host().as_bytes()) else {
+        let Ok(dc_buf) = try_decode_base64(&url_ss.host()) else {
             return;
         };
 
@@ -860,6 +860,34 @@ mod tests {
             proxies[0]["h2-opts"]
         );
         assert!(!proxies[0].contains_key("http-opts"));
+    }
+
+    /// Legacy `ss://` links are `base64(method:password@host:port)`; padded and URL-safe
+    /// variants in the wild must decode, not drop the node.
+    #[test]
+    fn test_converts_v2_ray_ss_legacy_base64() {
+        use base64::Engine as _;
+
+        use crate::base64::ENC_URL;
+
+        let plain = "aes-256-gcm:~~~~@192.0.2.1:8888";
+        let encodings = [
+            ("padded", ENC.encode(plain)),
+            ("unpadded", ENC_RAW.encode(plain)),
+            ("url-padded", ENC_URL.encode(plain)),
+            ("url-unpadded", ENC_RAW_URL.encode(plain)),
+        ];
+        for (variant, encoded) in encodings {
+            let line = format!("ss://{encoded}#ss-legacy");
+            let proxies = converts_v2ray(line.as_bytes()).unwrap_or_else(|err| panic!("{variant}: {err}"));
+            assert_eq!(1, proxies.len(), "{variant}");
+            assert_eq!(json!("ss-legacy"), proxies[0]["name"], "{variant}");
+            assert_eq!(json!("ss"), proxies[0]["type"], "{variant}");
+            assert_eq!(json!("192.0.2.1"), proxies[0]["server"], "{variant}");
+            assert_eq!(json!("8888"), proxies[0]["port"], "{variant}");
+            assert_eq!(json!("aes-256-gcm"), proxies[0]["cipher"], "{variant}");
+            assert_eq!(json!("~~~~"), proxies[0]["password"], "{variant}");
+        }
     }
 
     /// The outbound adapters only understand `ws` with the upgrade flag, so the legacy
