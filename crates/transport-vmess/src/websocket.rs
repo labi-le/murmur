@@ -132,9 +132,12 @@ pub fn is_web_socket_upgrade(headers: &[(String, String)]) -> bool {
     header_get(headers, "Upgrade").is_some_and(|v| v == "websocket")
 }
 
+/// Whether `headers` describe a raw HTTPUpgrade request, including key-bearing requests marked
+/// with [`HTTP_UPGRADE_HEADER`].
 #[must_use]
 pub fn is_v2ray_http_update(headers: &[(String, String)]) -> bool {
-    is_web_socket_upgrade(headers) && header_get(headers, "Sec-WebSocket-Key").is_none()
+    is_web_socket_upgrade(headers)
+        && is_http_upgrade_request(header_get(headers, "Sec-WebSocket-Key"), header_get(headers, HTTP_UPGRADE_HEADER))
 }
 
 /// Request header selecting raw HTTPUpgrade framing for a murmur client. Legacy HTTPUpgrade was
@@ -2250,5 +2253,17 @@ mod tests {
         assert!(is_http_upgrade_request(Some("key"), Some("RAW")));
         assert!(!is_http_upgrade_request(Some("key"), None));
         assert!(!is_http_upgrade_request(Some("key"), Some("websocket")));
+
+        let upgrade = ("Upgrade".to_owned(), "websocket".to_owned());
+        let legacy = vec![upgrade.clone()];
+        let marked = vec![
+            upgrade.clone(),
+            ("Sec-WebSocket-Key".to_owned(), "key".to_owned()),
+            (HTTP_UPGRADE_HEADER.to_owned(), HTTP_UPGRADE_HEADER_VALUE.to_owned()),
+        ];
+        let websocket = vec![upgrade, ("Sec-WebSocket-Key".to_owned(), "key".to_owned())];
+        assert!(is_v2ray_http_update(&legacy));
+        assert!(is_v2ray_http_update(&marked));
+        assert!(!is_v2ray_http_update(&websocket));
     }
 }
