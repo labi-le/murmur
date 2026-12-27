@@ -514,7 +514,7 @@ mod de {
                 return Ok(match number_kind(number) {
                     NumKind::Int(value) => value.to_string(),
                     NumKind::Uint(value) => value.to_string(),
-                    NumKind::Float(value) => format_float_e(value),
+                    NumKind::Float(value) => value.to_string(),
                 });
             }
             Err(self.unconvertible("string"))
@@ -622,20 +622,6 @@ mod de {
             return Err("invalid syntax".to_owned());
         }
         Ok((negative, magnitude))
-    }
-
-    /// Formats a float in scientific notation, whose exponent is signed and at least two digits
-    /// wide.
-    fn format_float_e(value: f64) -> String {
-        let formatted = format!("{value:E}");
-        let Some((mantissa, exponent)) = formatted.split_once('E') else {
-            return formatted;
-        };
-        let (sign, digits) = match exponent.strip_prefix('-') {
-            Some(digits) => ('-', digits),
-            None => ('+', exponent),
-        };
-        format!("{mantissa}E{sign}{digits:0>2}")
     }
 
     struct SeqValues<'de> {
@@ -1251,6 +1237,36 @@ mod tests {
         let raw = mapping(vec![("foo", text("1")), ("bar", sequence(vec![int(1)]))]);
         let decoded: BazSlice = weak_decoder().decode(&raw).expect("decode");
         assert_eq!(BazSlice { foo: 1, bar: vec!["1".to_owned()] }, decoded);
+    }
+
+    #[derive(Debug, Deserialize, PartialEq)]
+    struct WeakFloatStrings {
+        #[serde(rename = "half")]
+        half: String,
+        #[serde(rename = "version")]
+        version: String,
+        #[serde(rename = "quarter")]
+        quarter: String,
+        #[serde(rename = "hundred")]
+        hundred: String,
+        #[serde(rename = "negative")]
+        negative: String,
+    }
+
+    #[test]
+    fn weak_type_float_to_string() {
+        let raw: Mapping =
+            yaml_serde::from_str("half: 1.5\nversion: 2024.12\nquarter: 0.25\nhundred: 100.0\nnegative: -3.75\n")
+                .expect("parse");
+        let decoded: WeakFloatStrings = weak_decoder().decode(&raw).expect("decode");
+        let expected = WeakFloatStrings {
+            half: "1.5".to_owned(),
+            version: "2024.12".to_owned(),
+            quarter: "0.25".to_owned(),
+            hundred: "100".to_owned(),
+            negative: "-3.75".to_owned(),
+        };
+        assert_eq!(expected, decoded);
     }
 
     #[derive(Debug, Deserialize, PartialEq)]
