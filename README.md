@@ -75,6 +75,7 @@ Detailed technical reference is split by topic under `docs/`:
 | [`docs/benchmarks.md`](docs/benchmarks.md) | Real-process workloads (`bench_workloads.py`), Criterion microbenchmarks, DHAT allocation accounting, and CPU/heap profiling |
 | [`docs/verification.md`](docs/verification.md) | Test suite, CI/release gates, differential sweep (`diff_sweep.py`), VM/native E2E harnesses (`e2e_vm.py`, `e2e-pc`), and closed defect log |
 | [`docs/guidelines-review.md`](docs/guidelines-review.md) | Lint posture, supply-chain audit, and verification history against [`RUST_GUIDELINES.md`](RUST_GUIDELINES.md) |
+| [`docs/upstream-review-prompt.md`](docs/upstream-review-prompt.md) | Standalone prompt for an agent comparing other proxy clients against `murmur` and proposing changes |
 
 ## Licence
 
