@@ -2135,9 +2135,13 @@ impl Masque {
             let mut conn_result = None;
             let lookup_result = loop {
                 tokio::select! {
+                    // cancel-safe: dropping `preconnect` drops the dial future, whose
+                    // `DialCancelGuard` stops the watcher and cancels the helper dial.
                     result = preconnect.as_mut(), if conn_result.is_none() => {
                         conn_result = Some(result);
                     }
+                    // cancel-safe: this arm borrows the pinned lookup future instead of
+                    // consuming it; a completed lookup closes its dedicated probe connection.
                     result = &mut lookup => break result,
                 }
             };

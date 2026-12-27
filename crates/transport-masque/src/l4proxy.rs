@@ -42,6 +42,21 @@ struct MigrationState {
     hook: Option<MigrateQuicFn>,
 }
 
+/// Releases the `after_func` watcher and cancels the dial token if a dial future is dropped.
+struct DialCancelGuard {
+    dial_ctx: CancellationToken,
+    stop: Option<Box<dyn Fn() -> bool + Send + Sync + 'static>>,
+}
+
+impl Drop for DialCancelGuard {
+    fn drop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop();
+        }
+        self.dial_ctx.cancel();
+    }
+}
+
 pub struct L4Client {
     dial_fn: DialQuicFn,
     run_lock: Semaphore,
@@ -152,6 +167,8 @@ impl L4Client {
         self.client_conn.lock().clone()
     }
 
+    // cancel-safe: the child dial token and its `after_func` watcher are owned by a drop guard, so
+    // dropping this future cancels the in-flight helper dial and stops the watcher.
     pub async fn dial_conn(&self, ctx: CancellationToken) -> anyhow::Result<Arc<h3::ClientConn>> {
         let _permit = tokio::select! {
             permit = self.run_lock.acquire() => permit?,
@@ -178,9 +195,9 @@ impl L4Client {
             let dial_ctx = dial_ctx.clone();
             move || dial_ctx.cancel()
         });
-        let dialed = (*self.dial_fn)(dial_ctx.clone()).await;
-        let _ = stop();
-        dial_ctx.cancel();
+        let guard = DialCancelGuard { dial_ctx: dial_ctx.clone(), stop: Some(Box::new(stop)) };
+        let dialed = (*self.dial_fn)(dial_ctx).await;
+        drop(guard);
 
         // The packet conn is needed only for its local address; it is not retained.
         let (packet_conn, quic_conn, migration) = dialed?;
