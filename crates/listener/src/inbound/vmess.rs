@@ -644,4 +644,60 @@ mod tests {
             .await
             .expect("ShadowTLS VMess round trip timed out");
     }
+
+    /// A raw HTTPUpgrade handshake carrying `Sec-WebSocket-Key` must receive the 101 response
+    /// with the matching `Sec-WebSocket-Accept`, as the WebSocket-key-bearing HTTPUpgrade client
+    /// now sends.
+    #[tokio::test]
+    async fn test_inbound_vmess_ws_upgrade_accepts_websocket_key() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpStream;
+
+        let inbound_options = VmessOption {
+            base: BaseOption {
+                name_str: "vmess_inbound".to_owned(),
+                listen: "127.0.0.1".to_owned(),
+                port: "0".to_owned(),
+                ..Default::default()
+            },
+            users: vec![VmessUser { username: "test".to_owned(), uuid: USER_UUID.clone(), alter_id: 0 }],
+            ws_path: "/ws".to_owned(),
+            ..Default::default()
+        };
+        let inbound = Vmess::new(Arc::new(inbound_options)).expect("vmess inbound construction");
+        let tunnel = HttpTestTunnel::new();
+        let listener_tunnel = Arc::clone(&tunnel);
+        inbound.listen(listener_tunnel).await.expect("vmess inbound listen");
+        let addr: SocketAddr = inbound.address().parse().expect("bound address");
+
+        let key = "dGhlIHNhbXBsZSBub25jZQ==";
+        let expected_accept = murmur_common_net::websocket::get_websocket_sec_accept(key);
+        let request = format!(
+            "GET /ws HTTP/1.1\r\nHost: {addr}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        );
+        let mut stream = TcpStream::connect(addr).await.expect("connect to vmess inbound");
+        stream.write_all(request.as_bytes()).await.expect("write HTTPUpgrade request");
+
+        let read_response = async {
+            let mut response = Vec::new();
+            let mut byte = [0u8; 1];
+            while !response.ends_with(b"\r\n\r\n") {
+                let n = stream.read(&mut byte).await.expect("read 101 response");
+                assert_ne!(n, 0, "server closed before completing the 101 response");
+                response.push(byte[0]);
+            }
+            String::from_utf8(response).expect("101 response is UTF-8")
+        };
+        let response = tokio::time::timeout(std::time::Duration::from_secs(5), read_response)
+            .await
+            .expect("101 response timed out");
+
+        assert!(response.starts_with("HTTP/1.1 101"), "unexpected response: {response:?}");
+        assert!(response.to_ascii_lowercase().contains("sec-websocket-accept:"), "{response:?}");
+        assert!(response.contains(&expected_accept), "missing Sec-WebSocket-Accept {expected_accept}: {response:?}");
+
+        drop(stream);
+        inbound.close().expect("vmess inbound close");
+        tunnel.close();
+    }
 }
