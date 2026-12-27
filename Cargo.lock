@@ -5323,9 +5323,11 @@ dependencies = [
 name = "murmur-transport-shadowtls"
 version = "1.19.15"
 dependencies = [
+ "aes-gcm 0.11.1",
  "anyhow",
  "byteorder",
  "hex",
+ "hkdf 0.13.0",
  "hmac 0.13.0",
  "murmur-common",
  "murmur-common-net",
