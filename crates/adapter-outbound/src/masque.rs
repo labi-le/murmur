@@ -245,6 +245,35 @@ struct MasqueQuicConfig {
     keep_alive_period: Duration,
 }
 
+/// Serializes blocking TUN reads across tunnel generations and carries a packet read by a
+/// canceled generation to the next one.
+struct TunRead {
+    /// One permit: only the generation holding it may read the TUN device or touch `pending`.
+    lock: tokio::sync::Semaphore,
+    /// A packet read by a generation whose `run_ctx` was canceled before it could write it.
+    pending: Mutex<Option<Vec<u8>>>,
+}
+
+impl TunRead {
+    fn new() -> Self {
+        Self { lock: tokio::sync::Semaphore::new(1), pending: Mutex::new(None) }
+    }
+}
+
+enum TunPacket<'a> {
+    Buffered(&'a mut [u8]),
+    Pending(Vec<u8>),
+}
+
+impl TunPacket<'_> {
+    fn payload(&mut self) -> &mut [u8] {
+        match self {
+            Self::Buffered(buffer) => buffer,
+            Self::Pending(packet) => packet.as_mut_slice(),
+        }
+    }
+}
+
 pub struct Masque {
     self_weak: Weak<Self>,
     base: Base,
@@ -260,6 +289,7 @@ pub struct Masque {
     run_lock: Arc<tokio::sync::Semaphore>,
     running: Bool,
     run_device: Bool,
+    tun_read: Arc<TunRead>,
 
     congestion_controller: CongestionController,
 
@@ -536,6 +566,7 @@ impl Masque {
                 run_lock: Arc::new(tokio::sync::Semaphore::new(1)),
                 running: new_bool(false),
                 run_device: new_bool(false),
+                tun_read: Arc::new(TunRead::new()),
                 congestion_controller: CongestionController::parse(&option.congestion_controller),
                 option,
             }
@@ -707,6 +738,9 @@ impl Masque {
         result
     }
 
+    // NOT cancel-safe: a drop while the tunnel handshake is in flight abandons a request that
+    // has already written on the connection, and the dialed tunnel is only closed by the
+    // cleanup installed after the handshake completes.
     async fn start_locked(self: &Arc<Self>, ctx: &CancellationToken) -> Result<()> {
         if !self.run_device.load() {
             let tun_device =
@@ -760,6 +794,7 @@ impl Masque {
             ),
             Arc::clone(&ip_conn),
             run_ctx.clone(),
+            Arc::clone(&self.tun_read),
             self.base.name.clone(),
         );
 
@@ -802,22 +837,32 @@ impl Masque {
         tun_device: Arc<dyn IpStack>,
         ip_conn: Arc<tokio::sync::Mutex<Box<dyn IpConn>>>,
         run_ctx: CancellationToken,
+        tun_read: Arc<TunRead>,
         name: String,
     ) {
         tokio::spawn(async move {
             let mut bufs = vec![pool::get(pool::UDP_BUFFER_SIZE)];
             let mut sizes = vec![0usize];
             while !run_ctx.is_cancelled() {
-                if let Err(e) = tun_device.read(&mut bufs, &mut sizes, 0) {
-                    errorln!("[Masque]({name}) error reading from TUN device: {e}");
-                    break;
-                }
-                let Some(size) = sizes.first().copied() else { break };
-                let Some(payload) = bufs.first_mut().and_then(|buf| buf.get_mut(..size)) else {
-                    errorln!("[Masque]({name}) TUN device reported {size} bytes, more than the receive buffer holds");
-                    break;
+                let mut packet = match Self::read_tun_packet(
+                    &tun_read,
+                    tun_device.as_ref(),
+                    &mut bufs,
+                    &mut sizes,
+                    &run_ctx,
+                )
+                .await
+                {
+                    Ok(Some(packet)) => packet,
+                    Ok(None) => break,
+                    Err(e) => {
+                        if !run_ctx.is_cancelled() {
+                            errorln!("[Masque]({name}) error reading from TUN device: {e}");
+                        }
+                        break;
+                    }
                 };
-                let write_result = ip_conn.lock().await.write_packet(payload).await;
+                let write_result = ip_conn.lock().await.write_packet(packet.payload()).await;
                 match write_result {
                     Ok(Some(icmp)) if !icmp.is_empty() => {
                         if let Err(e) = tun_device.write(&[icmp], 0) {
@@ -839,6 +884,54 @@ impl Masque {
             }
             run_ctx.cancel();
         });
+    }
+
+    /// Reads the next packet from the TUN device, or takes the packet a canceled generation
+    /// handed off. The read permit is released before this returns, so the caller can await
+    /// `write_packet` without blocking the next generation's reader.
+    ///
+    /// cancel-safe: a dropped wait on the semaphore leaves no packet consumed, and a packet read
+    /// after cancellation is stored back in `pending` before returning.
+    async fn read_tun_packet<'a>(
+        tun_read: &TunRead,
+        tun_device: &dyn IpStack,
+        bufs: &'a mut [Vec<u8>],
+        sizes: &mut [usize],
+        run_ctx: &CancellationToken,
+    ) -> Result<Option<TunPacket<'a>>> {
+        let permit = tokio::select! {
+            permit = tun_read.lock.acquire() => permit.map_err(|_e| anyhow!("TUN read lock closed"))?,
+            () = run_ctx.cancelled() => return Ok(None),
+        };
+        let pending = tun_read.pending.lock().take();
+        if let Some(packet) = pending {
+            if run_ctx.is_cancelled() {
+                *tun_read.pending.lock() = Some(packet);
+                return Ok(None);
+            }
+            drop(permit);
+            return Ok(Some(TunPacket::Pending(packet)));
+        }
+        if run_ctx.is_cancelled() {
+            return Ok(None);
+        }
+        let read_result = tun_device.read(bufs, sizes, 0);
+        drop(permit);
+        read_result?;
+        let Some(size) = sizes.first().copied() else {
+            return Err(anyhow!("TUN device read returned no packet size"));
+        };
+        let Some(buffer) = bufs.first_mut() else {
+            return Err(anyhow!("TUN device read returned no receive buffer"));
+        };
+        let Some(payload) = buffer.get_mut(..size) else {
+            return Err(anyhow!("TUN device reported {size} bytes, more than the receive buffer holds"));
+        };
+        if run_ctx.is_cancelled() {
+            *tun_read.pending.lock() = Some(payload.to_vec());
+            return Ok(None);
+        }
+        Ok(Some(TunPacket::Buffered(payload)))
     }
 
     async fn dial_context_l4(&self, ctx: &CancellationToken, metadata: &Metadata) -> Result<Box<dyn CConn>> {
@@ -1234,5 +1327,241 @@ mod tests {
         };
 
         Masque::new(option).expect("Masque::new must construct with a valid config now that generate_cert works");
+    }
+
+    use murmur_std_compat::net::{Conn as NetConn, PacketConn as NetPacketConn};
+    use std::collections::VecDeque;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct FakeTunState {
+        packets: VecDeque<Vec<u8>>,
+        stopped: bool,
+    }
+
+    struct BlockingTun {
+        state: std::sync::Mutex<FakeTunState>,
+        wake: std::sync::Condvar,
+        active_reads: AtomicUsize,
+        max_active_reads: AtomicUsize,
+        read_calls: AtomicUsize,
+        entered: tokio::sync::Notify,
+    }
+
+    impl BlockingTun {
+        fn new() -> Arc<Self> {
+            Arc::new(Self {
+                state: std::sync::Mutex::new(FakeTunState { packets: VecDeque::new(), stopped: false }),
+                wake: std::sync::Condvar::new(),
+                active_reads: AtomicUsize::new(0),
+                max_active_reads: AtomicUsize::new(0),
+                read_calls: AtomicUsize::new(0),
+                entered: tokio::sync::Notify::new(),
+            })
+        }
+
+        fn send(&self, packet: &[u8]) {
+            let mut state = self.state.lock().unwrap();
+            state.packets.push_back(packet.to_vec());
+            self.wake.notify_all();
+        }
+
+        fn stop(&self) {
+            let mut state = self.state.lock().unwrap();
+            state.stopped = true;
+            self.wake.notify_all();
+        }
+
+        fn max_active_reads(&self) -> usize {
+            self.max_active_reads.load(Ordering::SeqCst)
+        }
+
+        async fn wait_read_calls(&self, expected: usize) {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let entered = self.entered.notified();
+                    if self.read_calls.load(Ordering::SeqCst) >= expected {
+                        break;
+                    }
+                    entered.await;
+                }
+            })
+            .await
+            .expect("timed out waiting for a TUN read");
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl IpStack for BlockingTun {
+        async fn start(&self) -> Result<()> {
+            Ok(())
+        }
+
+        async fn dial_tcp(
+            &self,
+            _ctx: &CancellationToken,
+            _network: &str,
+            _source: SocketAddr,
+            _destination: SocketAddr,
+        ) -> Result<Box<dyn NetConn>> {
+            Err(anyhow!("fake TUN does not dial TCP"))
+        }
+
+        async fn dial_udp(
+            &self,
+            _ctx: &CancellationToken,
+            _network: &str,
+            _source: SocketAddr,
+            _destination: SocketAddr,
+        ) -> Result<Box<dyn NetConn>> {
+            Err(anyhow!("fake TUN does not dial UDP"))
+        }
+
+        async fn listen_udp(
+            &self,
+            _ctx: &CancellationToken,
+            _network: &str,
+            _local: SocketAddr,
+        ) -> Result<Box<dyn NetPacketConn>> {
+            Err(anyhow!("fake TUN does not listen UDP"))
+        }
+
+        fn read(&self, buffers: &mut [Vec<u8>], sizes: &mut [usize], offset: usize) -> Result<usize> {
+            let active = self.active_reads.fetch_add(1, Ordering::SeqCst) + 1;
+            self.max_active_reads.fetch_max(active, Ordering::SeqCst);
+            self.read_calls.fetch_add(1, Ordering::SeqCst);
+            self.entered.notify_one();
+            let packet = {
+                let mut state = self.state.lock().unwrap();
+                loop {
+                    if let Some(packet) = state.packets.pop_front() {
+                        break packet;
+                    }
+                    if state.stopped {
+                        self.active_reads.fetch_sub(1, Ordering::SeqCst);
+                        return Err(anyhow!("fake TUN stopped"));
+                    }
+                    state = self.wake.wait(state).unwrap();
+                }
+            };
+            self.active_reads.fetch_sub(1, Ordering::SeqCst);
+            let buffer = buffers.first_mut().ok_or_else(|| anyhow!("fake TUN read has no buffer"))?;
+            let payload = buffer.get_mut(offset..).ok_or_else(|| anyhow!("fake TUN read offset out of range"))?;
+            let len = packet.len().min(payload.len());
+            payload[..len].copy_from_slice(&packet[..len]);
+            sizes[0] = len;
+            Ok(1)
+        }
+
+        fn write(&self, buffers: &[Vec<u8>], _offset: usize) -> Result<usize> {
+            Ok(buffers.len())
+        }
+
+        fn mtu(&self) -> Result<u32> {
+            Ok(1500)
+        }
+
+        fn name(&self) -> Result<String> {
+            Ok("fake-tun".to_owned())
+        }
+
+        fn batch_size(&self) -> usize {
+            1
+        }
+
+        fn close(&self) -> Result<()> {
+            self.stop();
+            Ok(())
+        }
+    }
+
+    struct StopFakeTunOnDrop(Arc<BlockingTun>);
+
+    impl Drop for StopFakeTunOnDrop {
+        fn drop(&mut self) {
+            self.0.stop();
+        }
+    }
+
+    struct RecordingIpConn {
+        written: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+    }
+
+    #[async_trait::async_trait]
+    impl IpConn for RecordingIpConn {
+        async fn read_packet(&mut self) -> Result<Vec<u8>> {
+            Err(anyhow!("unused"))
+        }
+
+        async fn write_packet(&mut self, b: &mut [u8]) -> Result<Option<Vec<u8>>> {
+            let _ = self.written.send(b.to_vec());
+            Ok(None)
+        }
+
+        async fn close(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn reconnects_keep_one_tun_reader_and_hand_off_its_packet() {
+        let tun = BlockingTun::new();
+        let _stop = StopFakeTunOnDrop(Arc::clone(&tun));
+        let device: Arc<dyn IpStack> = Arc::<BlockingTun>::clone(&tun);
+
+        let (tx1, mut rx1) = tokio::sync::mpsc::unbounded_channel();
+        let (tx2, mut rx2) = tokio::sync::mpsc::unbounded_channel();
+        let (tx3, mut rx3) = tokio::sync::mpsc::unbounded_channel();
+        let conn1: Arc<tokio::sync::Mutex<Box<dyn IpConn>>> =
+            Arc::new(tokio::sync::Mutex::new(Box::new(RecordingIpConn { written: tx1 })));
+        let conn2: Arc<tokio::sync::Mutex<Box<dyn IpConn>>> =
+            Arc::new(tokio::sync::Mutex::new(Box::new(RecordingIpConn { written: tx2 })));
+        let conn3: Arc<tokio::sync::Mutex<Box<dyn IpConn>>> =
+            Arc::new(tokio::sync::Mutex::new(Box::new(RecordingIpConn { written: tx3 })));
+
+        let tun_read = Arc::new(TunRead::new());
+        let ctx1 = CancellationToken::new();
+        Masque::spawn_tun_to_ip_task(
+            Arc::clone(&device),
+            Arc::clone(&conn1),
+            ctx1.clone(),
+            Arc::clone(&tun_read),
+            "test".to_owned(),
+        );
+        tun.wait_read_calls(1).await;
+
+        ctx1.cancel();
+        let ctx2 = CancellationToken::new();
+        Masque::spawn_tun_to_ip_task(
+            Arc::clone(&device),
+            Arc::clone(&conn2),
+            ctx2.clone(),
+            Arc::clone(&tun_read),
+            "test".to_owned(),
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(tun.max_active_reads(), 1, "a second TUN reader started after the first reconnect");
+
+        ctx2.cancel();
+        let ctx3 = CancellationToken::new();
+        Masque::spawn_tun_to_ip_task(
+            Arc::clone(&device),
+            Arc::clone(&conn3),
+            ctx3.clone(),
+            Arc::clone(&tun_read),
+            "test".to_owned(),
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(tun.max_active_reads(), 1, "a second TUN reader started after the second reconnect");
+
+        tun.send(&[1, 2, 3, 4]);
+        let delivered = tokio::time::timeout(Duration::from_secs(5), rx3.recv())
+            .await
+            .expect("new tunnel did not receive the packet")
+            .expect("new tunnel channel closed");
+        assert_eq!(delivered, vec![1, 2, 3, 4]);
+        assert!(rx1.try_recv().is_err(), "canceled tunnel received the packet");
+        assert!(rx2.try_recv().is_err(), "canceled tunnel received the packet");
+        assert_eq!(tun.max_active_reads(), 1);
+        ctx3.cancel();
     }
 }
