@@ -1,34 +1,42 @@
 use super::protocol::UdpMessage;
 
-/// The fragment counter and total are one wire byte each, so the encoder truncates to that width.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "the fragment index and count are single-byte protocol fields; the encoder truncates to that width"
+/// A UDP message that needs more fragments than the single-byte `frag_count` wire field can hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "hysteria: a {payload_size} byte payload at capacity {max_payload_size} needs {fragment_count} fragments, above the 255 the wire field holds"
 )]
-fn frag_field(value: usize) -> u8 {
-    value as u8
+pub(crate) struct FragmentCountOverflow {
+    pub(crate) payload_size: usize,
+    pub(crate) max_payload_size: usize,
+    pub(crate) fragment_count: usize,
 }
 
-pub(crate) fn frag_udp_message(m: &UdpMessage, max_size: usize) -> Vec<UdpMessage> {
+/// Splits `m` into fragments no larger than `max_size`, failing when the split would need more
+/// than the 255 fragments the single-byte `frag_count` field can represent.
+pub(crate) fn frag_udp_message(m: &UdpMessage, max_size: usize) -> Result<Vec<UdpMessage>, FragmentCountOverflow> {
     if m.size() <= max_size {
-        return vec![m.clone()];
+        return Ok(vec![m.clone()]);
     }
     let max_payload_size = max_size.saturating_sub(m.header_size()).max(1);
     let full_payload = &m.data;
-    let frag_count = frag_field(full_payload.len().div_ceil(max_payload_size));
-    full_payload
+    let fragment_count = full_payload.len().div_ceil(max_payload_size);
+    let Ok(frag_count) = u8::try_from(fragment_count) else {
+        return Err(FragmentCountOverflow { payload_size: full_payload.len(), max_payload_size, fragment_count });
+    };
+    // The checked count bounds the chunk count at 255, so the `u8` index runs 0..=254.
+    Ok(full_payload
         .chunks(max_payload_size)
-        .enumerate()
-        .map(|(frag_id, chunk)| UdpMessage {
+        .zip(0u8..)
+        .map(|(chunk, frag_id)| UdpMessage {
             session_id: m.session_id,
             host: m.host.clone(),
             port: m.port,
             msg_id: m.msg_id,
-            frag_id: frag_field(frag_id),
+            frag_id,
             frag_count,
             data: chunk.to_vec(),
         })
-        .collect()
+        .collect())
 }
 
 #[derive(Default)]
@@ -120,7 +128,7 @@ mod tests {
             ),
         ];
         for (name, m, max_size, want) in cases {
-            let got = frag_udp_message(&m, max_size);
+            let got = frag_udp_message(&m, max_size).expect("the case fits the fragment limit");
             assert_eq!(got.len(), want.len(), "{name}");
             for (g, w) in got.iter().zip(want.iter()) {
                 assert_eq!(g.session_id, w.session_id, "{name}");
@@ -173,5 +181,36 @@ mod tests {
                 _ => panic!("{name}: got {got:?}, want {want:?}"),
             }
         }
+    }
+
+    #[test]
+    fn frag_udp_message_encodes_255_fragments_at_the_wire_limit() {
+        let header_size = msg(123, "test", 123, 0, 0, 1, b"").header_size();
+        let max_size = header_size + 1;
+        let payload: Vec<u8> = (0..255u16).map(|i| i as u8).collect();
+        let m = msg(123, "test", 123, 42, 0, 1, &payload);
+        let fragments = frag_udp_message(&m, max_size).expect("255 fragments fit the wire field");
+        assert_eq!(fragments.len(), 255);
+        for (index, fragment) in fragments.iter().enumerate() {
+            assert_eq!(usize::from(fragment.frag_id), index);
+            assert_eq!(fragment.frag_count, 255);
+            assert_eq!(fragment.data, vec![payload[index]]);
+        }
+        let mut defragger = Defragger::default();
+        let reassembled: Vec<UdpMessage> = fragments.into_iter().filter_map(|f| defragger.feed(f)).collect();
+        assert_eq!(reassembled.len(), 1);
+        assert_eq!(reassembled[0].data, payload);
+        assert_eq!(reassembled[0].frag_id, 0);
+        assert_eq!(reassembled[0].frag_count, 1);
+    }
+
+    #[test]
+    fn frag_udp_message_rejects_256_fragments_instead_of_wrapping_frag_count() {
+        let header_size = msg(123, "test", 123, 0, 0, 1, b"").header_size();
+        let max_size = header_size + 1;
+        let payload = vec![0xabu8; 256];
+        let m = msg(123, "test", 123, 42, 0, 1, &payload);
+        let err = frag_udp_message(&m, max_size).expect_err("256 fragments exceed the single-byte wire field");
+        assert_eq!(err, FragmentCountOverflow { payload_size: 256, max_payload_size: 1, fragment_count: 256 });
     }
 }
