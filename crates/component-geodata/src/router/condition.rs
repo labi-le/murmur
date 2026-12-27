@@ -5,6 +5,7 @@ use ipnet::IpNet;
 
 use crate::strmatcher::mph_matcher::MphMatcherGroup;
 use crate::strmatcher::strmatcher::{Matcher, Type as MatcherType};
+use murmur_common::utils::strings::lower_host;
 use murmur_component::cidr::ipcidr_set::IpCidrSet;
 use murmur_component_trie::domain_set::{DomainSet, DomainSetBuilder};
 
@@ -45,8 +46,8 @@ impl DomainMatcher for SuccinctDomainMatcher {
         if self.other_matchers.is_empty() {
             return false;
         }
-        let lowered = domain.to_lowercase();
-        self.other_matchers.iter().any(|matcher| matcher.match_(&lowered))
+        let lowered = lower_host(domain);
+        self.other_matchers.iter().any(|matcher| matcher.match_(lowered.as_ref()))
     }
 
     fn count(&self) -> usize {

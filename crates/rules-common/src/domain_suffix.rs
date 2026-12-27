@@ -1,9 +1,10 @@
 use std::borrow::Cow;
 
+use murmur_common::utils::strings::lower_host;
 use murmur_constant::metadata::Metadata;
 use murmur_constant::rule::{Rule, RuleMatchHelper, RuleType};
 
-use super::base::{Base, lower_host};
+use super::base::Base;
 
 #[derive(Debug)]
 pub struct DomainSuffix {

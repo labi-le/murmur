@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
 
+use murmur_common::utils::strings::lower_host;
 use murmur_component_geodata::router::condition::DomainMatcher as GeoDomainMatcher;
 use murmur_component_geodata::{init, utils};
 use murmur_constant::matcher::DomainMatcher;
@@ -14,7 +15,7 @@ use murmur_constant::metadata::Metadata;
 use murmur_constant::rule::{Rule, RuleGroup, RuleMatchHelper, RuleType};
 use murmur_log::{errorln, infoln};
 
-use super::base::{Base, lower_host};
+use super::base::Base;
 
 fn block_on<F: Future>(fut: F) -> F::Output {
     tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(fut))
