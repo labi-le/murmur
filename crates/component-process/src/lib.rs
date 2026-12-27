@@ -24,6 +24,8 @@ pub mod find_process_mode;
 pub mod process;
 #[cfg(target_os = "macos")]
 pub mod process_darwin;
+#[cfg(any(target_os = "macos", test))]
+pub(crate) mod process_darwin_procargs;
 #[cfg(all(target_os = "freebsd", target_arch = "x86_64"))]
 pub mod process_freebsd_amd64;
 #[cfg(any(target_os = "linux", target_os = "android"))]

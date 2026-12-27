@@ -4,6 +4,7 @@ use std::ptr;
 use std::sync::LazyLock;
 
 use super::process::{ProcessError, TCP, UDP};
+use super::process_darwin_procargs::{parse_proc_args_exec_path, resolve_exec_path};
 
 const PROCPIDPATHINFO: libc::c_int = 0xb;
 const PROCPIDPATHINFOSIZE: usize = 1024;
@@ -98,9 +99,14 @@ pub(crate) fn find_process_name(network: &str, ip: Option<IpAddr>, port: i32) ->
     Err(ProcessError::NotFound.into())
 }
 
-#[allow(unsafe_code)]
 pub(crate) fn get_exec_path_from_pid(pid: u32) -> anyhow::Result<String> {
     let pid = libc::c_int::try_from(pid).map_err(|_| anyhow::anyhow!("process id does not fit in a libc::c_int"))?;
+
+    resolve_exec_path(get_exec_path_from_proc_info(pid), || get_exec_path_from_proc_args(pid))
+}
+
+#[allow(unsafe_code)]
+fn get_exec_path_from_proc_info(pid: libc::c_int) -> anyhow::Result<String> {
     let buffer_size = libc::c_int::try_from(PROCPIDPATHINFOSIZE)
         .map_err(|_| anyhow::anyhow!("the proc_pidinfo buffer size does not fit in a libc::c_int"))?;
     let mut buf = vec![0u8; PROCPIDPATHINFOSIZE];
@@ -108,11 +114,20 @@ pub(crate) fn get_exec_path_from_pid(pid: u32) -> anyhow::Result<String> {
     // SAFETY: `buf` is a live buffer of the size passed as `buffersize`, and the call only writes
     // within it.
     let ret = unsafe { libc::proc_pidinfo(pid, PROCPIDPATHINFO, 0, buf.as_mut_ptr().cast(), buffer_size) };
-    if ret < 0 {
+    if ret <= 0 {
         return Err(std::io::Error::last_os_error().into());
     }
 
     Ok(byte_slice_to_string(&buf))
+}
+
+fn get_exec_path_from_proc_args(pid: libc::c_int) -> anyhow::Result<String> {
+    // proc_pidinfo resolves the path through the process's vnode, which fails once the running
+    // binary has been replaced and unlinked (for example by a self-updater). `KERN_PROCARGS2`
+    // still holds the path the process was started with.
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+    let buf = sysctl_raw_mib(&mut mib)?;
+    parse_proc_args_exec_path(&buf)
 }
 
 pub(crate) fn read_native_u32(b: &[u8], offset: usize) -> anyhow::Result<u32> {
@@ -148,6 +163,44 @@ fn sysctl_raw(name: &str) -> anyhow::Result<Vec<u8>> {
     let ret = unsafe {
         libc::sysctlbyname(
             name.as_ptr(),
+            buf.as_mut_ptr().cast::<libc::c_void>(),
+            ptr::addr_of_mut!(length),
+            ptr::null_mut(),
+            0,
+        )
+    };
+    if ret != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    buf.truncate(length);
+
+    Ok(buf)
+}
+
+/// The sysctl MIB form, which takes extra arguments such as a pid.
+#[allow(unsafe_code)]
+fn sysctl_raw_mib(mib: &mut [libc::c_int]) -> anyhow::Result<Vec<u8>> {
+    let mib_len = libc::c_uint::try_from(mib.len())
+        .map_err(|_| anyhow::anyhow!("the sysctl MIB length does not fit in a libc::c_uint"))?;
+    let mut length: libc::size_t = 0;
+    // SAFETY: a null `oldp` makes the kernel report the needed length only, and `mib` holds
+    // `mib_len` valid entries.
+    let ret = unsafe {
+        libc::sysctl(mib.as_mut_ptr(), mib_len, ptr::null_mut(), ptr::addr_of_mut!(length), ptr::null_mut(), 0)
+    };
+    if ret != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if length == 0 {
+        return Ok(Vec::new());
+    }
+
+    let mut buf = vec![0u8; length];
+    // SAFETY: `buf` holds exactly the length the kernel asked for above.
+    let ret = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            mib_len,
             buf.as_mut_ptr().cast::<libc::c_void>(),
             ptr::addr_of_mut!(length),
             ptr::null_mut(),
