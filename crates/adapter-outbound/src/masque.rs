@@ -1180,6 +1180,13 @@ impl TunPacket<'_> {
             Self::Pending(packet) => packet.as_mut_slice(),
         }
     }
+
+    fn into_payload(self) -> Vec<u8> {
+        match self {
+            Self::Buffered(buffer) => buffer.to_vec(),
+            Self::Pending(packet) => packet,
+        }
+    }
 }
 
 pub struct Masque {
@@ -2456,7 +2463,7 @@ impl Masque {
             let mut bufs = vec![pool::get(pool::UDP_BUFFER_SIZE)];
             let mut sizes = vec![0usize];
             while !run_ctx.is_cancelled() {
-                let mut packet = match Self::read_tun_packet(
+                let (mut packet, permit) = match Self::read_tun_packet(
                     &tun_read,
                     tun_device.as_ref(),
                     &mut bufs,
@@ -2465,7 +2472,7 @@ impl Masque {
                 )
                 .await
                 {
-                    Ok(Some(packet)) => packet,
+                    Ok(Some(packet_and_permit)) => packet_and_permit,
                     Ok(None) => break,
                     Err(e) => {
                         if !run_ctx.is_cancelled() {
@@ -2474,6 +2481,14 @@ impl Masque {
                         break;
                     }
                 };
+                if run_ctx.is_cancelled() {
+                    // Cancellation won after the read returned; park the packet for the next
+                    // generation while still holding the TUN read permit.
+                    *tun_read.pending.lock() = Some(packet.into_payload());
+                    drop(permit);
+                    break;
+                }
+                drop(permit);
                 let write_result = ip_conn.write_packet(packet.payload()).await;
                 match write_result {
                     Ok(Some(icmp)) if !icmp.is_empty() => {
@@ -2499,31 +2514,26 @@ impl Masque {
     }
 
     /// Reads the next packet from the TUN device, or takes the packet a canceled generation
-    /// handed off. The read permit is held through the cancellation check and handoff, and
-    /// released before returning a packet so the caller can await `write_packet` without
-    /// blocking the next generation's reader.
+    /// handed off. The read permit is returned with the packet so the caller can check for
+    /// cancellation and park the packet back in `pending` while still holding it; the caller
+    /// drops the permit before awaiting `write_packet`.
     ///
     /// cancel-safe: a dropped wait on the semaphore leaves no packet consumed, and a packet read
     /// after cancellation is stored back in `pending` before the permit is released.
-    async fn read_tun_packet<'a>(
-        tun_read: &TunRead,
+    async fn read_tun_packet<'buf, 'lock>(
+        tun_read: &'lock TunRead,
         tun_device: &dyn IpStack,
-        bufs: &'a mut [Vec<u8>],
+        bufs: &'buf mut [Vec<u8>],
         sizes: &mut [usize],
         run_ctx: &CancellationToken,
-    ) -> Result<Option<TunPacket<'a>>> {
+    ) -> Result<Option<(TunPacket<'buf>, tokio::sync::SemaphorePermit<'lock>)>> {
         let permit = tokio::select! {
             permit = tun_read.lock.acquire() => permit.map_err(|_e| anyhow!("TUN read lock closed"))?,
             () = run_ctx.cancelled() => return Ok(None),
         };
         let pending = tun_read.pending.lock().take();
         if let Some(packet) = pending {
-            if run_ctx.is_cancelled() {
-                *tun_read.pending.lock() = Some(packet);
-                return Ok(None);
-            }
-            drop(permit);
-            return Ok(Some(TunPacket::Pending(packet)));
+            return Ok(Some((TunPacket::Pending(packet), permit)));
         }
         if run_ctx.is_cancelled() {
             return Ok(None);
@@ -2539,12 +2549,7 @@ impl Masque {
         let Some(payload) = buffer.get_mut(..size) else {
             return Err(anyhow!("TUN device reported {size} bytes, more than the receive buffer holds"));
         };
-        if run_ctx.is_cancelled() {
-            *tun_read.pending.lock() = Some(payload.to_vec());
-            return Ok(None);
-        }
-        drop(permit);
-        Ok(Some(TunPacket::Buffered(payload)))
+        Ok(Some((TunPacket::Buffered(payload), permit)))
     }
 
     async fn dial_context_l4(&self, ctx: &CancellationToken, metadata: &Metadata) -> Result<Box<dyn CConn>> {
