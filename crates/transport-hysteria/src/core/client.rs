@@ -612,7 +612,8 @@ impl UdpConn for Arc<QuicPktConn> {
                     // Need to frag. `msg_id` must be > 0 when `frag_count` > 1.
                     msg.msg_id = rand::rng().random_range(0..0xFFFFu16) + 1;
                     let max_payload = usize::try_from(size_err.max_datagram_payload_size.max(0)).unwrap_or(0);
-                    for frag_msg in frag::frag_udp_message(&msg, max_payload) {
+                    let fragments = frag::frag_udp_message(&msg, max_payload)?;
+                    for frag_msg in fragments {
                         self.session.send_datagram(&frag_msg.pack())?;
                     }
                     Ok(())
@@ -647,7 +648,7 @@ impl UdpConn for Arc<QuicPktConn> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use tokio_util::sync::CancellationToken;
 
@@ -731,5 +732,124 @@ mod tests {
 
         assert!(fake.cancel_read_called.load(Ordering::SeqCst), "close must cancel-read the QUIC stream");
         assert!(fake.closed.load(Ordering::SeqCst), "close must reach the real QUIC stream close");
+    }
+
+    struct UnusedTls;
+
+    impl TlsConfig for UnusedTls {
+        fn rustls_client_config(&self) -> anyhow::Result<rustls::ClientConfig> {
+            Err(anyhow!("the packet-conn write path never builds a TLS config"))
+        }
+
+        fn server_name(&self) -> &str {
+            "example.com"
+        }
+    }
+
+    struct FakeQuicConn {
+        max_datagram_payload_size: i64,
+        oversized_attempts: AtomicUsize,
+        sent_fragments: SyncMutex<Vec<Vec<u8>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl RawQuicConn for FakeQuicConn {
+        fn local_addr(&self) -> Box<dyn Addr> {
+            Box::new(FakeAddr)
+        }
+
+        fn remote_addr(&self) -> Box<dyn Addr> {
+            Box::new(FakeAddr)
+        }
+
+        async fn open_stream_sync(&self) -> anyhow::Result<Arc<dyn murmur_quic::hysteria::Stream>> {
+            Err(anyhow!("unused by the packet-conn write path"))
+        }
+
+        fn open_stream(&self) -> anyhow::Result<Arc<dyn murmur_quic::hysteria::Stream>> {
+            Err(anyhow!("unused by the packet-conn write path"))
+        }
+
+        fn set_congestion_control(&self, _cc: Box<dyn murmur_quic::congestion::CongestionControlEx>) {}
+
+        fn close_with_error(&self, _code: murmur_quic::ApplicationErrorCode, _reason: &str) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        async fn receive_datagram(&self) -> anyhow::Result<Vec<u8>> {
+            Err(anyhow!("unused by the packet-conn write path"))
+        }
+
+        fn send_datagram(&self, data: &[u8]) -> anyhow::Result<()> {
+            if self.oversized_attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+                return Err(DatagramTooLargeError { max_datagram_payload_size: self.max_datagram_payload_size }.into());
+            }
+            self.sent_fragments.lock().push(data.to_vec());
+            Ok(())
+        }
+
+        fn as_any(&self) -> &dyn Any {
+            self
+        }
+    }
+
+    fn packet_conn_with_datagram_limit(max_datagram_payload_size: i64) -> (Arc<QuicPktConn>, Arc<FakeQuicConn>) {
+        let fake = Arc::new(FakeQuicConn {
+            max_datagram_payload_size,
+            oversized_attempts: AtomicUsize::new(0),
+            sent_fragments: SyncMutex::new(Vec::new()),
+        });
+        let session: Arc<dyn RawQuicConn> = Arc::<FakeQuicConn>::clone(&fake);
+        let factory: crate::transport::quic::TransportFactory =
+            Arc::new(|_: Arc<dyn murmur_std_compat::net::PacketConn>| -> Box<dyn crate::transport::quic::Transport> {
+                panic!("the packet-conn write path never dials")
+            });
+        let client = Client::new_client(
+            "example.com:53".to_owned(),
+            String::new(),
+            "udp".to_owned(),
+            Vec::new(),
+            Arc::new(UnusedTls),
+            Config::default(),
+            Arc::new(ClientTransport::new(factory)),
+            0,
+            0,
+            None,
+            None,
+            Duration::ZERO,
+            false,
+        )
+        .expect("build the client without dialing");
+        let (_tx, rx) = mpsc::channel(1);
+        let conn = Arc::new(QuicPktConn {
+            session,
+            stream: WrappedQuicStream::new(Arc::new(FakeQuicStream::default())),
+            udp_session_id: 7,
+            msg_rx: TokioMutex::new(rx),
+            client,
+        });
+        (conn, fake)
+    }
+
+    /// 256 required fragments cannot be encoded in the single-byte `frag_count` field: `write_to`
+    /// returns an error and sends no fragment rather than emitting a wrapped count.
+    #[tokio::test]
+    async fn write_to_drops_a_datagram_that_needs_more_than_255_fragments() {
+        // Host "example.com" makes the header 25 bytes, so a 26-byte datagram limit leaves one
+        // payload byte per fragment and a 256-byte payload needs 256 fragments.
+        let (conn, fake) = packet_conn_with_datagram_limit(26);
+        let payload = vec![0xabu8; 256];
+
+        let err = conn
+            .write_to(&payload, "example.com:53")
+            .await
+            .expect_err("a datagram needing 256 fragments must fail closed");
+        assert!(err.to_string().contains("255"), "the error names the wire limit: {err}");
+        assert_eq!(
+            fake.oversized_attempts.load(Ordering::SeqCst),
+            1,
+            "the unfragmented attempt is the only send attempt"
+        );
+        assert!(fake.sent_fragments.lock().is_empty(), "no fragment is sent when the count overflows");
     }
 }
