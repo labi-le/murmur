@@ -22,9 +22,39 @@ const CAPSULE_PROTOCOL_HEADER_VALUE: &str = "?1";
 
 #[async_trait]
 pub trait IpConn: Send + Sync {
-    async fn read_packet(&mut self) -> anyhow::Result<Vec<u8>>;
-    async fn write_packet(&mut self, b: &mut [u8]) -> anyhow::Result<Option<Vec<u8>>>;
-    async fn close(&mut self) -> anyhow::Result<()>;
+    async fn read_packet(&self) -> anyhow::Result<Vec<u8>>;
+    async fn write_packet(&self, b: &mut [u8]) -> anyhow::Result<Option<Vec<u8>>>;
+    async fn close(&self) -> anyhow::Result<()>;
+}
+
+#[async_trait]
+impl<T: IpConn + ?Sized> IpConn for Box<T> {
+    async fn read_packet(&self) -> anyhow::Result<Vec<u8>> {
+        (**self).read_packet().await
+    }
+
+    async fn write_packet(&self, b: &mut [u8]) -> anyhow::Result<Option<Vec<u8>>> {
+        (**self).write_packet(b).await
+    }
+
+    async fn close(&self) -> anyhow::Result<()> {
+        (**self).close().await
+    }
+}
+
+#[async_trait]
+impl<T: IpConn + ?Sized> IpConn for Arc<T> {
+    async fn read_packet(&self) -> anyhow::Result<Vec<u8>> {
+        (**self).read_packet().await
+    }
+
+    async fn write_packet(&self, b: &mut [u8]) -> anyhow::Result<Option<Vec<u8>>> {
+        (**self).write_packet(b).await
+    }
+
+    async fn close(&self) -> anyhow::Result<()> {
+        (**self).close().await
+    }
 }
 
 /// Mirror of the response fields this crate reads.
@@ -788,11 +818,11 @@ pub mod connectip {
         send: Arc<tokio::sync::Mutex<h3::StreamSend>>,
         state: Arc<Mutex<ConnState>>,
         writes: mpsc::Sender<WriteCapsule>,
-        datagrams: h3::DatagramReceiver,
+        datagrams: tokio::sync::Mutex<h3::DatagramReceiver>,
         close_notify: CancellationToken,
         hconn: Arc<h3::ClientConn>,
         stream_id: u64,
-        tasks: Vec<JoinHandle<()>>,
+        tasks: Mutex<Vec<JoinHandle<()>>>,
     }
 
     impl fmt::Debug for Conn {
@@ -855,7 +885,16 @@ pub mod connectip {
             }
         });
 
-        Conn { send, state, writes, datagrams, close_notify, hconn, stream_id, tasks: vec![read_task, write_task] }
+        Conn {
+            send,
+            state,
+            writes,
+            datagrams: tokio::sync::Mutex::new(datagrams),
+            close_notify,
+            hconn,
+            stream_id,
+            tasks: Mutex::new(vec![read_task, write_task]),
+        }
     }
 
     impl Conn {
@@ -880,11 +919,13 @@ pub mod connectip {
                 .await
         }
 
-        pub async fn read_packet(&mut self) -> anyhow::Result<Vec<u8>> {
+        pub async fn read_packet(&self) -> anyhow::Result<Vec<u8>> {
             loop {
-                let data = receive_datagram(&mut self.datagrams, None)
+                let mut datagrams = self.datagrams.lock().await;
+                let data = receive_datagram(&mut datagrams, None)
                     .await
                     .map_err(|err| self.close_err().map_or(err, anyhow::Error::from))?;
+                drop(datagrams);
                 let (context_id, n) =
                     quicvarint::parse(&data).map_err(|err| anyhow!("connect-ip: malformed datagram: {err}"))?;
                 if context_id != 0 {
@@ -908,7 +949,7 @@ pub mod connectip {
             clippy::unused_async,
             reason = "this inherent method backs the async `IpConn::write_packet` it implements"
         )]
-        pub async fn write_packet(&mut self, b: &mut [u8]) -> anyhow::Result<Option<Vec<u8>>> {
+        pub async fn write_packet(&self, b: &mut [u8]) -> anyhow::Result<Option<Vec<u8>>> {
             let data = match compose_datagram(b) {
                 Ok(data) => data,
                 Err(err) => {
@@ -929,7 +970,7 @@ pub mod connectip {
             Ok(None)
         }
 
-        pub async fn close(&mut self) -> anyhow::Result<()> {
+        pub async fn close(&self) -> anyhow::Result<()> {
             {
                 let mut state = self.state.lock();
                 if state.close_err.is_none() {
@@ -937,7 +978,11 @@ pub mod connectip {
                 }
             }
             self.close_notify.cancel();
-            for task in self.tasks.drain(..) {
+            let tasks = {
+                let mut tasks = self.tasks.lock();
+                tasks.drain(..).collect::<Vec<_>>()
+            };
+            for task in tasks {
                 task.abort();
             }
             self.send.lock().await.finish().map_err(|err| anyhow!("{err}"))
@@ -1419,15 +1464,15 @@ pub mod connectip {
     /// `*connectip.Conn` satisfies the `IpConn` interface, which `*Conn` does here too.
     #[async_trait]
     impl super::IpConn for Conn {
-        async fn read_packet(&mut self) -> anyhow::Result<Vec<u8>> {
+        async fn read_packet(&self) -> anyhow::Result<Vec<u8>> {
             Self::read_packet(self).await
         }
 
-        async fn write_packet(&mut self, b: &mut [u8]) -> anyhow::Result<Option<Vec<u8>>> {
+        async fn write_packet(&self, b: &mut [u8]) -> anyhow::Result<Option<Vec<u8>>> {
             Self::write_packet(self, b).await
         }
 
-        async fn close(&mut self) -> anyhow::Result<()> {
+        async fn close(&self) -> anyhow::Result<()> {
             Self::close(self).await
         }
     }
@@ -1823,8 +1868,9 @@ pub mod h3 {
                     Ok(())
                 }
                 _ => {
-                    self.close_with_error(H3_STREAM_CREATION_ERROR, "unknown stream type");
-                    Err(anyhow!("http3: unknown stream type: {stream_type}"))
+                    murmur_log::debugln!("http3: ignoring unknown peer unidirectional stream type {stream_type}");
+                    let _ = recv.stop(VarInt::from_u32(H3_NO_ERROR));
+                    Ok(())
                 }
             }
         }
@@ -3237,6 +3283,28 @@ pub mod h3 {
             }
         }
 
+        #[tokio::test]
+        async fn unknown_peer_unidirectional_stream_is_stopped_without_closing_the_connection() {
+            let pair = connect_pair().await;
+            let mut probe = pair.server.open_uni().await.expect("open a GREASE unidirectional stream");
+            probe.write_all(&[0x21, 0x00]).await.expect("write the unknown stream type and payload");
+            let _ = probe.finish();
+
+            let deadline = tokio::time::Instant::now() + FRAME_TIMEOUT;
+            loop {
+                assert!(
+                    pair.client.quic_conn().close_reason().is_none(),
+                    "the client closed the connection for an unknown peer stream type"
+                );
+                if pair.server.stats().frame_rx.stop_sending > 0 {
+                    break;
+                }
+                assert!(tokio::time::Instant::now() < deadline, "the client did not stop the unknown stream");
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            assert!(pair.client.quic_conn().close_reason().is_none());
+        }
+
         /// Starts a server control stream and writes its stream type.
         async fn open_control_stream(pair: &TestPair) -> SendStream {
             let mut control = pair.server.open_uni().await.expect("open the server control stream");
@@ -3483,7 +3551,7 @@ pub async fn connect_tunnel(
     additional_headers.insert(http::header::USER_AGENT, http::HeaderValue::from_static(""));
 
     let template = uritemplate::Template::must_new(connect_uri);
-    let (mut ip_conn, rsp) = match dial_ex(&ctx, &hconn, &template, "cf-connect-ip", &additional_headers, true).await {
+    let (ip_conn, rsp) = match dial_ex(&ctx, &hconn, &template, "cf-connect-ip", &additional_headers, true).await {
         Ok(dialed) => dialed,
         Err(err) => {
             let _ = tr.close();

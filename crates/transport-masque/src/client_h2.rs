@@ -351,7 +351,7 @@ pub async fn connect_tunnel_h2(
         return Err(anyhow!("connect-ip: failed to reserve client connection: {err}"));
     }
 
-    let (mut ip_conn, rsp) = match dial_h2(&ctx, &cc, &template, &h2_headers).await {
+    let (ip_conn, rsp) = match dial_h2(&ctx, &cc, &template, &h2_headers).await {
         Ok(dialed) => dialed,
         Err(err) => {
             let _ = cc.close();
@@ -604,7 +604,7 @@ impl H2IpConn {
 
 #[async_trait]
 impl IpConn for H2IpConn {
-    async fn read_packet(&mut self) -> anyhow::Result<Vec<u8>> {
+    async fn read_packet(&self) -> anyhow::Result<Vec<u8>> {
         loop {
             let data = match self.str.receive_datagram(None).await {
                 Ok(data) => data,
@@ -626,7 +626,7 @@ impl IpConn for H2IpConn {
         }
     }
 
-    async fn write_packet(&mut self, b: &mut [u8]) -> anyhow::Result<Option<Vec<u8>>> {
+    async fn write_packet(&self, b: &mut [u8]) -> anyhow::Result<Option<Vec<u8>>> {
         let composed = match Self::compose_datagram(b) {
             Ok(composed) => composed,
             Err(err) => {
@@ -644,7 +644,7 @@ impl IpConn for H2IpConn {
         Ok(None)
     }
 
-    async fn close(&mut self) -> anyhow::Result<()> {
+    async fn close(&self) -> anyhow::Result<()> {
         {
             let mut close_err = self.close_err.lock();
             if close_err.is_none() {
