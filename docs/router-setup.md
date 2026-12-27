@@ -399,7 +399,8 @@ the protected config. A `type: http` provider accepts a Clash-style document wit
 a top-level `proxies:` list **and** a v2ray-style URI list, base64-encoded or
 plain: when the YAML parse fails, the provider falls back to the built-in
 converter, which decodes the payload and accepts `vless://`, `vmess://`,
-`trojan://`, `ss://`, `ssr://`, `hysteria://`, `tuic://`, `anytls://` and
+`trojan://`, `ss://`, `ssr://`, `hysteria://`, `hysteria2://`, `hy2://`,
+`hysteria2+realm://`, `hy2+realm://`, `tuic://`, `anytls://` and
 `socks`/`http` lines. Keep that URL in `type: http` so `interval` refreshes the
 nodes; converting a base64 subscription into a local `proxies:` file by hand makes
 the result static, and `interval` then has nothing to fetch. A control-panel HTML
