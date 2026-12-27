@@ -496,8 +496,9 @@ pub trait DeviceWriter: Send + Sync {
 
 /// The per-datagram `UDPPacket` one TUN read hands to the tunnel.
 ///
-/// `local_addr` is the destination the sender addressed, which is what the UDP NAT table is keyed
-/// on; `in_addr` is the TUN's own address, the interface the packet physically arrived on.
+/// `local_addr` is the flow's source endpoint, the client that sent the datagram (and what the
+/// tunnel's UDP NAT table keys on, matching every other inbound); `in_addr` is the TUN's own
+/// address, the interface the packet physically arrived on.
 pub struct TunPacket {
     writer: std::sync::Arc<dyn DeviceWriter>,
     flow: Flow,
@@ -534,7 +535,7 @@ impl UDPPacket for TunPacket {
     }
 
     fn local_addr(&self) -> std::net::SocketAddr {
-        std::net::SocketAddr::new(self.flow.dst, self.flow.dst_port)
+        std::net::SocketAddr::new(self.flow.src, self.flow.src_port)
     }
 
     fn in_addr(&self) -> Option<std::net::SocketAddr> {
