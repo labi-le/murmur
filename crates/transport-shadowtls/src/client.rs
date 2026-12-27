@@ -198,9 +198,6 @@ fn u_tls_handshake_func(config: Arc<utls::Config>, client_fingerprint: String, v
                     if next_protos == *WS_ALPN {
                         utls::build_websocket_handshake_state(&mut tls_conn)?;
                     }
-                    if version == 2 {
-                        utls::build_removed_x25519_mlkem768_handshake_state(&mut tls_conn)?;
-                    }
                     return tls_conn.handshake_context(&ctx).await;
                 }
                 utls::client(Box::new(OldConnAsStream(conn)), Arc::new(tls_config)).handshake_context(&ctx).await
