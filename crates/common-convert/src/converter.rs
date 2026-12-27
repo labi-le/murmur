@@ -1142,6 +1142,12 @@ mod tests {
                 "443",
                 "443,5000-6000",
             ),
+            (
+                "hysteria2://letmein@[fe80::1%25eth%30]:443,5000-6000/?sni=example.com#zone-pct",
+                "fe80::1%eth0",
+                "443",
+                "443,5000-6000",
+            ),
         ];
         for (uri, server, port, ports) in cases {
             let proxies = converts_v2ray(uri.as_bytes()).unwrap();
@@ -1196,6 +1202,27 @@ mod tests {
         assert_eq!(json!("fe80::1%eth0"), proxy["server"]);
         assert_eq!(json!("8443"), proxy["port"]);
         assert_eq!(json!("letmein"), proxy["password"]);
+        assert_eq!(
+            json!({
+                "enable": true,
+                "server-url": "https://[fe80::1%25eth0]:8443",
+                "token": "tok3n",
+                "realm-id": "rid42",
+            }),
+            proxy["realm-opts"]
+        );
+    }
+
+    #[test]
+    fn test_converts_v2_ray_hysteria2_realm_ipv6_percent_encoded_zone_roundtrips() {
+        let uri = "hysteria2+realm://tok3n@[fe80::1%25eth%30]:8443/rid42?auth=letmein&sni=example.com#realm-zone-pct";
+
+        let proxies = converts_v2ray(uri.as_bytes()).unwrap();
+
+        assert_eq!(1, proxies.len());
+        let proxy = &proxies[0];
+        assert_eq!(json!("fe80::1%eth0"), proxy["server"]);
+        assert_eq!(json!("8443"), proxy["port"]);
         assert_eq!(
             json!({
                 "enable": true,
