@@ -109,6 +109,7 @@ pub async fn new_gost_websocket(
         client_fingerprint,
         v2ray_http_upgrade,
         v2ray_http_upgrade_fast_open,
+        v2ray_http_upgrade_legacy_handshake,
         ..
     } = WebsocketConfig::default();
     let mut config = WebsocketConfig {
@@ -124,6 +125,7 @@ pub async fn new_gost_websocket(
         client_fingerprint,
         v2ray_http_upgrade,
         v2ray_http_upgrade_fast_open,
+        v2ray_http_upgrade_legacy_handshake,
     };
 
     if option.tls {

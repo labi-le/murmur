@@ -180,6 +180,8 @@ struct V2rayObfsOption {
     v2ray_http_upgrade: bool,
     #[serde(rename = "v2ray-http-upgrade-fast-open", default)]
     v2ray_http_upgrade_fast_open: bool,
+    #[serde(rename = "v2ray-http-upgrade-legacy-handshake", default)]
+    v2ray_http_upgrade_legacy_handshake: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -752,6 +754,7 @@ impl ShadowSocks {
                     mux: opts.mux,
                     v2ray_http_upgrade: opts.v2ray_http_upgrade,
                     v2ray_http_upgrade_fast_open: opts.v2ray_http_upgrade_fast_open,
+                    v2ray_http_upgrade_legacy_handshake: opts.v2ray_http_upgrade_legacy_handshake,
                     port: String::new(),
                     tls: false,
                     ech_config: None,

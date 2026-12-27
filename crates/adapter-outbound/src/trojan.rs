@@ -300,6 +300,7 @@ impl Trojan {
                     early_data_header_name: self.option.ws_opts.early_data_header_name.clone(),
                     v2ray_http_upgrade: self.option.ws_opts.v2ray_http_upgrade,
                     v2ray_http_upgrade_fast_open: self.option.ws_opts.v2ray_http_upgrade_fast_open,
+                    v2ray_http_upgrade_legacy_handshake: self.option.ws_opts.v2ray_http_upgrade_legacy_handshake,
                     client_fingerprint: self.option.client_fingerprint.clone(),
                     ech_config: self.ech_config.clone(),
                     headers: Vec::new(),

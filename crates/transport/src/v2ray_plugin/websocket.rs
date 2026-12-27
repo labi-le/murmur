@@ -32,6 +32,7 @@ pub struct Option {
     pub mux: bool,
     pub v2ray_http_upgrade: bool,
     pub v2ray_http_upgrade_fast_open: bool,
+    pub v2ray_http_upgrade_legacy_handshake: bool,
 }
 
 impl std::fmt::Debug for Option {
@@ -50,6 +51,7 @@ impl std::fmt::Debug for Option {
             .field("mux", &self.mux)
             .field("v2ray_http_upgrade", &self.v2ray_http_upgrade)
             .field("v2ray_http_upgrade_fast_open", &self.v2ray_http_upgrade_fast_open)
+            .field("v2ray_http_upgrade_legacy_handshake", &self.v2ray_http_upgrade_legacy_handshake)
             .finish_non_exhaustive()
     }
 }
@@ -75,6 +77,7 @@ pub async fn new_v2ray_obfs(
         client_fingerprint,
         v2ray_http_upgrade: option.v2ray_http_upgrade,
         v2ray_http_upgrade_fast_open: option.v2ray_http_upgrade_fast_open,
+        v2ray_http_upgrade_legacy_handshake: option.v2ray_http_upgrade_legacy_handshake,
     };
 
     if option.tls {
