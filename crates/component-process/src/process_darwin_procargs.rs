@@ -8,9 +8,14 @@ pub(crate) fn resolve_exec_path(
 ) -> anyhow::Result<String> {
     match proc_info {
         Ok(path) if !path.is_empty() => Ok(path),
-        proc_info => match proc_args() {
+        Err(proc_info_err) => match proc_args() {
             Ok(path) if !path.is_empty() => Ok(path),
-            _ => proc_info,
+            _ => Err(proc_info_err),
+        },
+        Ok(_) => match proc_args() {
+            Ok(path) if !path.is_empty() => Ok(path),
+            Err(proc_args_err) => Err(proc_args_err),
+            Ok(_) => Err(anyhow::anyhow!("the kern.procargs2 exec path is empty")),
         },
     }
 }
@@ -100,5 +105,19 @@ mod tests {
         })
         .expect_err("both lookups failed");
         assert_eq!(err.to_string(), "proc_pidinfo failed");
+    }
+
+    #[test]
+    fn an_empty_proc_pidinfo_path_with_a_failed_fallback_returns_the_fallback_error() {
+        let err = resolve_exec_path(Ok(String::new()), || Err(anyhow::anyhow!("kern.procargs2 failed")))
+            .expect_err("both lookups produced no path");
+        assert_eq!(err.to_string(), "kern.procargs2 failed");
+    }
+
+    #[test]
+    fn an_empty_proc_pidinfo_path_with_an_empty_fallback_returns_an_error() {
+        let err = resolve_exec_path(Ok(String::new()), || Ok(String::new()))
+            .expect_err("both lookups produced an empty path");
+        assert_eq!(err.to_string(), "the kern.procargs2 exec path is empty");
     }
 }
