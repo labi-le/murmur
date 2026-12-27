@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use murmur_constant::metadata::Metadata;
 use murmur_constant::rule::{Rule, RuleMatchHelper, RuleType};
 
-use super::base::Base;
+use super::base::{Base, lower_host};
 
 #[derive(Debug)]
 pub struct DomainSuffix {
@@ -18,7 +18,8 @@ impl Rule for DomainSuffix {
     }
 
     fn match_(&self, metadata: &mut Metadata, _helper: &RuleMatchHelper) -> (bool, Cow<'_, str>) {
-        let domain = metadata.rule_host();
+        let domain = lower_host(metadata.rule_host());
+        let domain = domain.as_ref();
         let suffix = self.suffix.as_str();
         let matched = domain == suffix
             || (domain.len() > suffix.len()
@@ -69,10 +70,11 @@ mod tests {
     }
 
     #[test]
-    fn suffix_match_is_case_sensitive_on_the_host() {
+    fn suffix_match_is_case_insensitive_on_the_host() {
         let rule = DomainSuffix::new("EXAMPLE.com", "DIRECT");
         assert_eq!(matched(&rule, "www.example.com"), (true, "DIRECT".to_owned()));
-        assert!(!matched(&rule, "www.EXAMPLE.com").0);
+        assert_eq!(matched(&rule, "www.EXAMPLE.com"), (true, "DIRECT".to_owned()));
+        assert_eq!(matched(&rule, "MiXeD.Example.COM"), (true, "DIRECT".to_owned()));
     }
 
     #[test]

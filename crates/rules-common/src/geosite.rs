@@ -14,7 +14,7 @@ use murmur_constant::metadata::Metadata;
 use murmur_constant::rule::{Rule, RuleGroup, RuleMatchHelper, RuleType};
 use murmur_log::{errorln, infoln};
 
-use super::base::Base;
+use super::base::{Base, lower_host};
 
 fn block_on<F: Future>(fut: F) -> F::Output {
     tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(fut))
@@ -70,11 +70,16 @@ impl DomainMatcher for GEOSITE {
         let Ok(matcher) = self.get_domain_matcher() else {
             return false;
         };
-        matcher.apply_domain(domain)
+        Self::match_domain_with(matcher.as_ref(), domain)
     }
 }
 
 impl GEOSITE {
+    fn match_domain_with(matcher: &dyn GeoDomainMatcher, domain: &str) -> bool {
+        let domain = lower_host(domain);
+        matcher.apply_domain(domain.as_ref())
+    }
+
     #[must_use]
     pub fn adapter(&self) -> String {
         self.adapter.clone()
@@ -110,5 +115,30 @@ impl GEOSITE {
         infoln!("Finished initial GeoSite rule {} => {}, records: {}", country, adapter, matcher.count());
 
         Ok(geo_site)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug)]
+    struct ExactLowerMatcher(&'static str);
+
+    impl GeoDomainMatcher for ExactLowerMatcher {
+        fn apply_domain(&self, domain: &str) -> bool {
+            domain == self.0
+        }
+
+        fn count(&self) -> usize {
+            1
+        }
+    }
+
+    #[test]
+    fn geosite_matches_a_mixed_case_host() {
+        let matcher = ExactLowerMatcher("mixed.example.com");
+        assert!(GEOSITE::match_domain_with(&matcher, "MiXeD.Example.COM"));
+        assert!(!GEOSITE::match_domain_with(&matcher, "other.example.com"));
     }
 }

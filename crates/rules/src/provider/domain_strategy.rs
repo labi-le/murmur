@@ -156,7 +156,12 @@ mod tests {
                 name: "merge-terminals",
                 domains: &["example.com", ".example.com"],
                 expected: &["+.example.com"],
-                queries: &[("example.com", true), ("www.example.com", true)],
+                queries: &[
+                    ("example.com", true),
+                    ("Example.COM", true),
+                    ("www.example.com", true),
+                    ("WWW.Example.COM", true),
+                ],
             },
             TestCase {
                 name: "deduplicate",
