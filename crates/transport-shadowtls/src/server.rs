@@ -711,10 +711,17 @@ fn set_test_deadline(conn: &dyn NetConn) {
 mod tests {
     use std::collections::HashMap;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::task::{Context, Poll};
     use std::time::Duration;
 
+    use aes_gcm::aead::{Aead, KeyInit, Payload};
+    use aes_gcm::{Aes128Gcm, Aes256Gcm};
     use anyhow::anyhow;
     use byteorder::{BigEndian, ByteOrder};
+    use hkdf::Hkdf;
+    use parking_lot::Mutex;
+    use sha2::{Sha256, Sha384};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
     use tokio::sync::{mpsc, oneshot};
@@ -733,17 +740,352 @@ mod tests {
 
     const TEST_SERVER_NAME: &str = "shadowtls.example";
     const TEST_PASSWORD: &str = "shadowtls-test-password";
+    /// Upper bound on the handshake server's coalesced first write: its TLS flight plus one
+    /// post-handshake `NewSessionTicket` record. Kept below the 8 KiB `tokio::io::copy` buffer so
+    /// the copy task receives the whole write as one read.
+    const COALESCED_FIRST_FLIGHT_BYTES: usize = 8 * 1024;
 
     struct RoundTripCase {
         name: &'static str,
         version: i32,
         fingerprint: &'static str,
         alpn: Vec<String>,
+        coalesced_post_handshake_flight: bool,
+    }
+
+    /// Underlying stream for the camouflage TLS server that holds its first flight until the
+    /// server waits for client input, then writes the flight plus an opaque post-handshake TLS
+    /// record as one write.
+    ///
+    /// A real TLS 1.3 `NewSessionTicket` (as Go's crypto/tls server sends in the same flight as
+    /// `ServerHello`..`Finished`) is an encrypted `application_data` record; the client completes
+    /// the handshake at `Finished` without reading it, so only the raw bytes and their grouping
+    /// matter to the ShadowTLS v2 HMAC.
+    /// Writes the key-log lines into a shared buffer so the test can encrypt a valid
+    /// `NewSessionTicket` under the server's application traffic secret.
+    struct KeyLogWriter(Arc<Mutex<Vec<u8>>>);
+
+    impl io::Write for KeyLogWriter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.lock().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Builds the `NewSessionTicket` handshake record a TLS 1.3 server sends after the client
+    /// Finished, using the server application traffic secret (`SERVER_TRAFFIC_SECRET_0`) logged
+    /// during the handshake. The provider's default TLS 1.3 order picks AES-256-GCM-SHA384 when
+    /// the client offers it, otherwise AES-128-GCM-SHA256; the logged secret length selects the
+    /// matching HKDF hash and AEAD key size.
+    fn post_handshake_ticket_record(key_log: &[u8]) -> Vec<u8> {
+        let text = String::from_utf8_lossy(key_log);
+        let secret_line = text
+            .lines()
+            .rev()
+            .find(|line| line.starts_with("SERVER_TRAFFIC_SECRET_0 "))
+            .expect("server logged SERVER_TRAFFIC_SECRET_0");
+        let secret = hex::decode(secret_line.split_whitespace().nth(2).expect("keylog secret hex"))
+            .expect("keylog secret is valid hex");
+
+        let mut body = Vec::new();
+        body.extend_from_slice(&3600u32.to_be_bytes());
+        body.extend_from_slice(&0u32.to_be_bytes());
+        body.push(32);
+        body.extend_from_slice(&[0u8; 32]);
+        body.extend_from_slice(&32u16.to_be_bytes());
+        body.extend_from_slice(&[0xAB; 32]);
+        body.extend_from_slice(&0u16.to_be_bytes());
+
+        let body_len = u32::try_from(body.len()).expect("ticket body fits");
+        let mut handshake = vec![0x04, 0, 0, 0];
+        handshake[1..4].copy_from_slice(&body_len.to_be_bytes()[1..]);
+        handshake.extend_from_slice(&body);
+        let mut inner = handshake;
+        inner.push(HANDSHAKE);
+
+        let mut header = [0u8; TLS_HEADER_SIZE];
+        header[0] = APPLICATION_DATA;
+        header[1..3].copy_from_slice(&[3, 3]);
+        let record_len = u16::try_from(inner.len() + 16).expect("ticket record fits");
+        header[3..].copy_from_slice(&record_len.to_be_bytes());
+
+        let sealed = if secret.len() == 48 {
+            let key = tls13_expand_label_sha384(&secret, "key", 32);
+            let iv = tls13_expand_label_sha384(&secret, "iv", 12);
+            let nonce: &[u8; 12] = iv.as_slice().try_into().expect("iv is 12 bytes");
+            let cipher = Aes256Gcm::new_from_slice(&key).expect("AES-256 key accepts 32 bytes");
+            cipher.encrypt(nonce.into(), Payload { msg: &inner, aad: &header }).expect("encrypt ticket record")
+        } else {
+            let key = tls13_expand_label_sha256(&secret, "key", 16);
+            let iv = tls13_expand_label_sha256(&secret, "iv", 12);
+            let nonce: &[u8; 12] = iv.as_slice().try_into().expect("iv is 12 bytes");
+            let cipher = Aes128Gcm::new_from_slice(&key).expect("AES-128 key accepts 16 bytes");
+            cipher.encrypt(nonce.into(), Payload { msg: &inner, aad: &header }).expect("encrypt ticket record")
+        };
+        let mut record = header.to_vec();
+        record.extend_from_slice(&sealed);
+        record
+    }
+
+    fn tls13_label_info(label: &str, out_len: usize) -> Vec<u8> {
+        let full_label = format!("tls13 {label}");
+        let mut info = Vec::with_capacity(3 + full_label.len());
+        info.extend_from_slice(&u16::try_from(out_len).expect("label output fits").to_be_bytes());
+        info.push(u8::try_from(full_label.len()).expect("label fits"));
+        info.extend_from_slice(full_label.as_bytes());
+        info.push(0);
+        info
+    }
+
+    fn tls13_expand_label_sha256(secret: &[u8], label: &str, out_len: usize) -> Vec<u8> {
+        let info = tls13_label_info(label, out_len);
+        let prk = Hkdf::<Sha256>::from_prk(secret).expect("traffic secret is a SHA-256 PRK");
+        let mut out = vec![0u8; out_len];
+        prk.expand(&info, &mut out).expect("TLS 1.3 label expansion fits");
+        out
+    }
+
+    fn tls13_expand_label_sha384(secret: &[u8], label: &str, out_len: usize) -> Vec<u8> {
+        let info = tls13_label_info(label, out_len);
+        let prk = Hkdf::<Sha384>::from_prk(secret).expect("traffic secret is a SHA-384 PRK");
+        let mut out = vec![0u8; out_len];
+        prk.expand(&info, &mut out).expect("TLS 1.3 label expansion fits");
+        out
+    }
+
+    struct CoalescedFlightStream {
+        inner: TcpStream,
+        first_flight: Vec<u8>,
+        pending_write: Vec<u8>,
+        pending_offset: usize,
+        first_flight_flushed: bool,
+        first_batch_len: Arc<AtomicUsize>,
+        key_log: Arc<Mutex<Vec<u8>>>,
+    }
+
+    impl CoalescedFlightStream {
+        fn new(inner: TcpStream, first_batch_len: Arc<AtomicUsize>, key_log: Arc<Mutex<Vec<u8>>>) -> Self {
+            Self {
+                inner,
+                first_flight: Vec::new(),
+                pending_write: Vec::new(),
+                pending_offset: 0,
+                first_flight_flushed: false,
+                first_batch_len,
+                key_log,
+            }
+        }
+    }
+
+    impl AsyncRead for CoalescedFlightStream {
+        fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+            let this = self.get_mut();
+            if !this.first_flight_flushed && !this.first_flight.is_empty() {
+                if this.pending_write.is_empty() {
+                    let mut combined = std::mem::take(&mut this.first_flight);
+                    combined.extend_from_slice(&post_handshake_ticket_record(&this.key_log.lock()));
+                    assert!(
+                        combined.len() <= COALESCED_FIRST_FLIGHT_BYTES,
+                        "the coalesced flight ({combined_len} bytes) exceeds the copy buffer",
+                        combined_len = combined.len()
+                    );
+                    this.first_batch_len.store(combined.len(), Ordering::Release);
+                    this.pending_write = combined;
+                }
+                while this.pending_offset < this.pending_write.len() {
+                    match Pin::new(&mut this.inner).poll_write(cx, &this.pending_write[this.pending_offset..]) {
+                        Poll::Pending => return Poll::Pending,
+                        Poll::Ready(Err(err)) => return Poll::Ready(Err(err)),
+                        Poll::Ready(Ok(0)) => {
+                            return Poll::Ready(Err(io::Error::from(io::ErrorKind::WriteZero)));
+                        }
+                        Poll::Ready(Ok(n)) => this.pending_offset += n,
+                    }
+                }
+                this.pending_write.clear();
+                this.pending_offset = 0;
+                this.first_flight_flushed = true;
+            }
+            Pin::new(&mut this.inner).poll_read(cx, buf)
+        }
+    }
+
+    impl AsyncWrite for CoalescedFlightStream {
+        fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+            let this = self.get_mut();
+            if !this.first_flight_flushed {
+                this.first_flight.extend_from_slice(buf);
+                return Poll::Ready(Ok(buf.len()));
+            }
+            Pin::new(&mut this.inner).poll_write(cx, buf)
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            let this = self.get_mut();
+            if !this.first_flight_flushed {
+                return Poll::Ready(Ok(()));
+            }
+            Pin::new(&mut this.inner).poll_flush(cx)
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.get_mut().inner).poll_shutdown(cx)
+        }
+    }
+
+    impl Stream for CoalescedFlightStream {
+        fn local_addr(&self) -> io::Result<std::net::SocketAddr> {
+            self.inner.local_addr()
+        }
+
+        fn peer_addr(&self) -> io::Result<std::net::SocketAddr> {
+            self.inner.peer_addr()
+        }
+    }
+
+    /// Wraps the connection the ShadowTLS server dials to its handshake backend so the copy task
+    /// receives the coalesced first flight plus post-handshake record in one read, hence one
+    /// `HashWriteConn` write.
+    struct CoalescedFirstReadConn {
+        inner: TcpStream,
+        expected: Arc<AtomicUsize>,
+        buffered: Vec<u8>,
+        first_read_done: bool,
+    }
+
+    impl AsyncRead for CoalescedFirstReadConn {
+        fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+            let this = self.get_mut();
+            if this.first_read_done {
+                return Pin::new(&mut this.inner).poll_read(cx, buf);
+            }
+            let mut scratch = [0u8; COALESCED_FIRST_FLIGHT_BYTES];
+            loop {
+                let expected = this.expected.load(Ordering::Acquire);
+                if expected != 0 && this.buffered.len() >= expected {
+                    break;
+                }
+                let want = if expected == 0 {
+                    COALESCED_FIRST_FLIGHT_BYTES - this.buffered.len()
+                } else {
+                    (expected - this.buffered.len()).min(COALESCED_FIRST_FLIGHT_BYTES - this.buffered.len())
+                };
+                let mut read_buf = ReadBuf::new(&mut scratch[..want]);
+                match Pin::new(&mut this.inner).poll_read(cx, &mut read_buf) {
+                    Poll::Pending => return Poll::Pending,
+                    Poll::Ready(Err(err)) => return Poll::Ready(Err(err)),
+                    Poll::Ready(Ok(())) => {
+                        let filled = read_buf.filled();
+                        if filled.is_empty() {
+                            break;
+                        }
+                        this.buffered.extend_from_slice(filled);
+                    }
+                }
+            }
+            if this.buffered.is_empty() {
+                return Poll::Ready(Ok(()));
+            }
+            let take = buf.remaining().min(this.buffered.len());
+            buf.put_slice(&this.buffered[..take]);
+            this.buffered.drain(..take);
+            if this.buffered.is_empty() {
+                this.first_read_done = true;
+            }
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    impl AsyncWrite for CoalescedFirstReadConn {
+        fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+            Pin::new(&mut self.get_mut().inner).poll_write(cx, buf)
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.get_mut().inner).poll_flush(cx)
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.get_mut().inner).poll_shutdown(cx)
+        }
+    }
+
+    impl NetConn for CoalescedFirstReadConn {
+        fn local_addr(&self) -> io::Result<Box<dyn Addr>> {
+            let addr = self.inner.local_addr()?;
+            Ok(Box::new(TcpAddr::new(addr.ip(), addr.port())))
+        }
+
+        fn remote_addr(&self) -> io::Result<Box<dyn Addr>> {
+            let addr = self.inner.peer_addr()?;
+            Ok(Box::new(TcpAddr::new(addr.ip(), addr.port())))
+        }
+
+        fn close(&self) -> io::Result<()> {
+            NetConn::close(&self.inner)
+        }
+    }
+
+    async fn start_camouflage_server_with_coalesced_flight() -> (String, Arc<AtomicUsize>) {
+        let (certificate_pem, private_key_pem, _fingerprint) =
+            new_random_tls_key_pair(KeyPairType::KEY_PAIR_TYPE_P256).expect("generate camouflage key pair");
+        let loader = new_tls_key_pair_loader(&certificate_pem, &private_key_pem).expect("build key pair loader");
+        let certificate = loader().expect("load camouflage certificate");
+        let key_log = Arc::new(Mutex::new(Vec::new()));
+        let key_log_writer: Arc<Mutex<dyn io::Write + Send + Sync>> =
+            Arc::new(Mutex::new(KeyLogWriter(Arc::clone(&key_log))));
+        let config = utls::Config {
+            certificates: vec![certificate],
+            next_protos: DEFAULT_ALPN.clone(),
+            min_version: utls::VERSION_TLS12,
+            session_tickets_disabled: true,
+            key_log_writer: Some(key_log_writer),
+            ..Default::default()
+        };
+        let raw_listener = TcpListener::bind("127.0.0.1:0").await.expect("bind camouflage listener");
+        let addr = raw_listener.local_addr().expect("camouflage listener addr").to_string();
+        let first_batch_len = Arc::new(AtomicUsize::new(0));
+        let listener_batch = Arc::clone(&first_batch_len);
+        let listener_key_log = Arc::clone(&key_log);
+        let tls_config = Arc::new(config);
+        tokio::spawn(async move {
+            loop {
+                let Ok((stream, _)) = raw_listener.accept().await else { return };
+                let conn = utls::server(
+                    Box::new(CoalescedFlightStream::new(
+                        stream,
+                        Arc::clone(&listener_batch),
+                        Arc::clone(&listener_key_log),
+                    )),
+                    Arc::clone(&tls_config),
+                );
+                tokio::spawn(async move {
+                    let (mut reader, mut writer) = tokio::io::split(conn);
+                    let _ =
+                        tokio::time::timeout(Duration::from_secs(10), tokio::io::copy(&mut reader, &mut writer)).await;
+                });
+            }
+        });
+        (addr, first_batch_len)
     }
 
     async fn run_round_trip_case(case: &RoundTripCase) {
-        let camouflage_addr = start_camouflage_server(case.version == 1).await;
-        let server_config = Arc::new(new_test_server_config(case.version, &camouflage_addr, &[], false));
+        let (camouflage_addr, first_batch) = if case.coalesced_post_handshake_flight {
+            let (addr, first_batch) = start_camouflage_server_with_coalesced_flight().await;
+            (addr, Some(first_batch))
+        } else {
+            (start_camouflage_server(case.version == 1).await, None)
+        };
+        let server_config = Arc::new(match first_batch {
+            Some(first_batch) => {
+                new_test_server_config_with_coalesced_first_read(case.version, &camouflage_addr, first_batch)
+            }
+            None => new_test_server_config(case.version, &camouflage_addr, &[], false),
+        });
         let (frontend_addr, result_rx) = start_server(server_config).await;
 
         let raw_client =
@@ -796,13 +1138,142 @@ mod tests {
     #[tokio::test]
     async fn server_round_trip() {
         let cases = vec![
-            RoundTripCase { name: "v1", version: 1, fingerprint: "", alpn: Vec::new() },
-            RoundTripCase { name: "v2", version: 2, fingerprint: "", alpn: Vec::new() },
-            RoundTripCase { name: "v2-utls-websocket", version: 2, fingerprint: "chrome", alpn: WS_ALPN.clone() },
+            RoundTripCase {
+                name: "v1",
+                version: 1,
+                fingerprint: "",
+                alpn: Vec::new(),
+                coalesced_post_handshake_flight: false,
+            },
+            RoundTripCase {
+                name: "v2",
+                version: 2,
+                fingerprint: "",
+                alpn: Vec::new(),
+                coalesced_post_handshake_flight: false,
+            },
+            RoundTripCase {
+                name: "v2-utls-websocket",
+                version: 2,
+                fingerprint: "chrome",
+                alpn: WS_ALPN.clone(),
+                coalesced_post_handshake_flight: false,
+            },
         ];
         for case in &cases {
             run_round_trip_case(case).await;
         }
+    }
+
+    /// Regression for ShadowTLS v2 authentication when the handshake server sends its flight
+    /// and a trailing post-handshake record in one write, as a Go crypto/tls server does with
+    /// `NewSessionTicket`. Both the rustls path (`fingerprint: ""`) and the uTLS path
+    /// (`fingerprint: "chrome"`) must hash every byte read from the socket so the HMAC covers
+    /// bytes the TLS stack did not consume before the handshake finished.
+    #[tokio::test]
+    async fn server_round_trip_hashes_a_trailing_post_handshake_record_for_both_fingerprints() {
+        let cases = vec![
+            RoundTripCase {
+                name: "v2-rustls",
+                version: 2,
+                fingerprint: "",
+                alpn: Vec::new(),
+                coalesced_post_handshake_flight: true,
+            },
+            RoundTripCase {
+                name: "v2-utls",
+                version: 2,
+                fingerprint: "chrome",
+                alpn: Vec::new(),
+                coalesced_post_handshake_flight: true,
+            },
+        ];
+        for case in &cases {
+            run_round_trip_case(case).await;
+        }
+    }
+
+    /// Returns the body of the ClientHello extension with `wanted_type`.
+    fn client_hello_extension<'a>(frame: &'a [u8], wanted_type: u16) -> Option<&'a [u8]> {
+        if frame.first() != Some(&HANDSHAKE) || frame.get(TLS_HEADER_SIZE) != Some(&CLIENT_HELLO) {
+            return None;
+        }
+        let hello = frame.get(TLS_HEADER_SIZE + 4..)?;
+        let mut offset = 2 + 32;
+        let session_id_len = usize::from(*hello.get(offset)?);
+        offset += 1 + session_id_len;
+        let cipher_suites_len = usize::from(BigEndian::read_u16(hello.get(offset..offset + 2)?));
+        offset += 2 + cipher_suites_len;
+        let compression_len = usize::from(*hello.get(offset)?);
+        offset += 1 + compression_len;
+        let extensions_len = usize::from(BigEndian::read_u16(hello.get(offset..offset + 2)?));
+        offset += 2;
+        let mut extensions = hello.get(offset..offset + extensions_len)?;
+        while extensions.len() >= 4 {
+            let extension_type = BigEndian::read_u16(&extensions[..2]);
+            let extension_len = usize::from(BigEndian::read_u16(&extensions[2..4]));
+            let body = extensions.get(4..4 + extension_len)?;
+            if extension_type == wanted_type {
+                return Some(body);
+            }
+            extensions = extensions.get(4 + extension_len..)?;
+        }
+        None
+    }
+
+    fn offered_groups_in_supported_groups(frame: &[u8]) -> Vec<u16> {
+        let body = client_hello_extension(frame, 10).expect("ClientHello supported_groups extension");
+        let list_len = usize::from(BigEndian::read_u16(&body[..2]));
+        body.get(2..2 + list_len)
+            .expect("supported_groups list fits the extension")
+            .chunks_exact(2)
+            .map(BigEndian::read_u16)
+            .collect()
+    }
+
+    fn offered_groups_in_key_share(frame: &[u8]) -> Vec<u16> {
+        let body = client_hello_extension(frame, 51).expect("ClientHello key_share extension");
+        let list_len = usize::from(BigEndian::read_u16(&body[..2]));
+        let mut shares = body.get(2..2 + list_len).expect("key_share list fits the extension");
+        let mut groups = Vec::new();
+        while shares.len() >= 4 {
+            groups.push(BigEndian::read_u16(&shares[..2]));
+            let key_len = usize::from(BigEndian::read_u16(&shares[2..4]));
+            shares = shares.get(4 + key_len..).expect("key_share entry fits the extension");
+        }
+        groups
+    }
+
+    /// The `chrome` fingerprint must keep advertising the `X25519MLKEM768` hybrid group in a
+    /// ShadowTLS v2 ClientHello; removing the workaround restores the modern browser offer.
+    #[tokio::test]
+    async fn v2_chrome_client_hello_offers_x25519_mlkem768() {
+        let (client_side, mut server_side) = murmur_common_net::pipe();
+        let option = ShadowTLSOption {
+            password: TEST_PASSWORD.to_owned(),
+            host: TEST_SERVER_NAME.to_owned(),
+            client_fingerprint: "chrome".to_owned(),
+            skip_cert_verify: true,
+            version: 2,
+            ..Default::default()
+        };
+        let ctx = CancellationToken::new();
+        let cancel = ctx.clone();
+        let client = tokio::spawn(async move {
+            let _ = new_shadow_tls(&cancel, Box::new(OldConnAsStream(client_side)), Some(&option)).await;
+        });
+        let frame = read_frame(&mut server_side).await.expect("read v2 chrome ClientHello");
+        ctx.cancel();
+        let _ = client.await;
+
+        const X25519_MLKEM768: u16 = 4588;
+        let supported = offered_groups_in_supported_groups(&frame);
+        assert!(
+            supported.contains(&X25519_MLKEM768),
+            "chrome ClientHello supported_groups missing X25519MLKEM768: {supported:?}"
+        );
+        let shares = offered_groups_in_key_share(&frame);
+        assert!(shares.contains(&X25519_MLKEM768), "chrome ClientHello key_share missing X25519MLKEM768: {shares:?}");
     }
 
     #[tokio::test]
@@ -1033,6 +1504,35 @@ mod tests {
             HandshakeConfig { server: camouflage_addr.to_owned(), dial_context: Some(dial_context) },
             &HashMap::new(),
             strict_mode,
+            WildcardSNI::Off,
+        )
+        .expect("build test server config")
+    }
+
+    fn new_test_server_config_with_coalesced_first_read(
+        version: i32,
+        camouflage_addr: &str,
+        expected: Arc<AtomicUsize>,
+    ) -> ServerConfig {
+        let dial_context: DialContextFn = Arc::new(move |_ctx: CancellationToken, network: String, address: String| {
+            let expected = Arc::clone(&expected);
+            Box::pin(async move {
+                if network != "tcp" {
+                    return Err(anyhow!("shadow-tls test dialer: unsupported network {network}"));
+                }
+                let inner = TcpStream::connect(&address).await?;
+                let conn: Box<dyn NetConn> =
+                    Box::new(CoalescedFirstReadConn { inner, expected, buffered: Vec::new(), first_read_done: false });
+                Ok(conn)
+            })
+        });
+        new_server_config(
+            version,
+            TEST_PASSWORD,
+            &[],
+            HandshakeConfig { server: camouflage_addr.to_owned(), dial_context: Some(dial_context) },
+            &HashMap::new(),
+            false,
             WildcardSNI::Off,
         )
         .expect("build test server config")

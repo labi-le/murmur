@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+use murmur_common::utils::strings::lower_host;
 use murmur_constant::metadata::Metadata;
 use murmur_constant::rule::{Rule, RuleMatchHelper, RuleType};
 
@@ -18,7 +19,8 @@ impl Rule for Domain {
     }
 
     fn match_(&self, metadata: &mut Metadata, _helper: &RuleMatchHelper) -> (bool, Cow<'_, str>) {
-        let matched = metadata.rule_host() == self.host;
+        let host = lower_host(metadata.rule_host());
+        let matched = host.as_ref() == self.host.as_str();
         // DEVIATION: the rule returns the adapter unconditionally; no caller
         // reads it on a miss, so we skip the allocation and return an empty string instead.
         (matched, if matched { Cow::Borrowed(self.adapter.as_str()) } else { Cow::Borrowed("") })
@@ -55,11 +57,14 @@ mod tests {
     }
 
     #[test]
-    fn exact_match_is_case_sensitive_on_the_host() {
+    fn exact_match_is_case_insensitive_on_the_host() {
         let rule = Domain::new("EXAMPLE.com", "DIRECT");
         assert_eq!(matched(&rule, "example.com"), (true, "DIRECT".to_owned()));
-        assert!(!matched(&rule, "EXAMPLE.com").0);
+        assert_eq!(matched(&rule, "EXAMPLE.com"), (true, "DIRECT".to_owned()));
         assert!(!matched(&rule, "www.example.com").0);
+
+        let mixed = Domain::new("mixed.example.com", "DIRECT");
+        assert_eq!(matched(&mixed, "MiXeD.Example.COM"), (true, "DIRECT".to_owned()));
     }
 
     #[test]

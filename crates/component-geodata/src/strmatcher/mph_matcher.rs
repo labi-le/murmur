@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use anyhow::Result;
-use regex::Regex;
+use regex::RegexBuilder;
 
 use super::ac_automaton_matcher::{ACAutomaton, new_ac_automaton};
 use super::matchers::RegexMatcher;
@@ -85,7 +85,7 @@ impl MphMatcherGroup {
                 self.add_full_or_domain_pattern(&pattern, t);
             }
             Type::Regex => {
-                let r = Regex::new(pattern)?;
+                let r = RegexBuilder::new(pattern).case_insensitive(true).build()?;
                 self.other_matchers.push(MatcherEntry { m: Box::new(RegexMatcher { pattern: r }), id: self.count });
             }
         }

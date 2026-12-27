@@ -19,6 +19,10 @@ use super::protocol::{APPLICATION_DATA, MAX_TLS_PLAINTEXT, TLS_HEADER_SIZE, read
 
 pub(crate) type HmacSha1 = HmacReset<Sha1>;
 
+/// Size of the read-ahead buffer used to hash every byte returned by a socket read, matching
+/// mihomo's 16 KiB `bufio.NewReaderSize(io.TeeReader(conn, readHMAC), 16*1024)` wrapper.
+const READ_BUFFER_SIZE: usize = 16 * 1024;
+
 #[expect(clippy::expect_used, reason = "HMAC accepts keys of any length, so `new_from_slice` is infallible here")]
 pub(crate) fn new_hmac_sha1(password: &str) -> HmacSha1 {
     HmacSha1::new_from_slice(password.as_bytes()).expect("HMAC accepts keys of any length")
@@ -28,15 +32,36 @@ fn hmac_sum8(mac: &HmacSha1) -> Vec<u8> {
     mac.clone().finalize().into_bytes().iter().take(8).copied().collect()
 }
 
+struct ReadBuffer {
+    bytes: Box<[u8; READ_BUFFER_SIZE]>,
+    start: usize,
+    end: usize,
+}
+
+impl ReadBuffer {
+    fn new() -> Self {
+        Self { bytes: Box::new([0u8; READ_BUFFER_SIZE]), start: 0, end: 0 }
+    }
+
+    fn remaining(&self) -> usize {
+        self.end - self.start
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct HashReadConn {
     conn: SharedConn,
     hmac: Arc<Mutex<HmacSha1>>,
+    read_buffer: Arc<Mutex<ReadBuffer>>,
 }
 
 impl HashReadConn {
     pub(crate) fn new(conn: Box<dyn NetConn>, password: &str) -> Self {
-        Self { conn: SharedConn::from_boxed(conn), hmac: Arc::new(Mutex::new(new_hmac_sha1(password))) }
+        Self {
+            conn: SharedConn::from_boxed(conn),
+            hmac: Arc::new(Mutex::new(new_hmac_sha1(password))),
+            read_buffer: Arc::new(Mutex::new(ReadBuffer::new())),
+        }
     }
 
     pub(crate) fn shared_conn(&self) -> SharedConn {
@@ -50,15 +75,37 @@ impl HashReadConn {
 
 impl AsyncRead for HashReadConn {
     fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
-        let this = self.get_mut();
-        let before = buf.filled().len();
-        let result = Pin::new(&mut this.conn).poll_read(cx, buf);
-        if let Some(read) = buf.filled().get(before..)
-            && !read.is_empty()
-        {
-            this.hmac.lock().update(read);
+        if buf.remaining() == 0 {
+            return Poll::Ready(Ok(()));
         }
-        result
+        let this = self.get_mut();
+        let HashReadConn { conn, hmac, read_buffer } = this;
+        let mut state = read_buffer.lock();
+        if state.remaining() == 0 {
+            let mut fill = ReadBuf::new(&mut state.bytes[..]);
+            match Pin::new(conn).poll_read(cx, &mut fill) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(Err(err)) => return Poll::Ready(Err(err)),
+                Poll::Ready(Ok(())) => {
+                    let filled = fill.filled().len();
+                    if filled == 0 {
+                        return Poll::Ready(Ok(()));
+                    }
+                    state.start = 0;
+                    state.end = filled;
+                    hmac.lock().update(&state.bytes[..filled]);
+                }
+            }
+        }
+        let take = state.remaining().min(buf.remaining());
+        let start = state.start;
+        buf.put_slice(&state.bytes[start..start + take]);
+        state.start += take;
+        if state.start == state.end {
+            state.start = 0;
+            state.end = 0;
+        }
+        Poll::Ready(Ok(()))
     }
 }
 
@@ -747,6 +794,43 @@ mod tests {
         fn close(&self) -> io::Result<()> {
             Ok(())
         }
+    }
+
+    /// A socket read that returns more than the caller's buffer must be hashed in full, matching
+    /// the mihomo wrapper's `bufio.NewReaderSize(io.TeeReader(conn, readHMAC), 16*1024)`.
+    #[tokio::test]
+    async fn hash_read_conn_hashes_the_whole_socket_read_before_the_caller_consumes_it() {
+        let data = b"server-flight-plus-post-handshake-ticket".to_vec();
+        let mut conn = HashReadConn::new(
+            Box::new(ScriptedConn { data: data.clone(), offset: 0, reads: Arc::new(Mutex::new(Vec::new())) }),
+            TEST_PASSWORD,
+        );
+        let waker = std::task::Waker::noop();
+        let mut cx = Context::from_waker(waker);
+
+        let mut first = [0u8; 4];
+        let mut buf = ReadBuf::new(&mut first);
+        match Pin::new(&mut conn).poll_read(&mut cx, &mut buf) {
+            Poll::Ready(Ok(())) => {}
+            other @ (Poll::Ready(Err(_)) | Poll::Pending) => panic!("first read failed: {other:?}"),
+        }
+        assert_eq!(buf.filled(), &data[..4], "the caller read a prefix");
+
+        let mut expected = new_hmac_sha1(TEST_PASSWORD);
+        expected.update(&data);
+        assert_eq!(
+            conn.sum(),
+            hmac_sum8(&expected),
+            "the HMAC must cover every byte returned by the socket read, not only the caller's prefix"
+        );
+
+        let mut rest = vec![0u8; data.len() - first.len()];
+        let mut buf = ReadBuf::new(&mut rest);
+        match Pin::new(&mut conn).poll_read(&mut cx, &mut buf) {
+            Poll::Ready(Ok(())) => {}
+            other @ (Poll::Ready(Err(_)) | Poll::Pending) => panic!("buffered tail read failed: {other:?}"),
+        }
+        assert_eq!(buf.filled(), &data[first.len()..], "the buffered bytes must still be delivered in order");
     }
 
     /// A record read is capped by both the record's remaining length and the caller's buffer, and

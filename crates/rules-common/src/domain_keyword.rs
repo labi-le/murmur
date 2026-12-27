@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 
 use memchr::memmem::Finder;
+use murmur_common::utils::strings::lower_host;
 use murmur_constant::metadata::Metadata;
 use murmur_constant::rule::{Rule, RuleMatchHelper, RuleType};
 
@@ -23,7 +24,7 @@ impl Rule for DomainKeyword {
     }
 
     fn match_(&self, metadata: &mut Metadata, _helper: &RuleMatchHelper) -> (bool, Cow<'_, str>) {
-        let domain = metadata.rule_host();
+        let domain = lower_host(metadata.rule_host());
         // Byte search over the host is equivalent to `str::contains` here: the needle is valid
         // UTF-8 and its first byte is never a continuation byte, so it can only match at a
         // scalar boundary. `Finder` reports an empty needle as a match at offset 0, matching the
@@ -70,10 +71,11 @@ mod tests {
     }
 
     #[test]
-    fn keyword_match_is_case_sensitive_on_the_host() {
+    fn keyword_match_is_case_insensitive_on_the_host() {
         let rule = DomainKeyword::new("EXAMPLE", "DIRECT");
         assert_eq!(matched(&rule, "www.example.com"), (true, "DIRECT".to_owned()));
-        assert!(!matched(&rule, "www.EXAMPLE.com").0);
+        assert_eq!(matched(&rule, "www.EXAMPLE.com"), (true, "DIRECT".to_owned()));
+        assert_eq!(matched(&rule, "MiXeD.Example.COM"), (true, "DIRECT".to_owned()));
     }
 
     #[test]
@@ -95,7 +97,8 @@ mod tests {
         // U+0130 lowers to "i" plus U+0307, two scalars, so the needle is longer than the input.
         let rule = DomainKeyword::new("\u{0130}", "DIRECT");
         assert_eq!(matched(&rule, "i\u{0307}.example"), (true, "DIRECT".to_owned()));
-        assert!(!matched(&rule, "\u{0130}.example").0);
+        assert_eq!(matched(&rule, "\u{0130}.example"), (true, "DIRECT".to_owned()));
+        assert!(!matched(&rule, "i.example").0);
     }
 
     #[test]

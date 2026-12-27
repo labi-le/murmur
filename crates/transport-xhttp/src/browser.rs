@@ -1,4 +1,4 @@
-use chrono::{TimeZone, Utc};
+use chrono::{DateTime, TimeZone, Utc};
 use rand::Rng;
 
 #[expect(
@@ -9,15 +9,29 @@ fn floor_draw(power: i32, scale: f64) -> i64 {
     (rand::rng().random::<f64>().powi(power) * scale).floor() as i64
 }
 
+/// Chrome and Firefox release every two weeks since September 2026, with a longer pause at the
+/// end of the year. 16 days for a version and a week for the rollout never name one that is not
+/// out yet, up to 6 weeks more are for users that update late.
+fn two_week_version(version: i64, released: DateTime<Utc>, now: DateTime<Utc>, late: i64) -> i64 {
+    let days = now.signed_duration_since(released).num_days() - 7 - late;
+    version + days.max(0) / 16
+}
+
+fn chrome_version_at(now: DateTime<Utc>, late: i64) -> i64 {
+    let released = Utc.with_ymd_and_hms(2026, 9, 8, 0, 0, 0).unwrap();
+    two_week_version(153, released, now, late)
+}
+
+fn firefox_version_at(now: DateTime<Utc>, late: i64) -> i64 {
+    let released = Utc.with_ymd_and_hms(2026, 9, 1, 0, 0, 0).unwrap();
+    two_week_version(155, released, now, late)
+}
+
 /// The Chrome version generator suffers from deviation of a normal
 /// distribution.
 #[must_use]
 pub fn chrome_version() -> i64 {
-    let start_version: i64 = 144;
-    let time_start = Utc.with_ymd_and_hms(2026, 1, 13, 0, 0, 0).unwrap().timestamp() / 86400;
-    let time_current = Utc::now().timestamp() / 86400;
-    let time_diff = (time_current - time_start - 35) - floor_draw(2, 105.0);
-    start_version + (time_diff / 35)
+    chrome_version_at(Utc::now(), floor_draw(2, 42.0))
 }
 
 const SAFARI_MINOR_MAP: [i64; 25] = [0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 5, 5, 6, 6, 6, 6];
@@ -35,10 +49,7 @@ pub fn curl_version() -> String {
 
 #[must_use]
 pub fn firefox_version() -> i64 {
-    let time_current = Utc::now().timestamp() / 86400;
-    let time_start = Utc.with_ymd_and_hms(2024, 7, 29, 0, 0, 0).unwrap().timestamp() / 86400;
-    let time_diff = time_current - time_start - 25 - floor_draw(2, 50.0);
-    (time_diff / 30) + 128
+    firefox_version_at(Utc::now(), floor_draw(2, 42.0))
 }
 
 #[must_use]
@@ -166,8 +177,12 @@ pub static CHROME_UA: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| 
 });
 pub static CHROME_UACH: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| get_greased_ch_ua(*ANCHORED_CHROME_VERSION, "chrome"));
+fn edge_ua(chrome_ua: &str, version: i64) -> String {
+    format!("{chrome_ua} Edg/{version}.0.0.0")
+}
+
 pub static MSEDGE_UA: std::sync::LazyLock<String> =
-    std::sync::LazyLock::new(|| format!("{}Edg/{}.0.0.0", *CHROME_UA, *ANCHORED_CHROME_VERSION));
+    std::sync::LazyLock::new(|| edge_ua(&CHROME_UA, *ANCHORED_CHROME_VERSION));
 pub static MSEDGE_UACH: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| get_greased_ch_ua(*ANCHORED_CHROME_VERSION, "edge"));
 
@@ -299,5 +314,56 @@ pub fn try_default_headers_with(header: &mut http::HeaderMap, variant: &str) {
             "curl" => apply_masqueraded_headers(header, "curl", variant),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chrome_version_uses_the_two_week_formula() {
+        let released = Utc.with_ymd_and_hms(2026, 9, 8, 0, 0, 0).unwrap();
+        assert_eq!(chrome_version_at(released, 0), 153);
+        assert_eq!(chrome_version_at(released + chrono::Duration::days(22), 0), 153);
+        assert_eq!(chrome_version_at(released + chrono::Duration::days(23), 0), 154);
+        // The late-update draw delays the increment by up to 41 days.
+        assert_eq!(chrome_version_at(released + chrono::Duration::days(63), 41), 153);
+        assert_eq!(chrome_version_at(released + chrono::Duration::days(64), 41), 154);
+    }
+
+    #[test]
+    fn firefox_version_uses_the_two_week_formula() {
+        let released = Utc.with_ymd_and_hms(2026, 9, 1, 0, 0, 0).unwrap();
+        assert_eq!(firefox_version_at(released, 0), 155);
+        assert_eq!(firefox_version_at(released + chrono::Duration::days(22), 0), 155);
+        assert_eq!(firefox_version_at(released + chrono::Duration::days(23), 0), 156);
+    }
+
+    #[test]
+    fn versions_are_clamped_to_the_anchor_when_the_clock_is_before_it() {
+        let chrome_before = Utc.with_ymd_and_hms(2026, 9, 7, 23, 59, 59).unwrap();
+        assert_eq!(chrome_version_at(chrome_before, 0), 153);
+        assert_eq!(chrome_version_at(chrome_before, 41), 153);
+
+        let firefox_before = Utc.with_ymd_and_hms(2026, 8, 31, 23, 59, 59).unwrap();
+        assert_eq!(firefox_version_at(firefox_before, 0), 155);
+        assert_eq!(firefox_version_at(firefox_before, 41), 155);
+
+        let long_before = Utc.with_ymd_and_hms(2012, 1, 1, 0, 0, 0).unwrap();
+        assert_eq!(chrome_version_at(long_before, 41), 153);
+        assert_eq!(firefox_version_at(long_before, 41), 155);
+    }
+
+    #[test]
+    fn edge_user_agent_has_the_separator_before_edg() {
+        assert_eq!(
+            edge_ua(
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36",
+                153
+            ),
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36 Edg/153.0.0.0"
+        );
+        assert!(MSEDGE_UA.contains(" Edg/"), "MSEDGE_UA is missing the separator before Edg/: {}", *MSEDGE_UA);
     }
 }

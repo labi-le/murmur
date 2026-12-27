@@ -6,11 +6,13 @@
 //! between the two exists anywhere in the tree (checked `transport/tuic/*` and
 //! `transport/hysteria/*`), so `Masque::dial_quic` dials directly against `quinn`.
 
+use std::fmt::Write as _;
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Weak};
-use std::task::{Context as TaskContext, Poll};
+use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
@@ -19,18 +21,25 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use futures::future::BoxFuture;
 use ipnet::IpNet;
-use parking_lot::Mutex;
+use parking_lot::{Mutex, RwLock};
+use quinn::udp::{RecvMeta, Transmit as UdpTransmit};
+use quinn::{AsyncUdpSocket, UdpPoller};
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
+use url::Url;
 
 use crate::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
 use crate::util::ip_stack::{IpStack, IpStackNetDialer, IpStackOption, new_ip_stack};
 use crate::util::{resolve_ip_with_resolver, resolve_udp_addr};
 use murmur_common::atomic::type_::{Bool, new_bool};
 use murmur_common::contextutils::after_func;
+use murmur_common_net::io::{OldConnAsStream, StreamAsOldConn};
 use murmur_common_pool as pool;
-use murmur_component::dialer::dialer::new_dialer;
+use murmur_component::dialer::bind::join_host_port;
+use murmur_component::dialer::control::bind_quic_client_socket;
+use murmur_component::dialer::dialer::{Dialer, new_dialer};
 use murmur_component::dialer::options::{NetDialer, Option as DialerOption, with_net_dialer, with_resolver};
 use murmur_component::resolver::resolver::{SharedResolver, default_resolver};
 use murmur_constant::adapters::AdapterType;
@@ -39,13 +48,14 @@ use murmur_constant::adapters::{
 };
 use murmur_constant::metadata::Metadata;
 use murmur_dns::resolver::{Config as DnsResolverConfig, PARSE_NAME_SERVER, Resolvers};
-use murmur_log::{errorln, warnln};
+use murmur_log::{debugln, errorln, warnln};
 use murmur_std_compat::net::{Addr, Conn, PacketConn, UdpAddr};
+use murmur_transport::socks5::socks5 as socks5t;
 use murmur_transport_masque::client_h2::{self, DialTlsFn, H2Transport, Http2Config};
-use murmur_transport_masque::l4proxy::{DialQuicFn, L4_CONNECT_SNI, L4Client};
+use murmur_transport_masque::l4proxy::{DialQuicFn, L4_CONNECT_SNI, L4Client, MigrateQuicFn};
 use murmur_transport_masque::masque::{
     self as masque_transport, CONNECT_SNI, CONNECT_URI, EcdsaPrivateKey, EcdsaPublicKey, IpConn, TlsConfig,
-    context_canceled, prepare_tls_config,
+    context_canceled, h3, prepare_tls_config,
 };
 
 /// The congestion senders take a connection type this file no longer dials, and quinn only accepts
@@ -62,6 +72,50 @@ const MASQUE_INITIAL_PACKET_SIZE: u64 = 1242;
 /// The fixed multiplier the `bbr_meta_v1` sender construction uses instead of the connection's
 /// actual initial packet size.
 const BBR_V1_INITIAL_PACKET_SIZE: u64 = 1280;
+
+const HELPER_SETUP_TIMEOUT: Duration = Duration::from_secs(4);
+const HELPER_HANDSHAKE_TIMEOUT: Duration = Duration::from_millis(2200);
+const MIGRATE_TIMEOUT: Duration = Duration::from_secs(10);
+const EXIT_LOOKUP_TIMEOUT: Duration = Duration::from_secs(10);
+const EXIT_CHECK_INTERVAL: Duration = Duration::from_secs(60);
+const HELPER_MAX_ATTEMPTS: usize = 4;
+const HELPER_RETRY_BACKOFF: Duration = Duration::from_millis(250);
+const EXIT_CHECK_ATTEMPTS: usize = 3;
+const EXIT_MISMATCH_BACKOFF: Duration = Duration::from_millis(750);
+const MAX_HTTP_CONNECT_HEAD: usize = 16 * 1024;
+const MASQUE_CID_LEN: usize = 20;
+
+#[derive(Debug, Default)]
+struct MasqueCidGenerator;
+
+impl quinn::ConnectionIdGenerator for MasqueCidGenerator {
+    fn generate_cid(&mut self) -> quinn::ConnectionId {
+        let mut bytes = [0u8; MASQUE_CID_LEN];
+        rand::RngCore::fill_bytes(&mut rand::rng(), &mut bytes);
+        quinn::ConnectionId::new(&bytes)
+    }
+
+    fn cid_len(&self) -> usize {
+        MASQUE_CID_LEN
+    }
+
+    fn cid_lifetime(&self) -> Option<Duration> {
+        None
+    }
+}
+
+fn masque_endpoint_config() -> quinn::EndpointConfig {
+    let mut config = quinn::EndpointConfig::default();
+    config.cid_generator(|| Box::new(MasqueCidGenerator));
+    config
+}
+const H2_DATAGRAM_QUEUE: usize = 256;
+const TRACE_HOST: &str = "www.cloudflare.com";
+const TRACE_PATH: &str = "/cdn-cgi/trace";
+const TRACE_MAX_BODY: usize = 8 * 1024;
+const IPV4_HEADER_LEN: usize = 20;
+const UDP_HEADER_LEN: usize = 8;
+static IPV4_PACKET_ID: AtomicU16 = AtomicU16::new(1);
 
 /// The `if cwnd == 0 { cwnd = 32 }` default; also the initial congestion window both the default
 /// sender and its `cubic`/`new_reno` arms start from, which is why they land on the same initial
@@ -143,7 +197,7 @@ fn is_closed_conn_error(err: &anyhow::Error) -> bool {
 /// produces (the QUIC transport and the H2 client conn), since Rust has no interface value for an
 /// arbitrary sync closer.
 enum TunnelCloser {
-    Quic(masque_transport::h3::Transport),
+    Quic(h3::Transport),
     H2(client_h2::H2ClientConn),
 }
 
@@ -237,6 +291,860 @@ impl Conn for H2TlsStream {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HelperKind {
+    Socks5,
+    Http,
+}
+
+impl HelperKind {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Socks5 => "socks5",
+            Self::Http => "http",
+        }
+    }
+}
+
+#[derive(Clone)]
+struct HelperProxy {
+    kind: HelperKind,
+    host: String,
+    port: u16,
+    username: Option<String>,
+    password: Option<String>,
+}
+
+impl core::fmt::Debug for HelperProxy {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("HelperProxy")
+            .field("kind", &self.kind)
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("username", &self.username)
+            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
+}
+
+impl HelperProxy {
+    fn parse(raw: &str) -> Result<Self> {
+        let url = Url::parse(raw.trim()).map_err(|err| anyhow!("invalid handshake-via URL: {err}"))?;
+        let kind = match url.scheme().to_ascii_lowercase().as_str() {
+            "socks5" | "socks5h" => HelperKind::Socks5,
+            "http" => HelperKind::Http,
+            other => return Err(anyhow!("handshake-via: unsupported scheme {other:?}; expected socks5:// or http://")),
+        };
+        let host = match url.host() {
+            Some(url::Host::Domain(host)) if !host.is_empty() => host.to_owned(),
+            Some(url::Host::Ipv4(ip)) => ip.to_string(),
+            Some(url::Host::Ipv6(ip)) => ip.to_string(),
+            _ => return Err(anyhow!("handshake-via URL has no host")),
+        };
+        let port = url.port().ok_or_else(|| anyhow!("handshake-via URL must include a port"))?;
+        let username = if url.username().is_empty() && url.password().is_none() {
+            None
+        } else {
+            Some(percent_decode(url.username()))
+        };
+        let password = url.password().map(percent_decode);
+        Ok(Self { kind, host, port, username, password })
+    }
+
+    fn addr(&self) -> String {
+        join_host_port(&self.host, self.port)
+    }
+
+    fn describe(&self) -> String {
+        format!("{}://{}", self.kind.label(), self.addr())
+    }
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while let Some(&byte) = bytes.get(index) {
+        if byte == b'%'
+            && let (Some(high), Some(low)) =
+                (bytes.get(index + 1).copied().and_then(hex_value), bytes.get(index + 2).copied().and_then(hex_value))
+        {
+            out.push((high << 4) | low);
+            index += 3;
+        } else {
+            out.push(byte);
+            index += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+const fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ExitPolicy {
+    allow: Vec<String>,
+    deny: Vec<String>,
+}
+
+impl ExitPolicy {
+    fn parse(raw: &str) -> Result<Option<Self>> {
+        let spec = raw.trim();
+        if spec.is_empty() || spec.eq_ignore_ascii_case("any") || spec.eq_ignore_ascii_case("off") {
+            return Ok(None);
+        }
+        let negated = spec.starts_with('!');
+        let body = spec.strip_prefix('!').unwrap_or(spec);
+        let mut codes = Vec::new();
+        for part in body.split(',') {
+            let code = part.trim().to_ascii_uppercase();
+            if code.len() != 2 || !code.bytes().all(|byte| byte.is_ascii_alphabetic()) {
+                return Err(anyhow!("exit-loc: invalid country code {part:?}"));
+            }
+            if !codes.contains(&code) {
+                codes.push(code);
+            }
+        }
+        if codes.is_empty() {
+            return Err(anyhow!("exit-loc requires at least one country code"));
+        }
+        if negated {
+            Ok(Some(Self { allow: Vec::new(), deny: codes }))
+        } else {
+            Ok(Some(Self { allow: codes, deny: Vec::new() }))
+        }
+    }
+
+    fn accepts(&self, country: &str) -> bool {
+        let code = country.trim().to_ascii_uppercase();
+        if self.deny.contains(&code) {
+            return false;
+        }
+        self.allow.is_empty() || self.allow.contains(&code)
+    }
+
+    fn describe(&self) -> String {
+        if self.deny.is_empty() {
+            format!("exit must be in {}", self.allow.join(","))
+        } else {
+            format!("exit must not be in {}", self.deny.join(","))
+        }
+    }
+}
+
+fn parse_trace_loc(body: &str) -> Option<String> {
+    body.lines().find_map(|line| {
+        let value = line.trim().strip_prefix("loc=")?.trim().to_ascii_uppercase();
+        (value.len() == 2 && value.bytes().all(|byte| byte.is_ascii_alphabetic())).then_some(value)
+    })
+}
+
+async fn socks5_connect<RW>(stream: &mut RW, helper: &HelperProxy, host: &str, port: u16) -> Result<()>
+where
+    RW: AsyncRead + AsyncWrite + Unpin + ?Sized,
+{
+    let user = helper.username.as_ref().map(|username| socks5t::User {
+        username: username.clone(),
+        password: helper.password.clone().unwrap_or_default(),
+    });
+    let target = join_host_port(host, port);
+    let addr = socks5t::parse_addr(&target).ok_or_else(|| anyhow!("masque: invalid SOCKS5 connect target {target}"))?;
+    socks5t::client_handshake(stream, &addr, socks5t::CMD_CONNECT, user.as_ref())
+        .await
+        .map_err(|err| anyhow!("masque: SOCKS5 helper CONNECT failed: {err}"))?;
+    Ok(())
+}
+
+async fn http_connect<RW>(stream: &mut RW, helper: &HelperProxy, host: &str, port: u16) -> Result<()>
+where
+    RW: AsyncRead + AsyncWrite + Unpin + ?Sized,
+{
+    let target = join_host_port(host, port);
+    let mut request = format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\nProxy-Connection: Keep-Alive\r\n");
+    if let Some(username) = &helper.username {
+        let password = helper.password.as_deref().unwrap_or_default();
+        let credentials = BASE64_STANDARD.encode(format!("{username}:{password}"));
+        let _ = write!(request, "Proxy-Authorization: Basic {credentials}\r\n");
+    }
+    request.push_str("\r\n");
+    stream.write_all(request.as_bytes()).await?;
+    stream.flush().await?;
+    let mut head = Vec::with_capacity(256);
+    let mut byte = [0u8; 1];
+    loop {
+        stream.read_exact(&mut byte).await?;
+        let [value] = byte;
+        head.push(value);
+        if head.ends_with(b"\r\n\r\n") {
+            break;
+        }
+        if head.len() > MAX_HTTP_CONNECT_HEAD {
+            return Err(anyhow!("masque: helper HTTP CONNECT response header too large"));
+        }
+    }
+    let status_line = String::from_utf8_lossy(&head).lines().next().unwrap_or_default().to_owned();
+    let mut parts = status_line.split_whitespace();
+    let version = parts.next().unwrap_or_default();
+    let code = parts.next().unwrap_or_default();
+    if !version.starts_with("HTTP/") || code != "200" {
+        return Err(anyhow!("masque: helper HTTP CONNECT answered {status_line:?}"));
+    }
+    Ok(())
+}
+
+fn checksum_parts(parts: &[&[u8]]) -> u16 {
+    let mut sum = 0u32;
+    let mut pending = None;
+    for part in parts {
+        for &byte in *part {
+            if let Some(high) = pending.take() {
+                sum += u32::from(u16::from_be_bytes([high, byte]));
+            } else {
+                pending = Some(byte);
+            }
+        }
+    }
+    if let Some(high) = pending {
+        sum += u32::from(high) << 8;
+    }
+    while (sum >> 16) != 0 {
+        sum = (sum & 0xffff) + (sum >> 16);
+    }
+    !u16::try_from(sum & 0xffff).unwrap_or(u16::MAX)
+}
+
+fn put_u16(slice: &mut [u8], offset: usize, value: u16) -> Result<()> {
+    let end = offset.checked_add(2).ok_or_else(|| anyhow!("packet offset overflow"))?;
+    let target = slice.get_mut(offset..end).ok_or_else(|| anyhow!("short packet buffer"))?;
+    target.copy_from_slice(&value.to_be_bytes());
+    Ok(())
+}
+
+fn build_ipv4_udp(src: Ipv4Addr, src_port: u16, dst: Ipv4Addr, dst_port: u16, payload: &[u8]) -> Result<Vec<u8>> {
+    let udp_len = payload
+        .len()
+        .checked_add(UDP_HEADER_LEN)
+        .and_then(|len| u16::try_from(len).ok())
+        .ok_or_else(|| anyhow!("UDP payload too large"))?;
+    let total_len =
+        usize::from(udp_len).checked_add(IPV4_HEADER_LEN).ok_or_else(|| anyhow!("IPv4 packet too large"))?;
+    let total_len_16 = u16::try_from(total_len).map_err(|_| anyhow!("IPv4 packet too large"))?;
+    let mut packet = vec![0u8; total_len];
+    {
+        let header = packet.get_mut(..IPV4_HEADER_LEN).ok_or_else(|| anyhow!("short IPv4 header"))?;
+        let first = header.first_mut().ok_or_else(|| anyhow!("short IPv4 header"))?;
+        *first = 0x45;
+        let ttl = header.get_mut(8).ok_or_else(|| anyhow!("short IPv4 header"))?;
+        *ttl = 64;
+        let proto = header.get_mut(9).ok_or_else(|| anyhow!("short IPv4 header"))?;
+        *proto = 17;
+    }
+    put_u16(&mut packet, 2, total_len_16)?;
+    put_u16(&mut packet, 4, IPV4_PACKET_ID.fetch_add(1, Ordering::Relaxed))?;
+    put_u16(&mut packet, 6, 0x4000)?;
+    put_u16(&mut packet, 10, 0)?;
+    let src_octets = src.octets();
+    let dst_octets = dst.octets();
+    let src_slot = packet.get_mut(12..16).ok_or_else(|| anyhow!("short IPv4 header"))?;
+    src_slot.copy_from_slice(&src_octets);
+    let dst_slot = packet.get_mut(16..20).ok_or_else(|| anyhow!("short IPv4 header"))?;
+    dst_slot.copy_from_slice(&dst_octets);
+    let csum = ipv4_checksum(packet.get(..IPV4_HEADER_LEN).ok_or_else(|| anyhow!("short IPv4 header"))?);
+    put_u16(&mut packet, 10, csum)?;
+
+    put_u16(&mut packet, IPV4_HEADER_LEN, src_port)?;
+    put_u16(&mut packet, IPV4_HEADER_LEN + 2, dst_port)?;
+    put_u16(&mut packet, IPV4_HEADER_LEN + 4, udp_len)?;
+    put_u16(&mut packet, IPV4_HEADER_LEN + 6, 0)?;
+    let payload_slot = packet.get_mut(IPV4_HEADER_LEN + UDP_HEADER_LEN..).ok_or_else(|| anyhow!("short packet"))?;
+    payload_slot.copy_from_slice(payload);
+
+    let [l0, l1] = udp_len.to_be_bytes();
+    let pseudo = [
+        src_octets[0],
+        src_octets[1],
+        src_octets[2],
+        src_octets[3],
+        dst_octets[0],
+        dst_octets[1],
+        dst_octets[2],
+        dst_octets[3],
+        0,
+        17,
+        l0,
+        l1,
+    ];
+    let udp = packet.get(IPV4_HEADER_LEN..).ok_or_else(|| anyhow!("short packet"))?;
+    let udp_csum = checksum_parts(&[&pseudo, udp]);
+    let udp_csum = if udp_csum == 0 { 0xffff } else { udp_csum };
+    put_u16(&mut packet, IPV4_HEADER_LEN + 6, udp_csum)?;
+    Ok(packet)
+}
+
+fn ipv4_checksum(data: &[u8]) -> u16 {
+    checksum_parts(&[data])
+}
+
+fn parse_ipv4_udp(packet: &[u8]) -> Option<(Ipv4Addr, u16, Ipv4Addr, u16, &[u8])> {
+    let first = *packet.first()?;
+    if first >> 4 != 4 {
+        return None;
+    }
+    let ihl = usize::from(first & 0x0f).checked_mul(4)?;
+    if ihl < IPV4_HEADER_LEN || *packet.get(9)? != 17 {
+        return None;
+    }
+    let total_len = usize::from(u16::from_be_bytes([*packet.get(2)?, *packet.get(3)?]));
+    if total_len < ihl.checked_add(UDP_HEADER_LEN)? || total_len > packet.len() {
+        return None;
+    }
+    let src = Ipv4Addr::from(<[u8; 4]>::try_from(packet.get(12..16)?).ok()?);
+    let dst = Ipv4Addr::from(<[u8; 4]>::try_from(packet.get(16..20)?).ok()?);
+    let udp_start = ihl;
+    let src_port = u16::from_be_bytes([*packet.get(udp_start)?, *packet.get(udp_start + 1)?]);
+    let dst_port = u16::from_be_bytes([*packet.get(udp_start + 2)?, *packet.get(udp_start + 3)?]);
+    let udp_len = usize::from(u16::from_be_bytes([*packet.get(udp_start + 4)?, *packet.get(udp_start + 5)?]));
+    if udp_len < UDP_HEADER_LEN {
+        return None;
+    }
+    let udp_end = udp_start.checked_add(udp_len)?;
+    if udp_end > total_len {
+        return None;
+    }
+    let payload = packet.get(udp_start + UDP_HEADER_LEN..udp_end)?;
+    Some((src, src_port, dst, dst_port, payload))
+}
+
+struct SwitchState {
+    generation: u64,
+    primary: Arc<dyn AsyncUdpSocket>,
+    waker: Option<Waker>,
+}
+
+struct SwitchableUdpSocket {
+    state: RwLock<SwitchState>,
+}
+
+impl SwitchableUdpSocket {
+    fn new(primary: Arc<dyn AsyncUdpSocket>) -> Arc<Self> {
+        Arc::new(Self { state: RwLock::new(SwitchState { generation: 0, primary, waker: None }) })
+    }
+
+    fn switch(&self, primary: Arc<dyn AsyncUdpSocket>) {
+        let waker = {
+            let mut state = self.state.write();
+            state.generation = state.generation.wrapping_add(1);
+            let _old = std::mem::replace(&mut state.primary, primary);
+            state.waker.take()
+        };
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    }
+}
+
+struct SwitchablePoller {
+    socket: Arc<SwitchableUdpSocket>,
+    generation: u64,
+    inner: Option<Pin<Box<dyn UdpPoller>>>,
+}
+
+impl core::fmt::Debug for SwitchablePoller {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SwitchablePoller").field("generation", &self.generation).finish_non_exhaustive()
+    }
+}
+
+impl UdpPoller for SwitchablePoller {
+    fn poll_writable(self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        let (generation, primary) = {
+            let state = this.socket.state.read();
+            (state.generation, Arc::clone(&state.primary))
+        };
+        if this.generation != generation || this.inner.is_none() {
+            this.generation = generation;
+            this.inner = Some(primary.create_io_poller());
+        }
+        match this.inner.as_mut() {
+            Some(inner) => inner.as_mut().poll_writable(cx),
+            None => Poll::Ready(Ok(())),
+        }
+    }
+}
+
+impl core::fmt::Debug for SwitchableUdpSocket {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let state = self.state.read();
+        f.debug_struct("SwitchableUdpSocket")
+            .field("primary", &state.primary.local_addr().ok())
+            .field("generation", &state.generation)
+            .finish_non_exhaustive()
+    }
+}
+
+impl AsyncUdpSocket for SwitchableUdpSocket {
+    fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn UdpPoller>> {
+        Box::pin(SwitchablePoller { socket: self, generation: u64::MAX, inner: None })
+    }
+
+    fn try_send(&self, transmit: &UdpTransmit<'_>) -> io::Result<()> {
+        let primary = Arc::clone(&self.state.read().primary);
+        primary.try_send(transmit)
+    }
+
+    fn poll_recv(
+        &self,
+        cx: &mut TaskContext<'_>,
+        bufs: &mut [io::IoSliceMut<'_>],
+        meta: &mut [RecvMeta],
+    ) -> Poll<io::Result<usize>> {
+        let primary = {
+            let mut state = self.state.write();
+            state.waker = Some(cx.waker().clone());
+            Arc::clone(&state.primary)
+        };
+        primary.poll_recv(cx, bufs, meta)
+    }
+
+    fn local_addr(&self) -> io::Result<SocketAddr> {
+        let primary = Arc::clone(&self.state.read().primary);
+        primary.local_addr()
+    }
+
+    fn max_transmit_segments(&self) -> usize {
+        let primary = Arc::clone(&self.state.read().primary);
+        primary.max_transmit_segments()
+    }
+
+    fn max_receive_segments(&self) -> usize {
+        let primary = Arc::clone(&self.state.read().primary);
+        primary.max_receive_segments()
+    }
+
+    fn may_fragment(&self) -> bool {
+        let primary = Arc::clone(&self.state.read().primary);
+        primary.may_fragment()
+    }
+}
+
+async fn send_grease_stream_probe(connection: &quinn::Connection) -> Result<()> {
+    let mut stream =
+        connection.open_uni().await.map_err(|err| anyhow!("masque: failed to open migration probe stream: {err}"))?;
+    stream.write_all(&[0x21, 0x00]).await.map_err(|err| anyhow!("masque: failed to write migration probe: {err}"))?;
+    let _ = stream.finish();
+    Ok(())
+}
+
+struct NeverBlockPoller;
+
+impl core::fmt::Debug for NeverBlockPoller {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("NeverBlockPoller").finish()
+    }
+}
+
+impl UdpPoller for NeverBlockPoller {
+    fn poll_writable(self: Pin<&mut Self>, _cx: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HelperStrategy {
+    Socks5Udp,
+    Socks5ConnectH2,
+    HttpConnectH2,
+}
+
+enum HelperSocket {
+    Socks5(Arc<Socks5UdpSocket>),
+    H2(Arc<H2BridgeUdpSocket>),
+}
+
+impl HelperSocket {
+    fn as_async_udp(&self) -> Arc<dyn AsyncUdpSocket> {
+        match self {
+            Self::Socks5(socket) => {
+                let socket: Arc<Socks5UdpSocket> = Arc::clone(socket);
+                let socket: Arc<dyn AsyncUdpSocket> = socket;
+                socket
+            }
+            Self::H2(socket) => {
+                let socket: Arc<H2BridgeUdpSocket> = Arc::clone(socket);
+                let socket: Arc<dyn AsyncUdpSocket> = socket;
+                socket
+            }
+        }
+    }
+
+    fn shutdown(&self) {
+        match self {
+            Self::Socks5(socket) => socket.shutdown(),
+            Self::H2(socket) => socket.shutdown(),
+        }
+    }
+}
+
+struct Socks5UdpSocket {
+    udp: tokio::net::UdpSocket,
+    relay: SocketAddr,
+    remote: SocketAddr,
+    dest: socks5t::Addr,
+    cancel: CancellationToken,
+    watcher: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    failed: Arc<AtomicBool>,
+    waker: Arc<Mutex<Option<Waker>>>,
+    send_buf: Mutex<Vec<u8>>,
+    recv_buf: Mutex<Vec<u8>>,
+}
+
+impl Socks5UdpSocket {
+    fn shutdown(&self) {
+        self.cancel.cancel();
+        let watcher = self.watcher.lock().take();
+        if let Some(watcher) = watcher {
+            watcher.abort();
+        }
+    }
+}
+
+impl Drop for Socks5UdpSocket {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+impl core::fmt::Debug for Socks5UdpSocket {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Socks5UdpSocket")
+            .field("local", &self.udp.local_addr().ok())
+            .field("relay", &self.relay)
+            .field("remote", &self.remote)
+            .finish_non_exhaustive()
+    }
+}
+
+struct Socks5UdpPoller {
+    socket: Arc<Socks5UdpSocket>,
+}
+
+impl core::fmt::Debug for Socks5UdpPoller {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Socks5UdpPoller").finish_non_exhaustive()
+    }
+}
+
+impl UdpPoller for Socks5UdpPoller {
+    fn poll_writable(self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
+        self.socket.udp.poll_send_ready(cx)
+    }
+}
+
+impl AsyncUdpSocket for Socks5UdpSocket {
+    fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn UdpPoller>> {
+        Box::pin(Socks5UdpPoller { socket: self })
+    }
+
+    fn try_send(&self, transmit: &UdpTransmit<'_>) -> io::Result<()> {
+        if self.failed.load(Ordering::Acquire) || self.cancel.is_cancelled() {
+            return Err(io::Error::new(io::ErrorKind::NotConnected, "masque: socks5 helper association closed"));
+        }
+        let mut buffer = self.send_buf.lock();
+        buffer.clear();
+        buffer.extend_from_slice(&[0, 0, 0]);
+        buffer.extend_from_slice(&self.dest.0);
+        buffer.extend_from_slice(transmit.contents);
+        let result = self.udp.try_send_to(&buffer, self.relay);
+        drop(buffer);
+        result.map(|_| ())
+    }
+
+    #[expect(
+        clippy::significant_drop_tightening,
+        reason = "the SOCKS5 receive buffer stays locked across retries that reuse it"
+    )]
+    fn poll_recv(
+        &self,
+        cx: &mut TaskContext<'_>,
+        bufs: &mut [io::IoSliceMut<'_>],
+        meta: &mut [RecvMeta],
+    ) -> Poll<io::Result<usize>> {
+        if self.failed.load(Ordering::Acquire) || self.cancel.is_cancelled() {
+            return Poll::Ready(Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "masque: socks5 helper association closed",
+            )));
+        }
+        *self.waker.lock() = Some(cx.waker().clone());
+        if self.failed.load(Ordering::Acquire) {
+            return Poll::Ready(Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "masque: socks5 helper association closed",
+            )));
+        }
+        let mut scratch = self.recv_buf.lock();
+        loop {
+            let mut read_buf = ReadBuf::new(scratch.as_mut_slice());
+            match self.udp.poll_recv_from(cx, &mut read_buf) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(Err(err)) if err.kind() == io::ErrorKind::WouldBlock => return Poll::Pending,
+                Poll::Ready(Err(err)) if err.kind() == io::ErrorKind::ConnectionReset => {}
+                Poll::Ready(Err(err)) => return Poll::Ready(Err(err)),
+                Poll::Ready(Ok(_)) => {
+                    let Ok((addr, payload)) = socks5t::decode_udp_packet(read_buf.filled()) else {
+                        continue;
+                    };
+                    let Some(udp) = addr.udp_addr() else { continue };
+                    let from = SocketAddr::new(udp.ip, udp.port);
+                    if from != self.remote {
+                        continue;
+                    }
+                    let Some(out) = bufs.first_mut().and_then(|buf| buf.get_mut(..payload.len())) else {
+                        continue;
+                    };
+                    out.copy_from_slice(payload);
+                    let Some(meta_slot) = meta.first_mut() else {
+                        return Poll::Ready(Err(io::Error::other("masque: no receive metadata slot")));
+                    };
+                    *meta_slot = RecvMeta {
+                        addr: self.remote,
+                        len: payload.len(),
+                        stride: payload.len(),
+                        ecn: None,
+                        dst_ip: None,
+                    };
+                    return Poll::Ready(Ok(1));
+                }
+            }
+        }
+    }
+
+    fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.udp.local_addr()
+    }
+
+    fn may_fragment(&self) -> bool {
+        true
+    }
+}
+
+struct H2BridgeUdpSocket {
+    local_addr: SocketAddr,
+    remote: SocketAddr,
+    remote_ipv4: Ipv4Addr,
+    local_ipv4: Ipv4Addr,
+    local_port: u16,
+    inbound: Mutex<mpsc::Receiver<Vec<u8>>>,
+    outbound: mpsc::Sender<Vec<u8>>,
+    failed: Arc<AtomicBool>,
+    cancel: CancellationToken,
+    tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    h2_conn: client_h2::H2ClientConn,
+}
+
+impl H2BridgeUdpSocket {
+    fn new(
+        local_addr: SocketAddr,
+        remote: SocketAddr,
+        remote_ipv4: Ipv4Addr,
+        local_ipv4: Ipv4Addr,
+        local_port: u16,
+        ip_conn: Arc<dyn IpConn>,
+        h2_conn: client_h2::H2ClientConn,
+    ) -> Self {
+        let (in_tx, in_rx) = mpsc::channel(H2_DATAGRAM_QUEUE);
+        let (out_tx, out_rx) = mpsc::channel(H2_DATAGRAM_QUEUE);
+        let cancel = CancellationToken::new();
+        let failed = Arc::new(AtomicBool::new(false));
+        let reader = tokio::spawn(h2_reader_task(
+            Arc::clone(&ip_conn),
+            in_tx,
+            local_port,
+            remote_ipv4,
+            remote.port(),
+            Arc::clone(&failed),
+            cancel.clone(),
+        ));
+        let writer = tokio::spawn(h2_writer_task(ip_conn, out_rx, Arc::clone(&failed), cancel.clone()));
+        Self {
+            local_addr,
+            remote,
+            remote_ipv4,
+            local_ipv4,
+            local_port,
+            inbound: Mutex::new(in_rx),
+            outbound: out_tx,
+            failed,
+            cancel,
+            tasks: Mutex::new(vec![reader, writer]),
+            h2_conn,
+        }
+    }
+
+    fn shutdown(&self) {
+        self.cancel.cancel();
+        let _ = self.h2_conn.close();
+        let tasks = {
+            let mut tasks = self.tasks.lock();
+            tasks.drain(..).collect::<Vec<_>>()
+        };
+        for task in tasks {
+            task.abort();
+        }
+    }
+}
+
+impl Drop for H2BridgeUdpSocket {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+impl core::fmt::Debug for H2BridgeUdpSocket {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("H2BridgeUdpSocket")
+            .field("local_addr", &self.local_addr)
+            .field("remote", &self.remote)
+            .field("failed", &self.failed.load(Ordering::Relaxed))
+            .finish_non_exhaustive()
+    }
+}
+
+async fn h2_reader_task(
+    ip_conn: Arc<dyn IpConn>,
+    tx: mpsc::Sender<Vec<u8>>,
+    local_port: u16,
+    remote_ip: Ipv4Addr,
+    remote_port: u16,
+    failed: Arc<AtomicBool>,
+    cancel: CancellationToken,
+) {
+    loop {
+        // NOT cancel-safe: cancellation only happens while the whole H2 tunnel is torn down.
+        let packet = tokio::select! {
+            () = cancel.cancelled() => return,
+            result = ip_conn.read_packet() => match result {
+                Ok(packet) => packet,
+                Err(err) => {
+                    debugln!("masque: http helper tunnel read failed: {err}");
+                    failed.store(true, Ordering::Release);
+                    return;
+                }
+            },
+        };
+        let Some((src, src_port, _dst, dst_port, payload)) = parse_ipv4_udp(&packet) else {
+            continue;
+        };
+        if src != remote_ip || src_port != remote_port || dst_port != local_port {
+            continue;
+        }
+        match tx.try_send(payload.to_vec()) {
+            Ok(()) | Err(mpsc::error::TrySendError::Full(_)) => {}
+            Err(mpsc::error::TrySendError::Closed(_)) => return,
+        }
+    }
+}
+
+async fn h2_writer_task(
+    ip_conn: Arc<dyn IpConn>,
+    mut rx: mpsc::Receiver<Vec<u8>>,
+    failed: Arc<AtomicBool>,
+    cancel: CancellationToken,
+) {
+    loop {
+        let packet = tokio::select! {
+            () = cancel.cancelled() => return,
+            packet = rx.recv() => packet,
+        };
+        let Some(mut packet) = packet else {
+            return;
+        };
+        if let Err(err) = ip_conn.write_packet(&mut packet).await {
+            debugln!("masque: http helper tunnel write failed: {err}");
+            failed.store(true, Ordering::Release);
+            return;
+        }
+    }
+}
+
+impl AsyncUdpSocket for H2BridgeUdpSocket {
+    fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn UdpPoller>> {
+        Box::pin(NeverBlockPoller)
+    }
+
+    fn try_send(&self, transmit: &UdpTransmit<'_>) -> io::Result<()> {
+        if self.failed.load(Ordering::Acquire) || self.cancel.is_cancelled() {
+            return Err(io::Error::new(io::ErrorKind::NotConnected, "masque: http helper tunnel closed"));
+        }
+        let packet =
+            build_ipv4_udp(self.local_ipv4, self.local_port, self.remote_ipv4, self.remote.port(), transmit.contents)
+                .map_err(io::Error::other)?;
+        match self.outbound.try_send(packet) {
+            Ok(()) | Err(mpsc::error::TrySendError::Full(_)) => Ok(()),
+            Err(mpsc::error::TrySendError::Closed(_)) => {
+                self.failed.store(true, Ordering::Release);
+                Err(io::Error::new(io::ErrorKind::NotConnected, "masque: http helper tunnel closed"))
+            }
+        }
+    }
+
+    fn poll_recv(
+        &self,
+        cx: &mut TaskContext<'_>,
+        bufs: &mut [io::IoSliceMut<'_>],
+        meta: &mut [RecvMeta],
+    ) -> Poll<io::Result<usize>> {
+        if self.failed.load(Ordering::Acquire) || self.cancel.is_cancelled() {
+            return Poll::Ready(Err(io::Error::new(io::ErrorKind::NotConnected, "masque: http helper tunnel closed")));
+        }
+        let mut receiver = self.inbound.lock();
+        loop {
+            match Pin::new(&mut *receiver).poll_recv(cx) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(None) => {
+                    return Poll::Ready(Err(io::Error::new(
+                        io::ErrorKind::NotConnected,
+                        "masque: http helper tunnel closed",
+                    )));
+                }
+                Poll::Ready(Some(packet)) => {
+                    let Some(out) = bufs.first_mut().and_then(|buf| buf.get_mut(..packet.len())) else {
+                        continue;
+                    };
+                    out.copy_from_slice(&packet);
+                    let Some(meta_slot) = meta.first_mut() else {
+                        return Poll::Ready(Err(io::Error::other("masque: no receive metadata slot")));
+                    };
+                    *meta_slot = RecvMeta {
+                        addr: self.remote,
+                        len: packet.len(),
+                        stride: packet.len(),
+                        ecn: None,
+                        dst_ip: Some(IpAddr::V4(self.local_ipv4)),
+                    };
+                    return Poll::Ready(Ok(1));
+                }
+            }
+        }
+    }
+
+    fn local_addr(&self) -> io::Result<SocketAddr> {
+        Ok(self.local_addr)
+    }
+
+    fn may_fragment(&self) -> bool {
+        true
+    }
+}
+
 /// The QUIC config field subset this file sets.
 #[derive(Clone, Debug)]
 struct MasqueQuicConfig {
@@ -255,6 +1163,15 @@ pub struct Masque {
     uri: String,
     h2_transport: Option<H2Transport>,
     l4_client: Option<Arc<L4Client>>,
+    /// Dedicated client for exit-country lookups so a probe connection never shares streams with
+    /// proxied traffic.
+    exit_l4_client: Option<Arc<L4Client>>,
+    helper: Option<HelperProxy>,
+    helper_dialer: Arc<Dialer>,
+    exit_policy: Option<ExitPolicy>,
+    exit_verified_conn: Mutex<Option<Arc<h3::ClientConn>>>,
+    exit_check_lock: tokio::sync::Mutex<()>,
+    exit_monitor_started: AtomicBool,
 
     run_ctx: CancellationToken,
     run_lock: Arc<tokio::sync::Semaphore>,
@@ -325,6 +1242,10 @@ pub struct MasqueOption {
     pub remote_dns_resolve: bool,
     #[serde(rename = "dns", default)]
     pub dns: Vec<String>,
+    #[serde(rename = "handshake-via", default)]
+    pub handshake_via: String,
+    #[serde(rename = "exit-loc", default)]
+    pub exit_loc: String,
 }
 
 impl core::fmt::Debug for MasqueOption {
@@ -345,6 +1266,8 @@ impl core::fmt::Debug for MasqueOption {
             .field("network", &self.network)
             .field("congestion_controller", &self.congestion_controller)
             .field("cwnd", &self.cwnd)
+            .field("handshake_via", &!self.handshake_via.trim().is_empty())
+            .field("exit_loc", &self.exit_loc)
             .finish_non_exhaustive()
     }
 }
@@ -398,7 +1321,7 @@ fn build_h2_transport(
                 Box::pin(async move {
                     let conn = dialer.dial_context(&ctx, "tcp", &addr).await?;
                     // S11: remove with std-compat (murmur_transport_masque::client_h2::DialTlsFn still returns old murmur_std_compat::net::Conn)
-                    let conn: Box<dyn Conn> = Box::new(murmur_common_net::io::StreamAsOldConn::new(conn));
+                    let conn: Box<dyn Conn> = Box::new(StreamAsOldConn::new(conn));
                     let connector = tokio_rustls::TlsConnector::from(tls_client_config);
                     let tls_stream = connector.connect(server_name, conn).await.map_err(|e| anyhow!("{e}"))?;
                     let conn: Box<dyn Conn> = Box::new(H2TlsStream { inner: Mutex::new(tls_stream) });
@@ -439,6 +1362,10 @@ fn build_ip_stack(
 }
 
 impl Masque {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "configuration validation and adapter wiring share one construction path"
+    )]
     pub fn new(option: MasqueOption) -> Result<Arc<Self>> {
         if option.handshake_timeout < 0 {
             return Err(anyhow!("masque handshake timeout must be non-negative"));
@@ -449,7 +1376,7 @@ impl Masque {
 
         let mut base = Base::new(BaseOption {
             name: option.name.clone(),
-            addr: murmur_component::dialer::bind::join_host_port(&option.server, option.port),
+            addr: join_host_port(&option.server, option.port),
             type_: AdapterType::MASQUE,
             provider_name: option.basic.provider_name.clone(),
             udp: option.udp,
@@ -480,6 +1407,26 @@ impl Masque {
 
         let l4proxy = option.network == "h3-l4proxy";
 
+        let helper = if option.handshake_via.trim().is_empty() {
+            None
+        } else {
+            if option.network == "h2" {
+                return Err(anyhow!("masque handshake-via requires HTTP/3 and cannot be used with network h2"));
+            }
+            if !l4proxy {
+                return Err(anyhow!("masque handshake-via requires network h3-l4proxy"));
+            }
+            Some(HelperProxy::parse(&option.handshake_via)?)
+        };
+        let exit_policy = if option.exit_loc.trim().is_empty() {
+            None
+        } else {
+            if !l4proxy {
+                return Err(anyhow!("masque exit-loc requires network h3-l4proxy"));
+            }
+            ExitPolicy::parse(&option.exit_loc)?
+        };
+
         let uri = if option.uri.is_empty() { CONNECT_URI.to_owned() } else { option.uri.clone() };
 
         let sni = if !option.sni.is_empty() {
@@ -494,6 +1441,7 @@ impl Masque {
             .map_err(|e| anyhow!("failed to prepare TLS config: {e}\n"))?;
 
         let h2_transport = build_h2_transport(&option, &mut tls_config, &dialer, &base.addr);
+        let helper_dialer = Arc::new(new_dialer(base.dial_options()));
 
         let quic_config = MasqueQuicConfig {
             enable_datagrams: true,
@@ -504,22 +1452,32 @@ impl Masque {
         let mtu = if option.mtu == 0 { 1280 } else { option.mtu.cast_unsigned() };
 
         let (tun_device, has6) = build_ip_stack(&option, ip_stack_option, l4proxy, mtu, &mut base)?;
+        let has_exit_policy = exit_policy.is_some();
 
         let outbound = Arc::new_cyclic(|self_weak: &Weak<Self>| {
-            let l4_client = if l4proxy {
+            let (l4_client, exit_l4_client) = if l4proxy {
                 let dial_fn: DialQuicFn = {
                     let self_weak = Weak::clone(self_weak);
-                    Arc::new(move |ctx: CancellationToken| -> BoxFuture<'static, Result<(Box<dyn PacketConn>, quinn::Connection)>> {
-                    let self_weak = Weak::clone(&self_weak);
-                    Box::pin(async move {
-                        let masque = self_weak.upgrade().ok_or_else(|| anyhow!("Masque: adapter dropped while in use"))?;
-                        masque.dial_quic(&ctx).await
-                    })
-                })
+                    Arc::new(
+                        move |ctx: CancellationToken| -> BoxFuture<
+                            'static,
+                            Result<(Box<dyn PacketConn>, quinn::Connection, Option<MigrateQuicFn>)>,
+                        > {
+                            let self_weak = Weak::clone(&self_weak);
+                            Box::pin(async move {
+                                let masque = self_weak
+                                    .upgrade()
+                                    .ok_or_else(|| anyhow!("Masque: adapter dropped while in use"))?;
+                                masque.dial_quic(&ctx).await
+                            })
+                        },
+                    )
                 };
-                Some(Arc::new(L4Client::new(run_ctx.clone(), dial_fn)))
+                let traffic = Some(Arc::new(L4Client::new(run_ctx.clone(), Arc::clone(&dial_fn))));
+                let exit = has_exit_policy.then(|| Arc::new(L4Client::new(run_ctx.clone(), dial_fn)));
+                (traffic, exit)
             } else {
-                None
+                (None, None)
             };
 
             Self {
@@ -532,6 +1490,13 @@ impl Masque {
                 uri,
                 h2_transport,
                 l4_client,
+                exit_l4_client,
+                helper,
+                helper_dialer,
+                exit_policy,
+                exit_verified_conn: Mutex::new(None),
+                exit_check_lock: tokio::sync::Mutex::new(()),
+                exit_monitor_started: AtomicBool::new(false),
                 run_ctx,
                 run_lock: Arc::new(tokio::sync::Semaphore::new(1)),
                 running: new_bool(false),
@@ -589,34 +1554,10 @@ impl Masque {
         self.resolver.get().cloned()
     }
 
-    /// See the module doc: dials `quinn` directly instead of bridging through
-    /// `transport/tuic/common::dial_quic`'s structural QUIC mirror.
-    async fn dial_quic(&self, ctx: &CancellationToken) -> Result<(Box<dyn PacketConn>, quinn::Connection)> {
-        // cancel-safe: the endpoint and the in-flight quinn connect are owned here, so a drop
-        // cancels the handshake with them.
-        let udp_addr = resolve_udp_addr(ctx, "udp", &self.base.addr, self.base.prefer).await?;
-        let remote = SocketAddr::try_from(&udp_addr).map_err(|e| anyhow!("{e}"))?;
-        let bind_addr = match remote.ip() {
-            IpAddr::V4(_) => SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0),
-            IpAddr::V6(_) => SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0),
-        };
-
-        // `quinn::Endpoint::client` binds its own fresh socket and does not honour the dial options
-        // (interface/routing-mark/TFO); quinn exposes no way to dial through an arbitrary
-        // pre-created dialer-bound socket short of implementing `quinn_proto::AsyncUdpSocket`. See
-        // DEVIATIONS: NEEDED SHIM ITEM. The socket is still pre-created here (rather than through
-        // `quinn::Endpoint::client` itself) so `disable_udp_icmp_resets` can run on it before
-        // `quinn` ever touches it, same as `dial_addr`/`listen_packet`.
-        let socket = murmur_component::dialer::control::bind_quic_client_socket(bind_addr)
-            .map_err(|e| anyhow!("masque: failed to bind quic endpoint socket: {e}"))?;
-        let runtime = quinn::default_runtime().ok_or_else(|| anyhow!("masque: no async runtime found"))?;
-        let mut endpoint = quinn::Endpoint::new(quinn::EndpointConfig::default(), None, socket, runtime)
-            .map_err(|e| anyhow!("masque: failed to create quic endpoint: {e}"))?;
-
+    fn build_quic_client_config(&self) -> Result<quinn::ClientConfig> {
         let quic_crypto = quinn::crypto::rustls::QuicClientConfig::try_from(self.tls_config.config.clone())
             .map_err(|e| anyhow!("masque: invalid TLS config for quic: {e}"))?;
         let mut client_config = quinn::ClientConfig::new(Arc::new(quic_crypto));
-
         let mut transport = quinn::TransportConfig::default();
         if self.quic_config.keep_alive_period > Duration::ZERO {
             transport.keep_alive_interval(Some(self.quic_config.keep_alive_period));
@@ -631,6 +1572,33 @@ impl Masque {
         transport
             .congestion_controller_factory(congestion_controller_factory(self.congestion_controller, self.option.cwnd));
         client_config.transport_config(Arc::new(transport));
+        Ok(client_config)
+    }
+
+    /// See the module doc: dials `quinn` directly instead of bridging through
+    /// `transport/tuic/common::dial_quic`'s structural QUIC mirror.
+    async fn dial_quic(
+        &self,
+        ctx: &CancellationToken,
+    ) -> Result<(Box<dyn PacketConn>, quinn::Connection, Option<MigrateQuicFn>)> {
+        // cancel-safe: the endpoint and the in-flight quinn connect are owned here, so a drop
+        // cancels the handshake with them.
+        let udp_addr = resolve_udp_addr(ctx, "udp", &self.base.addr, self.base.prefer).await?;
+        let remote = SocketAddr::try_from(&udp_addr).map_err(|e| anyhow!("{e}"))?;
+        let runtime = quinn::default_runtime().ok_or_else(|| anyhow!("masque: no async runtime found"))?;
+        let client_config = self.build_quic_client_config()?;
+        if let Some(helper) = self.helper.as_ref() {
+            return self.dial_quic_via_helper(ctx, remote, runtime, client_config, helper).await;
+        }
+
+        let bind_addr = match remote.ip() {
+            IpAddr::V4(_) => SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0),
+            IpAddr::V6(_) => SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0),
+        };
+        let socket = bind_quic_client_socket(bind_addr)
+            .map_err(|e| anyhow!("masque: failed to bind quic endpoint socket: {e}"))?;
+        let mut endpoint = quinn::Endpoint::new(masque_endpoint_config(), None, socket, runtime)
+            .map_err(|e| anyhow!("masque: failed to create quic endpoint: {e}"))?;
         endpoint.set_default_client_config(client_config);
 
         let server_name = self.tls_config.server_name.to_str().into_owned();
@@ -642,7 +1610,649 @@ impl Masque {
         };
 
         let pc: Box<dyn PacketConn> = Box::new(EndpointPacketConn(endpoint));
-        Ok((pc, connection))
+        Ok((pc, connection, None))
+    }
+
+    async fn dial_quic_via_helper(
+        &self,
+        ctx: &CancellationToken,
+        remote: SocketAddr,
+        runtime: Arc<dyn quinn::Runtime>,
+        client_config: quinn::ClientConfig,
+        helper: &HelperProxy,
+    ) -> Result<(Box<dyn PacketConn>, quinn::Connection, Option<MigrateQuicFn>)> {
+        let mut last_err = anyhow!("masque handshake-via: no attempt ran");
+        for attempt in 0..HELPER_MAX_ATTEMPTS {
+            if ctx.is_cancelled() {
+                return Err(context_canceled());
+            }
+            let strategy = match helper.kind {
+                HelperKind::Socks5 => {
+                    if attempt + 1 < HELPER_MAX_ATTEMPTS {
+                        HelperStrategy::Socks5Udp
+                    } else {
+                        HelperStrategy::Socks5ConnectH2
+                    }
+                }
+                HelperKind::Http => HelperStrategy::HttpConnectH2,
+            };
+            match self
+                .try_dial_via_helper(ctx, remote, Arc::clone(&runtime), client_config.clone(), helper, strategy)
+                .await
+            {
+                Ok(outcome) => return Ok(outcome),
+                Err(err) => {
+                    warnln!(
+                        "[Masque]({}) handshake-via {} attempt {} failed: {err}",
+                        self.base.name,
+                        helper.describe(),
+                        attempt + 1
+                    );
+                    last_err = err;
+                    if attempt + 1 < HELPER_MAX_ATTEMPTS {
+                        tokio::select! {
+                            () = tokio::time::sleep(HELPER_RETRY_BACKOFF) => {}
+                            () = ctx.cancelled() => return Err(context_canceled()),
+                        }
+                    }
+                }
+            }
+        }
+        Err(last_err)
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "helper connection cleanup is repeated on every failure branch of the handshake"
+    )]
+    async fn try_dial_via_helper(
+        &self,
+        ctx: &CancellationToken,
+        remote: SocketAddr,
+        runtime: Arc<dyn quinn::Runtime>,
+        client_config: quinn::ClientConfig,
+        helper: &HelperProxy,
+        strategy: HelperStrategy,
+    ) -> Result<(Box<dyn PacketConn>, quinn::Connection, Option<MigrateQuicFn>)> {
+        let helper_socket = tokio::select! {
+            result = tokio::time::timeout(
+                HELPER_SETUP_TIMEOUT,
+                self.build_helper_socket(ctx, helper, strategy, remote),
+            ) => result
+                .map_err(|_| anyhow!("masque handshake-via setup timed out after {}s", HELPER_SETUP_TIMEOUT.as_secs()))??,
+            () = ctx.cancelled() => return Err(context_canceled()),
+        };
+
+        let helper_udp = helper_socket.as_async_udp();
+        let switchable = SwitchableUdpSocket::new(helper_udp);
+        let switchable_arc = Arc::clone(&switchable);
+        let switchable_socket: Arc<dyn AsyncUdpSocket> = switchable_arc;
+        let mut endpoint = match quinn::Endpoint::new_with_abstract_socket(
+            masque_endpoint_config(),
+            None,
+            switchable_socket,
+            Arc::clone(&runtime),
+        ) {
+            Ok(endpoint) => endpoint,
+            Err(err) => {
+                helper_socket.shutdown();
+                return Err(anyhow!("masque: failed to create helper quic endpoint: {err}"));
+            }
+        };
+        endpoint.set_default_client_config(client_config);
+
+        let server_name = self.tls_config.server_name.to_str().into_owned();
+        let connecting = match endpoint.connect(remote, &server_name) {
+            Ok(connecting) => connecting,
+            Err(err) => {
+                helper_socket.shutdown();
+                return Err(anyhow!("masque: quic connect via helper failed: {err}"));
+            }
+        };
+        let connection = tokio::select! {
+            result = tokio::time::timeout(HELPER_HANDSHAKE_TIMEOUT, connecting) => match result {
+                Ok(Ok(connection)) => connection,
+                Ok(Err(err)) => {
+                    helper_socket.shutdown();
+                    endpoint.close(quinn::VarInt::from_u32(0), b"helper handshake failed");
+                    return Err(anyhow!("masque: quic handshake via helper failed: {err}"));
+                }
+                Err(_) => {
+                    helper_socket.shutdown();
+                    endpoint.close(quinn::VarInt::from_u32(0), b"helper handshake timed out");
+                    return Err(anyhow!(
+                        "masque: quic handshake via helper timed out after {}s",
+                        HELPER_HANDSHAKE_TIMEOUT.as_secs()
+                    ));
+                }
+            },
+            () = ctx.cancelled() => {
+                helper_socket.shutdown();
+                endpoint.close(quinn::VarInt::from_u32(0), b"helper handshake cancelled");
+                return Err(context_canceled());
+            }
+        };
+
+        let confirmed = tokio::time::timeout(HELPER_HANDSHAKE_TIMEOUT, async {
+            loop {
+                if connection.stats().frame_rx.handshake_done > 0 {
+                    return Ok(());
+                }
+                if let Some(reason) = connection.close_reason() {
+                    return Err(anyhow!(
+                        "masque: quic connection closed before helper handshake confirmation: {reason}"
+                    ));
+                }
+                tokio::select! {
+                    () = tokio::time::sleep(Duration::from_millis(5)) => {}
+                    () = ctx.cancelled() => return Err(context_canceled()),
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| {
+            Err(anyhow!("masque: helper handshake was not confirmed within {}s", HELPER_HANDSHAKE_TIMEOUT.as_secs()))
+        });
+        if let Err(err) = confirmed {
+            connection.close(quinn::VarInt::from_u32(0), b"helper handshake unconfirmed");
+            helper_socket.shutdown();
+            endpoint.close(quinn::VarInt::from_u32(0), b"helper handshake unconfirmed");
+            return Err(err);
+        }
+
+        let helper_label = helper.describe();
+        let migration_endpoint = endpoint.clone();
+        let migration_connection = connection.clone();
+        let migration_runtime = runtime;
+        let migration_switchable = switchable;
+        let migrate: MigrateQuicFn = Box::new(move |migration_ctx: CancellationToken| {
+            Box::pin(async move {
+                let bind_addr = match remote.ip() {
+                    IpAddr::V4(_) => SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0),
+                    IpAddr::V6(_) => SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0),
+                };
+                let direct_std = match bind_quic_client_socket(bind_addr) {
+                    Ok(socket) => socket,
+                    Err(err) => {
+                        helper_socket.shutdown();
+                        return Err(anyhow!("masque: failed to bind direct quic socket: {err}"));
+                    }
+                };
+                let direct_inner = match migration_runtime.wrap_udp_socket(direct_std) {
+                    Ok(socket) => socket,
+                    Err(err) => {
+                        helper_socket.shutdown();
+                        return Err(anyhow!("masque: failed to wrap direct quic socket: {err}"));
+                    }
+                };
+                let direct_addr = match direct_inner.local_addr() {
+                    Ok(addr) => addr,
+                    Err(err) => {
+                        helper_socket.shutdown();
+                        return Err(anyhow!("masque: migrated socket has no local address: {err}"));
+                    }
+                };
+                let before = migration_connection.stats().frame_rx.path_challenge;
+                migration_switchable.switch(direct_inner);
+                if let Err(err) = send_grease_stream_probe(&migration_connection).await {
+                    migration_connection.close(quinn::VarInt::from_u32(0), b"migration probe failed");
+                    helper_socket.shutdown();
+                    migration_endpoint.close(quinn::VarInt::from_u32(0), b"migration probe failed");
+                    return Err(err);
+                }
+
+                let migrated: Result<()> = tokio::select! {
+                    result = tokio::time::timeout(MIGRATE_TIMEOUT, async {
+                        loop {
+                            if migration_connection.stats().frame_rx.path_challenge > before {
+                                return Ok(());
+                            }
+                            if let Some(reason) = migration_connection.close_reason() {
+                                return Err(anyhow!(
+                                    "masque: quic connection closed during migration: {reason}"
+                                ));
+                            }
+                            tokio::select! {
+                                () = tokio::time::sleep(Duration::from_millis(2)) => {}
+                                () = migration_ctx.cancelled() => return Err(context_canceled()),
+                            }
+                        }
+                    }) => match result {
+                        Ok(inner) => inner,
+                        Err(_) => Err(anyhow!(
+                            "masque: quic migration via {helper_label} timed out after {}s",
+                            MIGRATE_TIMEOUT.as_secs()
+                        )),
+                    },
+                    () = migration_ctx.cancelled() => Err(context_canceled()),
+                };
+                if let Err(err) = migrated {
+                    migration_connection.close(quinn::VarInt::from_u32(0), b"migration failed");
+                    helper_socket.shutdown();
+                    migration_endpoint.close(quinn::VarInt::from_u32(0), b"migration failed");
+                    return Err(err);
+                }
+                helper_socket.shutdown();
+                Ok(direct_addr)
+            })
+        });
+        Ok((Box::new(EndpointPacketConn(endpoint)), connection, Some(migrate)))
+    }
+
+    async fn build_helper_socket(
+        &self,
+        ctx: &CancellationToken,
+        helper: &HelperProxy,
+        strategy: HelperStrategy,
+        remote: SocketAddr,
+    ) -> Result<HelperSocket> {
+        match (strategy, helper.kind) {
+            (HelperStrategy::Socks5Udp, HelperKind::Socks5) => {
+                let socket = self.open_socks5_udp_helper(ctx, helper, remote).await?;
+                Ok(HelperSocket::Socks5(Arc::new(socket)))
+            }
+            (HelperStrategy::Socks5ConnectH2, HelperKind::Socks5)
+            | (HelperStrategy::HttpConnectH2, HelperKind::Http) => {
+                self.open_h2_bridge(ctx, helper, remote, strategy).await
+            }
+            (HelperStrategy::Socks5Udp | HelperStrategy::Socks5ConnectH2, HelperKind::Http)
+            | (HelperStrategy::HttpConnectH2, HelperKind::Socks5) => {
+                Err(anyhow!("masque handshake-via strategy does not match helper scheme"))
+            }
+        }
+    }
+
+    async fn open_socks5_udp_helper(
+        &self,
+        ctx: &CancellationToken,
+        helper: &HelperProxy,
+        remote: SocketAddr,
+    ) -> Result<Socks5UdpSocket> {
+        let helper_addr = helper.addr();
+        let stream = self
+            .helper_dialer
+            .dial_context(ctx, "tcp", &helper_addr)
+            .await
+            .map_err(|err| anyhow!("connect to handshake-via helper {helper_addr}: {err}"))?;
+        let mut stream = StreamAsOldConn::new(stream);
+        let user = helper.username.as_ref().map(|username| socks5t::User {
+            username: username.clone(),
+            password: helper.password.clone().unwrap_or_default(),
+        });
+        let associate = socks5t::addr_from_std_addr_port(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0));
+        let bind_addr = tokio::select! {
+            result = socks5t::client_handshake(&mut stream, &associate, socks5t::CMD_UDP_ASSOCIATE, user.as_ref()) => {
+                result.map_err(|err| anyhow!("socks5 helper UDP ASSOCIATE failed: {err}"))?
+            }
+            () = ctx.cancelled() => return Err(context_canceled()),
+        };
+        let mut bind =
+            bind_addr.udp_addr().ok_or_else(|| anyhow!("socks5 helper returned an invalid UDP relay address"))?;
+        if bind.ip.is_unspecified() {
+            let resolved = resolve_udp_addr(ctx, "udp", &helper_addr, self.base.prefer).await?;
+            bind.ip = resolved.ip;
+        }
+        let relay = SocketAddr::new(bind.ip, bind.port);
+        let socket_bind = match relay {
+            SocketAddr::V4(_) => SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0)),
+            SocketAddr::V6(_) => SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::UNSPECIFIED, 0, 0, 0)),
+        };
+        let udp = bind_quic_client_socket(socket_bind)
+            .map_err(|err| anyhow!("masque: bind socks5 helper UDP socket: {err}"))?;
+        udp.set_nonblocking(true).map_err(|err| anyhow!("masque: set helper UDP socket nonblocking: {err}"))?;
+        let udp =
+            tokio::net::UdpSocket::from_std(udp).map_err(|err| anyhow!("masque: adopt helper UDP socket: {err}"))?;
+        let dest = socks5t::addr_from_std_addr_port(remote);
+        let cancel = CancellationToken::new();
+        let failed = Arc::new(AtomicBool::new(false));
+        let waker: Arc<Mutex<Option<Waker>>> = Arc::new(Mutex::new(None));
+        let watcher = {
+            let cancel = cancel.clone();
+            let failed = Arc::clone(&failed);
+            let waker = Arc::clone(&waker);
+            tokio::spawn(async move {
+                let mut probe = [0u8; 1];
+                tokio::select! {
+                    () = cancel.cancelled() => return,
+                    _ = stream.read(&mut probe) => {}
+                }
+                if cancel.is_cancelled() {
+                    return;
+                }
+                failed.store(true, Ordering::Release);
+                let waker = waker.lock().take();
+                if let Some(waker) = waker {
+                    waker.wake();
+                }
+            })
+        };
+        Ok(Socks5UdpSocket {
+            udp,
+            relay,
+            remote,
+            dest,
+            cancel,
+            watcher: Mutex::new(Some(watcher)),
+            failed,
+            waker,
+            send_buf: Mutex::new(Vec::with_capacity(2048)),
+            recv_buf: Mutex::new(vec![0u8; 65535 + socks5t::MAX_ADDR_LEN]),
+        })
+    }
+
+    fn registration_ipv4(&self) -> Result<Ipv4Addr> {
+        let prefixes = self
+            .option
+            .prefixes()
+            .map_err(|err| anyhow!("masque handshake-via over HTTP requires a registered IPv4 address: {err}"))?;
+        prefixes
+            .into_iter()
+            .find_map(|prefix| match prefix {
+                IpNet::V4(net) => Some(net.addr()),
+                IpNet::V6(_) => None,
+            })
+            .ok_or_else(|| anyhow!("masque handshake-via over HTTP requires an IPv4 address in `ip`"))
+    }
+
+    async fn open_h2_bridge(
+        &self,
+        ctx: &CancellationToken,
+        helper: &HelperProxy,
+        remote: SocketAddr,
+        strategy: HelperStrategy,
+    ) -> Result<HelperSocket> {
+        let remote_ipv4 = match remote.ip() {
+            IpAddr::V4(ip) => ip,
+            IpAddr::V6(_) => {
+                return Err(anyhow!(
+                    "masque handshake-via over a {} helper requires an IPv4 gateway",
+                    helper.kind.label()
+                ));
+            }
+        };
+        let local_ipv4 = self.registration_ipv4()?;
+        let local_port = 40_000u16.saturating_add(rand::random::<u16>() % 20_000);
+        let local_addr = SocketAddr::V4(SocketAddrV4::new(local_ipv4, local_port));
+        let mut h2_tls = self.tls_config.config.clone();
+        h2_tls.alpn_protocols = vec![b"h2".to_vec()];
+        let tls = Arc::new(h2_tls);
+        let server_name = rustls::pki_types::ServerName::try_from(CONNECT_SNI.to_owned())
+            .map_err(|err| anyhow!("masque: invalid CONNECT SNI: {err}"))?;
+        let helper = helper.clone();
+        let dialer = Arc::clone(&self.helper_dialer);
+        let dial_tls: DialTlsFn = Arc::new(
+            move |ctx: CancellationToken,
+                  _network: &'static str,
+                  _addr: String|
+                  -> BoxFuture<'static, Result<Box<dyn Conn>>> {
+                let helper = helper.clone();
+                let dialer = Arc::clone(&dialer);
+                let tls = Arc::clone(&tls);
+                let server_name = server_name.clone();
+                Box::pin(async move {
+                    let stream = dialer
+                        .dial_context(&ctx, "tcp", &helper.addr())
+                        .await
+                        .map_err(|err| anyhow!("connect to handshake-via helper {}: {err}", helper.describe()))?;
+                    let mut stream = StreamAsOldConn::new(stream);
+                    match strategy {
+                        HelperStrategy::Socks5ConnectH2 => {
+                            socks5_connect(&mut stream, &helper, CONNECT_SNI, 443).await?;
+                        }
+                        HelperStrategy::HttpConnectH2 => {
+                            http_connect(&mut stream, &helper, CONNECT_SNI, 443).await?;
+                        }
+                        HelperStrategy::Socks5Udp => {
+                            return Err(anyhow!("masque: socks5 UDP helper cannot open a TCP tunnel"));
+                        }
+                    }
+                    let stream: Box<dyn Conn> = Box::new(stream);
+                    let connector = tokio_rustls::TlsConnector::from(tls);
+                    let tls_stream = connector
+                        .connect(server_name, stream)
+                        .await
+                        .map_err(|err| anyhow!("masque: helper tunnel TLS handshake failed: {err}"))?;
+                    let conn: Box<dyn Conn> = Box::new(H2TlsStream { inner: Mutex::new(tls_stream) });
+                    Ok(conn)
+                })
+            },
+        );
+        let http2 = Http2Config {
+            send_ping_timeout: Some(Duration::from_secs(30)),
+            ping_timeout: Http2Config::default().ping_timeout,
+        };
+        let transport = H2Transport::new(dial_tls, http2);
+        let (h2_conn, ip_conn) = client_h2::connect_tunnel_h2(ctx.clone(), &transport, &self.uri)
+            .await
+            .map_err(|err| anyhow!("masque: HTTP helper bootstrap failed: {err}"))?;
+        let ip_conn: Arc<dyn IpConn> = Arc::new(ip_conn);
+        Ok(HelperSocket::H2(Arc::new(H2BridgeUdpSocket::new(
+            local_addr,
+            remote,
+            remote_ipv4,
+            local_ipv4,
+            local_port,
+            ip_conn,
+            h2_conn,
+        ))))
+    }
+
+    async fn lookup_exit_country(&self, ctx: &CancellationToken) -> Result<String> {
+        let exit_client = self
+            .exit_l4_client
+            .as_ref()
+            .or(self.l4_client.as_ref())
+            .ok_or_else(|| anyhow!("masque exit lookup requires l4_client"))?;
+        let mut tls = rustls::ClientConfig::builder()
+            .with_root_certificates(murmur_component_ca::config::get_cert_pool())
+            .with_no_client_auth();
+        tls.alpn_protocols = vec![b"http/1.1".to_vec()];
+        let tls = Arc::new(tls);
+        let server_name = rustls::pki_types::ServerName::try_from(TRACE_HOST.to_owned())
+            .map_err(|err| anyhow!("invalid exit lookup server name: {err}"))?;
+        let trace = async {
+            let resolver = self.resolver_snapshot().or_else(default_resolver);
+            let ip = resolve_ip_with_resolver(ctx, TRACE_HOST, self.base.prefer, resolver.as_deref())
+                .await
+                .map_err(|err| anyhow!("exit lookup resolve failed: {err}"))?;
+            let target = SocketAddr::new(ip, 443).to_string();
+            let conn = exit_client
+                .dial_context(ctx.clone(), "tcp", &target)
+                .await
+                .map_err(|err| anyhow!("exit lookup CONNECT failed: {err}"))?;
+            let connector = tokio_rustls::TlsConnector::from(tls);
+            let mut stream = connector
+                .connect(server_name, OldConnAsStream(conn))
+                .await
+                .map_err(|err| anyhow!("exit lookup TLS handshake failed: {err}"))?;
+            let request = format!(
+                "GET {TRACE_PATH} HTTP/1.1\r\nHost: {TRACE_HOST}\r\nConnection: close\r\nUser-Agent: murmur\r\n\r\n"
+            );
+            stream.write_all(request.as_bytes()).await?;
+            stream.flush().await?;
+            let mut body = Vec::with_capacity(1024);
+            let mut chunk = [0u8; 1024];
+            loop {
+                let read = stream.read(&mut chunk).await?;
+                if read == 0 {
+                    break;
+                }
+                let remaining = TRACE_MAX_BODY.saturating_sub(body.len());
+                if remaining == 0 {
+                    break;
+                }
+                let take = read.min(remaining);
+                if let Some(bytes) = chunk.get(..take) {
+                    body.extend_from_slice(bytes);
+                }
+                if let Some(loc) = parse_trace_loc(&String::from_utf8_lossy(&body)) {
+                    return Ok(loc);
+                }
+            }
+            parse_trace_loc(&String::from_utf8_lossy(&body))
+                .ok_or_else(|| anyhow!("exit lookup response carried no location"))
+        };
+        let result = tokio::select! {
+            result = tokio::time::timeout(EXIT_LOOKUP_TIMEOUT, trace) => match result {
+                Ok(inner) => inner,
+                Err(_) => Err(anyhow!("exit lookup timed out after {}s", EXIT_LOOKUP_TIMEOUT.as_secs())),
+            },
+            () = ctx.cancelled() => Err(context_canceled()),
+        };
+        if self.exit_l4_client.is_some() {
+            let _ = exit_client.close_conn(None).await;
+        }
+        result
+    }
+
+    async fn ensure_exit_location(&self, ctx: &CancellationToken) -> Result<()> {
+        let Some(policy) = self.exit_policy.as_ref() else {
+            return Ok(());
+        };
+        let l4_client = self.l4_client.as_ref().ok_or_else(|| anyhow!("masque exit-loc requires l4_client"))?;
+        if let Some(checked) = self.exit_verified_conn.lock().clone()
+            && l4_client.current_conn().is_some_and(|current| Arc::ptr_eq(&checked, &current))
+        {
+            return Ok(());
+        }
+        let _guard = tokio::select! {
+            guard = self.exit_check_lock.lock() => guard,
+            () = ctx.cancelled() => return Err(context_canceled()),
+        };
+        if let Some(checked) = self.exit_verified_conn.lock().clone()
+            && l4_client.current_conn().is_some_and(|current| Arc::ptr_eq(&checked, &current))
+        {
+            return Ok(());
+        }
+        let mut last_err = anyhow!("masque exit-loc: no connection attempt ran");
+        for attempt in 0..EXIT_CHECK_ATTEMPTS {
+            if ctx.is_cancelled() {
+                return Err(context_canceled());
+            }
+            let lookup = self.lookup_exit_country(ctx);
+            tokio::pin!(lookup);
+            let mut preconnect = Box::pin(l4_client.dial_conn(ctx.clone()));
+            let mut conn_result = None;
+            let lookup_result = loop {
+                tokio::select! {
+                    // cancel-safe: dropping `preconnect` drops the dial future, whose
+                    // `DialCancelGuard` stops the watcher and cancels the helper dial.
+                    result = preconnect.as_mut(), if conn_result.is_none() => {
+                        conn_result = Some(result);
+                    }
+                    // cancel-safe: this arm borrows the pinned lookup future instead of
+                    // consuming it; a completed lookup closes its dedicated probe connection.
+                    result = &mut lookup => break result,
+                }
+            };
+            match lookup_result {
+                Ok(country) if policy.accepts(&country) => {
+                    let conn_result = match conn_result {
+                        Some(result) => result,
+                        None => preconnect.as_mut().await,
+                    };
+                    drop(preconnect);
+                    match conn_result {
+                        Ok(conn) => {
+                            *self.exit_verified_conn.lock() = Some(conn);
+                            return Ok(());
+                        }
+                        Err(err) => {
+                            let _ = l4_client.close_conn(None).await;
+                            return Err(err);
+                        }
+                    }
+                }
+                Ok(country) => {
+                    drop(preconnect);
+                    warnln!(
+                        "[Masque]({}) exit location {country} rejected ({}); reconnecting",
+                        self.base.name,
+                        policy.describe()
+                    );
+                    self.exit_verified_conn.lock().take();
+                    let _ = l4_client.close_conn(None).await;
+                    let rejected = anyhow!("masque exit location {country} does not satisfy {}", policy.describe());
+                    tokio::select! {
+                        () = tokio::time::sleep(EXIT_MISMATCH_BACKOFF) => {}
+                        () = ctx.cancelled() => return Err(context_canceled()),
+                    }
+                    return Err(rejected);
+                }
+                Err(err) => {
+                    drop(preconnect);
+                    warnln!("[Masque]({}) exit location lookup failed: {err}; reconnecting", self.base.name);
+                    self.exit_verified_conn.lock().take();
+                    let _ = l4_client.close_conn(None).await;
+                    last_err = anyhow!("masque exit location could not be checked: {err}");
+                }
+            }
+            if attempt + 1 < EXIT_CHECK_ATTEMPTS {
+                tokio::select! {
+                    () = tokio::time::sleep(HELPER_RETRY_BACKOFF) => {}
+                    () = ctx.cancelled() => return Err(context_canceled()),
+                }
+            }
+        }
+        Err(last_err)
+    }
+
+    fn start_exit_monitor(self: &Arc<Self>) {
+        if self.exit_policy.is_none() || self.l4_client.is_none() {
+            return;
+        }
+        if self.exit_monitor_started.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let weak = Arc::downgrade(self);
+        let run_ctx = self.run_ctx.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    () = run_ctx.cancelled() => return,
+                    () = tokio::time::sleep(EXIT_CHECK_INTERVAL) => {}
+                }
+                let Some(masque) = weak.upgrade() else {
+                    return;
+                };
+                let Some(policy) = masque.exit_policy.as_ref() else {
+                    continue;
+                };
+                let Some(l4_client) = masque.l4_client.as_ref() else {
+                    continue;
+                };
+                let Some(conn) = l4_client.current_conn() else {
+                    continue;
+                };
+                let _guard = tokio::select! {
+                    guard = masque.exit_check_lock.lock() => guard,
+                    () = run_ctx.cancelled() => return,
+                };
+                let Some(current) = l4_client.current_conn() else {
+                    continue;
+                };
+                if !Arc::ptr_eq(&conn, &current) {
+                    continue;
+                }
+                match masque.lookup_exit_country(&run_ctx).await {
+                    Ok(country) if policy.accepts(&country) => {
+                        *masque.exit_verified_conn.lock() = Some(current);
+                    }
+                    Ok(country) => {
+                        warnln!(
+                            "[Masque]({}) exit location changed to {country} ({}); reconnecting",
+                            masque.base.name,
+                            policy.describe()
+                        );
+                        masque.exit_verified_conn.lock().take();
+                        let _ = l4_client.close_conn(Some(&current)).await;
+                    }
+                    Err(err) => {
+                        debugln!("[Masque]({}) periodic exit location check failed: {err}", masque.base.name);
+                    }
+                }
+            }
+        });
     }
 
     pub async fn run(self: &Arc<Self>, ctx: &CancellationToken) -> Result<()> {
@@ -717,27 +2327,33 @@ impl Masque {
 
         let mut pc: Option<Box<dyn PacketConn>> = None;
         let closer: TunnelCloser;
-        let ip_conn: Box<dyn IpConn>;
+        let ip_conn: Arc<dyn IpConn>;
 
         if let Some(h2_transport) = &self.h2_transport {
             let (h2_conn, conn) = client_h2::connect_tunnel_h2(ctx.clone(), h2_transport, &self.uri).await?;
             closer = TunnelCloser::H2(h2_conn);
-            ip_conn = conn;
+            ip_conn = Arc::new(conn);
         } else {
-            let (dialed_pc, quic_conn) = self.dial_quic(ctx).await?;
-            let (transport, conn) =
-                masque_transport::connect_tunnel(ctx.clone(), quic_conn, &self.uri).await.inspect_err(|_| {
-                    let _ = dialed_pc.close();
-                })?;
+            let (dialed_pc, quic_conn, migration) = self.dial_quic(ctx).await?;
+            let (transport, conn) = masque_transport::connect_tunnel(ctx.clone(), quic_conn.clone(), &self.uri)
+                .await
+                .inspect_err(|_| {
+                let _ = dialed_pc.close();
+            })?;
+            if let Some(migration) = migration
+                && let Err(err) = migration(ctx.clone()).await
+            {
+                let _ = dialed_pc.close();
+                return Err(err);
+            }
             closer = TunnelCloser::Quic(transport);
-            ip_conn = Box::new(conn);
+            ip_conn = Arc::new(conn);
             pc = Some(dialed_pc);
         }
 
         self.running.store(true);
 
         let run_ctx = self.run_ctx.child_token();
-        let ip_conn: Arc<tokio::sync::Mutex<Box<dyn IpConn>>> = Arc::new(tokio::sync::Mutex::new(ip_conn));
 
         {
             let self_arc = Arc::clone(self);
@@ -745,7 +2361,7 @@ impl Masque {
             let _ = after_func(&run_ctx, move || {
                 self_arc.running.store(false);
                 tokio::spawn(async move {
-                    let _ = ip_conn.lock().await.close().await;
+                    let _ = ip_conn.close().await;
                     let _ = closer.close();
                     if let Some(pc) = pc {
                         let _ = pc.close();
@@ -772,7 +2388,7 @@ impl Masque {
             let name = self.base.name.clone();
             tokio::spawn(async move {
                 while !run_ctx.is_cancelled() {
-                    let read_result = ip_conn.lock().await.read_packet().await;
+                    let read_result = ip_conn.read_packet().await;
                     let buf = match read_result {
                         Ok(buf) => buf,
                         Err(e) => {
@@ -800,7 +2416,7 @@ impl Masque {
     /// back out through the device. Ends (and cancels `run_ctx`) as soon as either side closes.
     fn spawn_tun_to_ip_task(
         tun_device: Arc<dyn IpStack>,
-        ip_conn: Arc<tokio::sync::Mutex<Box<dyn IpConn>>>,
+        ip_conn: Arc<dyn IpConn>,
         run_ctx: CancellationToken,
         name: String,
     ) {
@@ -817,7 +2433,7 @@ impl Masque {
                     errorln!("[Masque]({name}) TUN device reported {size} bytes, more than the receive buffer holds");
                     break;
                 };
-                let write_result = ip_conn.lock().await.write_packet(payload).await;
+                let write_result = ip_conn.write_packet(payload).await;
                 match write_result {
                     Ok(Some(icmp)) if !icmp.is_empty() => {
                         if let Err(e) = tun_device.write(&[icmp], 0) {
@@ -843,6 +2459,12 @@ impl Masque {
 
     async fn dial_context_l4(&self, ctx: &CancellationToken, metadata: &Metadata) -> Result<Box<dyn CConn>> {
         let l4_client = self.l4_client.as_ref().ok_or_else(|| anyhow!("dial_context_l4 requires l4_client"))?;
+        if self.exit_policy.is_some() {
+            if let Some(this) = self.self_weak.upgrade() {
+                this.start_exit_monitor();
+            }
+            self.ensure_exit_location(ctx).await?;
+        }
         let conn: Box<dyn Conn> = if !metadata.resolved() || self.resolver_snapshot().is_some() {
             let r = self.resolver_snapshot().or_else(default_resolver);
             let mut options: Vec<DialerOption> = self.base.dial_options();
@@ -851,7 +2473,7 @@ impl Masque {
             let dialer: Arc<dyn NetDialer> = dialer;
             options.push(with_net_dialer(dialer));
             // S11: remove with std-compat (unifies with the L4Client::dial_context branch below, which still returns old murmur_std_compat::net::Conn)
-            Box::new(murmur_common_net::io::StreamAsOldConn::new(
+            Box::new(StreamAsOldConn::new(
                 new_dialer(options).dial_context(ctx, "tcp", &metadata.remote_address()).await?,
             ))
         } else {
@@ -862,7 +2484,7 @@ impl Masque {
             l4_client.dial_context(ctx.clone(), "tcp", &addr).await?
         };
         // S11: remove with std-compat (murmur_transport_masque::l4proxy::L4Client::dial_context still returns old murmur_std_compat::net::Conn)
-        Ok(new_conn(Box::new(murmur_common_net::io::OldConnAsStream(conn)), self))
+        Ok(new_conn(Box::new(OldConnAsStream(conn)), self))
     }
 }
 
@@ -908,7 +2530,7 @@ impl CProxyAdapter for Masque {
             options.push(with_resolver(r));
             options.push(with_net_dialer(Arc::new(IpStackNetDialer { stack: Arc::clone(tun_device) })));
             // S11: remove with std-compat (unifies with the tun_device.dial_tcp branch below; util::ip_stack::IpStack still murmur_std_compat::net::Conn based)
-            Box::new(murmur_common_net::io::StreamAsOldConn::new(
+            Box::new(StreamAsOldConn::new(
                 new_dialer(options).dial_context(ctx, "tcp", &metadata.remote_address()).await?,
             ))
         } else {
@@ -918,7 +2540,7 @@ impl CProxyAdapter for Masque {
             tun_device.dial_tcp(ctx, "tcp", source, destination).await?
         };
         // S11: remove with std-compat (util::ip_stack::IpStack still murmur_std_compat::net::Conn based)
-        Ok(new_conn(Box::new(murmur_common_net::io::OldConnAsStream(conn)), self))
+        Ok(new_conn(Box::new(OldConnAsStream(conn)), self))
     }
 
     async fn listen_packet_context(
@@ -1234,5 +2856,250 @@ mod tests {
         };
 
         Masque::new(option).expect("Masque::new must construct with a valid config now that generate_cert works");
+    }
+
+    fn test_key_material() -> (String, String) {
+        use murmur_component_ca::keypair::{
+            OID_EC_PUBLIC_KEY, OID_PRIME256V1, concat, der_bit_string, der_oid, der_sequence,
+        };
+
+        let mut seed = [0u8; 32];
+        let secret_key = loop {
+            rand::RngCore::fill_bytes(&mut rand::rng(), &mut seed);
+            if let Ok(secret_key) = p256::SecretKey::from_bytes(&seed.into()) {
+                break secret_key;
+            }
+        };
+        let private_key_der = secret_key.to_sec1_der().expect("encode sec1 der").to_vec();
+        let signing_key = p256::ecdsa::SigningKey::from(&secret_key);
+        let public_key_bytes = signing_key.verifying_key().to_sec1_point(false).as_ref().to_vec();
+        let public_key_der = der_sequence(&concat(&[
+            der_sequence(&concat(&[der_oid(OID_EC_PUBLIC_KEY), der_oid(OID_PRIME256V1)])),
+            der_bit_string(&public_key_bytes),
+        ]));
+        (BASE64_STANDARD.encode(&private_key_der), BASE64_STANDARD.encode(&public_key_der))
+    }
+
+    #[test]
+    fn helper_proxy_parses_supported_schemes_and_rejects_others() {
+        let socks = HelperProxy::parse("socks5://127.0.0.1:1080").expect("socks5 URL");
+        assert_eq!(socks.kind, HelperKind::Socks5);
+        assert_eq!(socks.host, "127.0.0.1");
+        assert_eq!(socks.port, 1080);
+
+        let auth = HelperProxy::parse("socks5h://user%40example:p%40ss@proxy.example:1081").expect("auth URL");
+        assert_eq!(auth.kind, HelperKind::Socks5);
+        assert_eq!(auth.username.as_deref(), Some("user@example"));
+        assert_eq!(auth.password.as_deref(), Some("p@ss"));
+        assert!(!format!("{auth:?}").contains("p@ss"));
+
+        let http = HelperProxy::parse("http://192.0.2.10:8080").expect("http URL");
+        assert_eq!(http.kind, HelperKind::Http);
+        assert_eq!(http.port, 8080);
+
+        let v6 = HelperProxy::parse("socks5://[::1]:1080").expect("IPv6 URL");
+        assert_eq!(v6.host, "::1");
+        assert_eq!(v6.addr(), "[::1]:1080");
+
+        assert!(HelperProxy::parse("https://192.0.2.10:443").is_err());
+        assert!(HelperProxy::parse("socks5://127.0.0.1").is_err());
+        assert!(HelperProxy::parse("not a url").is_err());
+    }
+
+    #[test]
+    fn exit_policy_handles_allow_deny_and_invalid_specs() {
+        assert!(ExitPolicy::parse("").expect("empty").is_none());
+        assert!(ExitPolicy::parse("off").expect("off").is_none());
+        let allow = ExitPolicy::parse("de, nl").expect("allow list").expect("policy");
+        assert!(allow.accepts("DE"));
+        assert!(allow.accepts("nl"));
+        assert!(!allow.accepts("IR"));
+        let deny = ExitPolicy::parse("!IR,AZ").expect("deny list").expect("policy");
+        assert!(!deny.accepts("ir"));
+        assert!(!deny.accepts("AZ"));
+        assert!(deny.accepts("DE"));
+        assert!(ExitPolicy::parse("DE,INVALID").is_err());
+        assert!(ExitPolicy::parse("!").is_err());
+    }
+
+    #[test]
+    fn trace_loc_is_read_from_cloudflare_trace() {
+        let body = "fl=123\nip=203.0.113.1\nloc=de\ncolo=FRA\n";
+        assert_eq!(parse_trace_loc(body).as_deref(), Some("DE"));
+        assert_eq!(parse_trace_loc("loc=\n"), None);
+        assert_eq!(parse_trace_loc("loc=DEU\n"), None);
+    }
+
+    #[test]
+    fn ipv4_udp_packet_round_trips_and_checksums() {
+        let src = Ipv4Addr::new(172, 16, 0, 2);
+        let dst = Ipv4Addr::new(162, 159, 198, 1);
+        let packet = build_ipv4_udp(src, 40_000, dst, 443, b"quic").expect("build packet");
+        assert_eq!(ipv4_checksum(packet.get(..IPV4_HEADER_LEN).expect("header")), 0);
+        let (parsed_src, src_port, parsed_dst, dst_port, payload) = parse_ipv4_udp(&packet).expect("parse packet");
+        assert_eq!((parsed_src, src_port, parsed_dst, dst_port, payload), (src, 40_000, dst, 443, b"quic".as_slice()));
+    }
+
+    #[test]
+    fn masque_new_validates_handshake_via_and_exit_loc_modes() {
+        let (private_key, public_key) = test_key_material();
+        let make = |network: &str, handshake_via: &str, exit_loc: &str| MasqueOption {
+            name: "test-masque".to_owned(),
+            server: "example.com".to_owned(),
+            port: 443,
+            private_key: private_key.clone(),
+            public_key: public_key.clone(),
+            network: network.to_owned(),
+            handshake_via: handshake_via.to_owned(),
+            exit_loc: exit_loc.to_owned(),
+            ..Default::default()
+        };
+
+        let err = Masque::new(make("h2", "socks5://127.0.0.1:1080", "")).expect_err("h2 must be refused");
+        assert!(err.to_string().contains("handshake-via"), "{err}");
+        let err = Masque::new(make("quic", "socks5://127.0.0.1:1080", "")).expect_err("non-l4proxy must be refused");
+        assert!(err.to_string().contains("h3-l4proxy"), "{err}");
+        let err = Masque::new(make("h2", "", "DE")).expect_err("exit-loc on h2 must be refused");
+        assert!(err.to_string().contains("exit-loc"), "{err}");
+        let err = Masque::new(make("h3-l4proxy", "ftp://127.0.0.1:21", "")).expect_err("scheme must be checked");
+        assert!(err.to_string().contains("scheme"), "{err}");
+
+        Masque::new(make("h3-l4proxy", "socks5://127.0.0.1:1080", "DE")).expect("valid l4proxy options");
+    }
+
+    #[tokio::test]
+    async fn http_connect_sends_connect_and_auth_and_rejects_non_200() {
+        let helper = HelperProxy {
+            kind: HelperKind::Http,
+            host: "127.0.0.1".to_owned(),
+            port: 8080,
+            username: Some("user".to_owned()),
+            password: Some("pass".to_owned()),
+        };
+        let (mut client, mut server) = tokio::io::duplex(4096);
+        let server_task = tokio::spawn(async move {
+            let mut request = Vec::new();
+            let mut byte = [0u8; 1];
+            loop {
+                server.read_exact(&mut byte).await.expect("read request");
+                let [value] = byte;
+                request.push(value);
+                if request.ends_with(b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let text = String::from_utf8_lossy(&request).into_owned();
+            assert!(text.starts_with(&format!("CONNECT {CONNECT_SNI}:443 HTTP/1.1\r\n")), "{text}");
+            assert!(text.contains("Proxy-Authorization: Basic dXNlcjpwYXNz\r\n"), "{text}");
+            server.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n").await.expect("write response");
+        });
+        http_connect(&mut client, &helper, CONNECT_SNI, 443).await.expect("200 accepted");
+        server_task.await.expect("server task");
+
+        let (mut client, mut server) = tokio::io::duplex(4096);
+        let server_task = tokio::spawn(async move {
+            let mut request = Vec::new();
+            let mut byte = [0u8; 1];
+            loop {
+                server.read_exact(&mut byte).await.expect("read request");
+                let [value] = byte;
+                request.push(value);
+                if request.ends_with(b"\r\n\r\n") {
+                    break;
+                }
+            }
+            server.write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n").await.expect("write response");
+        });
+        let err = http_connect(&mut client, &helper, CONNECT_SNI, 443).await.expect_err("407 rejected");
+        assert!(err.to_string().contains("407"), "{err}");
+        server_task.await.expect("server task");
+    }
+
+    async fn recv_one(socket: &Socks5UdpSocket, buf: &mut [u8]) -> io::Result<(usize, RecvMeta)> {
+        let mut meta = [RecvMeta::default()];
+        let n = std::future::poll_fn(|cx| {
+            let mut bufs = [io::IoSliceMut::new(&mut *buf)];
+            socket.poll_recv(cx, &mut bufs, &mut meta)
+        })
+        .await?;
+        Ok((n, meta[0]))
+    }
+
+    #[tokio::test]
+    async fn socks5_udp_helper_encapsulates_and_decapsulates_datagrams() {
+        let relay_udp = tokio::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.expect("bind relay");
+        let relay_addr = relay_udp.local_addr().expect("relay addr");
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.expect("bind socks listener");
+        let socks_addr = listener.local_addr().expect("socks addr");
+        let (keep_tx, keep_rx) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("accept socks");
+            let mut greeting = [0u8; 3];
+            stream.read_exact(&mut greeting).await.expect("read greeting");
+            assert_eq!(greeting, [5, 1, 0]);
+            stream.write_all(&[5, 0]).await.expect("write auth");
+            let mut request = [0u8; 10];
+            stream.read_exact(&mut request).await.expect("read request");
+            assert_eq!(request[..3], [5, socks5t::CMD_UDP_ASSOCIATE, 0]);
+            let port = relay_addr.port().to_be_bytes();
+            let reply = [5, 0, 0, 1, 127, 0, 0, 1, port[0], port[1]];
+            stream.write_all(&reply).await.expect("write reply");
+            let _ = keep_rx.await;
+        });
+        let relay = tokio::spawn(async move {
+            let mut buf = [0u8; 2048];
+            let (n, from) = relay_udp.recv_from(&mut buf).await.expect("recv relay");
+            let (addr, payload) = socks5t::decode_udp_packet(&buf[..n]).expect("decode socks udp");
+            assert_eq!(payload, b"hello");
+            let reply = socks5t::encode_udp_packet(&addr, b"world").expect("encode socks udp");
+            relay_udp.send_to(&reply, from).await.expect("send relay");
+        });
+
+        let (private_key, public_key) = test_key_material();
+        let option = MasqueOption {
+            name: "test-socks-helper".to_owned(),
+            server: "example.com".to_owned(),
+            port: 443,
+            private_key,
+            public_key,
+            network: "h3-l4proxy".to_owned(),
+            handshake_via: format!("socks5://{socks_addr}"),
+            ..Default::default()
+        };
+        let masque = Masque::new(option).expect("construct masque");
+        let helper = masque.helper.as_ref().expect("helper parsed").clone();
+        let remote = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 4443);
+        let ctx = CancellationToken::new();
+        let socket = Arc::new(masque.open_socks5_udp_helper(&ctx, &helper, remote).await.expect("open helper"));
+        let transmit =
+            UdpTransmit { destination: remote, ecn: None, contents: b"hello", segment_size: None, src_ip: None };
+        let mut poller = Arc::clone(&socket).create_io_poller();
+        std::future::poll_fn(|cx| {
+            loop {
+                match socket.try_send(&transmit) {
+                    Ok(()) => return Poll::Ready(Ok(())),
+                    Err(err) if err.kind() == io::ErrorKind::WouldBlock => match poller.as_mut().poll_writable(cx) {
+                        Poll::Ready(Ok(())) => continue,
+                        Poll::Ready(Err(err)) => return Poll::Ready(Err(err)),
+                        Poll::Pending => return Poll::Pending,
+                    },
+                    Err(err) => return Poll::Ready(Err(err)),
+                }
+            }
+        })
+        .await
+        .expect("send through helper");
+        let mut buf = [0u8; 128];
+        let (count, meta) = tokio::time::timeout(Duration::from_secs(5), recv_one(&socket, &mut buf))
+            .await
+            .expect("recv timeout")
+            .expect("recv through helper");
+        assert_eq!(count, 1);
+        assert_eq!(meta.len, 5);
+        assert_eq!(&buf[..meta.len], b"world");
+        assert_eq!(meta.addr, remote);
+        let _ = keep_tx.send(());
+        server.await.expect("socks server task");
+        relay.await.expect("relay task");
     }
 }

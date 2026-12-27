@@ -1030,10 +1030,10 @@ mod tests {
             }
 
             fn handle_udp_packet(&self, packet: Arc<dyn UDPPacket>, metadata: Metadata) {
+                let source = metadata.dst_ip.map(|ip| std::net::SocketAddr::new(ip, metadata.dst_port));
                 let _ = self.udp.send(metadata);
-                let source = packet.local_addr();
                 tokio::spawn(async move {
-                    let _ = packet.write_back(packet.data(), Some(source)).await;
+                    let _ = packet.write_back(packet.data(), source).await;
                 });
             }
 
@@ -1157,6 +1157,8 @@ mod tests {
                 .expect("tunnel channel");
             assert_eq!(metadata.dst_ip, Some(DESTINATION.parse::<IpAddr>().expect("destination ip")));
             assert_eq!(metadata.dst_port, UDP_PORT);
+            assert_eq!(metadata.src_ip, Some("198.18.0.2".parse::<IpAddr>().expect("client ip")));
+            assert_eq!(metadata.src_port, murmur_common::net::Datagram::local_addr(&conn).expect("client port").port());
             assert_eq!(metadata.network, NetWork::UDP);
             assert_eq!(metadata.type_, Type::TUN);
 

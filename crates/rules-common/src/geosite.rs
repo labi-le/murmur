@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
 
+use murmur_common::utils::strings::lower_host;
 use murmur_component_geodata::router::condition::DomainMatcher as GeoDomainMatcher;
 use murmur_component_geodata::{init, utils};
 use murmur_constant::matcher::DomainMatcher;
@@ -70,11 +71,16 @@ impl DomainMatcher for GEOSITE {
         let Ok(matcher) = self.get_domain_matcher() else {
             return false;
         };
-        matcher.apply_domain(domain)
+        Self::match_domain_with(matcher.as_ref(), domain)
     }
 }
 
 impl GEOSITE {
+    fn match_domain_with(matcher: &dyn GeoDomainMatcher, domain: &str) -> bool {
+        let domain = lower_host(domain);
+        matcher.apply_domain(domain.as_ref())
+    }
+
     #[must_use]
     pub fn adapter(&self) -> String {
         self.adapter.clone()
@@ -110,5 +116,30 @@ impl GEOSITE {
         infoln!("Finished initial GeoSite rule {} => {}, records: {}", country, adapter, matcher.count());
 
         Ok(geo_site)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug)]
+    struct ExactLowerMatcher(&'static str);
+
+    impl GeoDomainMatcher for ExactLowerMatcher {
+        fn apply_domain(&self, domain: &str) -> bool {
+            domain == self.0
+        }
+
+        fn count(&self) -> usize {
+            1
+        }
+    }
+
+    #[test]
+    fn geosite_matches_a_mixed_case_host() {
+        let matcher = ExactLowerMatcher("mixed.example.com");
+        assert!(GEOSITE::match_domain_with(&matcher, "MiXeD.Example.COM"));
+        assert!(!GEOSITE::match_domain_with(&matcher, "other.example.com"));
     }
 }

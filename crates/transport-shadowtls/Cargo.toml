@@ -30,6 +30,9 @@ murmur-component-tls = { path = "../component-tls" }
 murmur-std-compat = { path = "../std-compat" }
 murmur-log = { path = "../log" }
 
+[dev-dependencies]
+aes-gcm.workspace = true
+hkdf.workspace = true
 
 [lints]
 workspace = true
