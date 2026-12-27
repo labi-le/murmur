@@ -144,6 +144,9 @@ fn convert_hysteria2(
 ) {
     let realm_mode = scheme.ends_with("+realm");
     let (hop_line, ports) = split_hysteria2_ports(line);
+    if realm_mode && !ports.is_empty() {
+        return;
+    }
     let Some(url_hysteria2) = Url::parse(&hop_line) else {
         return;
     };
@@ -166,7 +169,6 @@ fn convert_hysteria2(
     if !alpn.is_empty() {
         hysteria2.insert("alpn".to_owned(), json!(alpn.split(',').collect::<Vec<&str>>()));
     }
-    hysteria2.insert("fingerprint".to_owned(), json!(query.get("pinSHA256")));
     hysteria2.insert("down".to_owned(), json!(query.get("down")));
     hysteria2.insert("up".to_owned(), json!(query.get("up")));
 
@@ -1024,7 +1026,6 @@ mod tests {
                 "up": "114",
                 "down": "514",
                 "skip-cert-verify": true,
-                "fingerprint": "65b3acd7db555768304a16abb6f4366c1a0c0bb5cec81429617f0150d7d66726",
             })],
             proxies.into_iter().map(Value::Object).collect::<Vec<_>>()
         );
@@ -1137,5 +1138,17 @@ mod tests {
             }),
             proxy["realm-opts"]
         );
+    }
+
+    #[test]
+    fn test_converts_v2_ray_hysteria2_realm_rejects_port_hopping() {
+        let input = "hysteria2+realm://tok3n@example.com:443,5000-6000/rid42?auth=letmein#hop\n\
+                     hy2+realm://tok3n@example.com:5000-6000/rid42?auth=letmein#range\n\
+                     hysteria2://letmein@other.example:8443/#ok";
+
+        let proxies = converts_v2ray(input.as_bytes()).unwrap();
+
+        assert_eq!(1, proxies.len());
+        assert_eq!(json!("other.example"), proxies[0]["server"]);
     }
 }
