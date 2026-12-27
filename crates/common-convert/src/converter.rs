@@ -351,14 +351,14 @@ fn convert_ss(names: &mut HashMap<String, i32>, line: &str, scheme: &str, proxie
     if port.is_empty() {
         let raw_payload =
             line.split_once("://").map_or("", |(_, rest)| rest).split(['#', '?']).next().unwrap_or_default();
-        let Ok(dc_buf) = try_decode_base64(raw_payload) else {
+        let reparsed = std::iter::once(raw_payload).chain(raw_payload.strip_suffix('/')).find_map(|candidate| {
+            let dc_buf = try_decode_base64(candidate).ok()?;
+            Url::parse(&format!("ss://{}", String::from_utf8_lossy(&dc_buf)))
+        });
+        let Some(reparsed) = reparsed else {
             return;
         };
-
-        match Url::parse(&format!("ss://{}", String::from_utf8_lossy(&dc_buf))) {
-            Some(reparsed) => url_ss = reparsed,
-            None => return,
-        }
+        url_ss = reparsed;
     }
 
     let cipher_raw = url_ss.user_username();
@@ -882,16 +882,18 @@ mod tests {
                 ("url-unpadded", ENC_RAW_URL.encode(plain)),
             ];
             for (variant, encoded) in encodings {
-                let label = format!("{kind}/{variant}");
-                let line = format!("ss://{encoded}#ss-legacy");
-                let proxies = converts_v2ray(line.as_bytes()).unwrap_or_else(|err| panic!("{label}: {err}"));
-                assert_eq!(1, proxies.len(), "{label}");
-                assert_eq!(json!("ss-legacy"), proxies[0]["name"], "{label}");
-                assert_eq!(json!("ss"), proxies[0]["type"], "{label}");
-                assert_eq!(json!("192.0.2.1"), proxies[0]["server"], "{label}");
-                assert_eq!(json!("8888"), proxies[0]["port"], "{label}");
-                assert_eq!(json!("aes-256-gcm"), proxies[0]["cipher"], "{label}");
-                assert_eq!(json!(password), proxies[0]["password"], "{label}");
+                for (trailing, path) in [("", ""), ("/", "/")] {
+                    let label = format!("{kind}/{variant}{trailing}");
+                    let line = format!("ss://{encoded}{path}#ss-legacy");
+                    let proxies = converts_v2ray(line.as_bytes()).unwrap_or_else(|err| panic!("{label}: {err}"));
+                    assert_eq!(1, proxies.len(), "{label}");
+                    assert_eq!(json!("ss-legacy"), proxies[0]["name"], "{label}");
+                    assert_eq!(json!("ss"), proxies[0]["type"], "{label}");
+                    assert_eq!(json!("192.0.2.1"), proxies[0]["server"], "{label}");
+                    assert_eq!(json!("8888"), proxies[0]["port"], "{label}");
+                    assert_eq!(json!("aes-256-gcm"), proxies[0]["cipher"], "{label}");
+                    assert_eq!(json!(password), proxies[0]["password"], "{label}");
+                }
             }
         }
     }
