@@ -10,7 +10,7 @@ use super::base64::{
     url_safe,
 };
 use super::util::{cut, rand_user_agent, verify_method};
-use super::v::{PathUrl, Url, handle_v_share_link, parse_query};
+use super::v::{Encoding, PathUrl, Url, handle_v_share_link, parse_query, unescape};
 
 pub(crate) fn parse_bool(s: &str) -> Option<bool> {
     match s {
@@ -42,6 +42,9 @@ pub fn converts_v2ray(buf: &[u8]) -> anyhow::Result<Vec<Map<String, Value>>> {
         let scheme = scheme.to_lowercase();
         match scheme.as_str() {
             "hysteria" => convert_hysteria(&mut names, &line, &scheme, &mut proxies),
+            "hysteria2" | "hy2" | "hysteria2+realm" | "hy2+realm" => {
+                convert_hysteria2(&mut names, &line, &scheme, &mut proxies);
+            }
             "tuic" => convert_tuic(&mut names, &line, &scheme, &mut proxies),
             "trojan" => convert_trojan(&mut names, &line, &scheme, &mut proxies),
             "vless" => convert_vless(&mut names, &line, &scheme, &mut proxies),
@@ -97,6 +100,111 @@ fn convert_hysteria(names: &mut HashMap<String, i32>, line: &str, scheme: &str, 
     hysteria.insert("skip-cert-verify".to_owned(), json!(parse_bool(&query.get("insecure")).unwrap_or(false)));
 
     proxies.push(hysteria);
+}
+
+fn split_hysteria2_ports(line: &str) -> (String, String) {
+    let Some(scheme_end) = line.find("://").map(|index| index + 3) else {
+        return (line.to_owned(), String::new());
+    };
+    let Some(rest) = line.get(scheme_end..) else {
+        return (line.to_owned(), String::new());
+    };
+    let (authority, tail) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
+    let (userinfo, host_port) = match authority.rfind('@') {
+        Some(at) => authority.split_at(at + 1),
+        None => ("", authority),
+    };
+    let Some(colon) = host_port.rfind(':') else {
+        return (line.to_owned(), String::new());
+    };
+    if host_port.rfind(']').is_some_and(|bracket| colon < bracket) {
+        return (line.to_owned(), String::new());
+    }
+    let (host, ports_with_colon) = host_port.split_at(colon);
+    let Some(ports) = ports_with_colon.strip_prefix(':') else {
+        return (line.to_owned(), String::new());
+    };
+    if !ports.contains(',') && !ports.contains('-') {
+        return (line.to_owned(), String::new());
+    }
+    let first = ports.split([',', '-']).next().unwrap_or_default();
+    if first.is_empty() {
+        return (line.to_owned(), String::new());
+    }
+
+    let head = line.get(..scheme_end).unwrap_or_default();
+    (format!("{head}{userinfo}{host}:{first}{tail}"), ports.to_owned())
+}
+
+fn convert_hysteria2(
+    names: &mut HashMap<String, i32>,
+    line: &str,
+    scheme: &str,
+    proxies: &mut Vec<Map<String, Value>>,
+) {
+    let realm_mode = scheme.ends_with("+realm");
+    let (hop_line, ports) = split_hysteria2_ports(line);
+    let Some(url_hysteria2) = Url::parse(&hop_line) else {
+        return;
+    };
+
+    let query = url_hysteria2.query();
+    let mut hysteria2 = Map::new();
+    hysteria2.insert("name".to_owned(), json!(unique_name(names, &url_hysteria2.fragment())));
+    hysteria2.insert("type".to_owned(), json!("hysteria2"));
+    hysteria2.insert("server".to_owned(), json!(url_hysteria2.hostname()));
+    let port = url_hysteria2.port();
+    hysteria2.insert("port".to_owned(), json!(if port.is_empty() { "443".to_owned() } else { port }));
+    if !ports.is_empty() {
+        hysteria2.insert("ports".to_owned(), json!(ports));
+    }
+    hysteria2.insert("obfs".to_owned(), json!(query.get("obfs")));
+    hysteria2.insert("obfs-password".to_owned(), json!(query.get("obfs-password")));
+    hysteria2.insert("sni".to_owned(), json!(query.get("sni")));
+    hysteria2.insert("skip-cert-verify".to_owned(), json!(parse_bool(&query.get("insecure")).unwrap_or(false)));
+    let alpn = query.get("alpn");
+    if !alpn.is_empty() {
+        hysteria2.insert("alpn".to_owned(), json!(alpn.split(',').collect::<Vec<&str>>()));
+    }
+    hysteria2.insert("fingerprint".to_owned(), json!(query.get("pinSHA256")));
+    hysteria2.insert("down".to_owned(), json!(query.get("down")));
+    hysteria2.insert("up".to_owned(), json!(query.get("up")));
+
+    if realm_mode {
+        let token = unescape(&url_hysteria2.user_string(), Encoding::Path).unwrap_or_default();
+        let raw_path = url_hysteria2.path();
+        let raw_realm_id = raw_path.strip_prefix('/').unwrap_or(&raw_path);
+        let realm_id = unescape(raw_realm_id, Encoding::Path).unwrap_or_default();
+        let mut realm_opts = Map::new();
+        realm_opts.insert("enable".to_owned(), json!(true));
+        let host = url_hysteria2.host();
+        realm_opts.insert("server-url".to_owned(), json!(format!("https://{host}")));
+        if !token.is_empty() {
+            realm_opts.insert("token".to_owned(), json!(token));
+        }
+        if !realm_id.is_empty() {
+            realm_opts.insert("realm-id".to_owned(), json!(realm_id));
+        }
+        let stun_servers = query.values("stun");
+        if !stun_servers.is_empty() {
+            realm_opts.insert("stun-servers".to_owned(), json!(stun_servers));
+        }
+        hysteria2.insert("realm-opts".to_owned(), Value::Object(realm_opts));
+        let auth = query.get("auth");
+        if !auth.is_empty() {
+            hysteria2.insert("password".to_owned(), json!(auth));
+        }
+    } else {
+        let auth = url_hysteria2.user_string();
+        if !auth.is_empty() {
+            let Ok(decoded) = unescape(&auth, Encoding::Path) else {
+                return;
+            };
+            hysteria2.insert("password".to_owned(), json!(decoded));
+        }
+    }
+
+    proxies.push(hysteria2);
 }
 
 fn convert_tuic(names: &mut HashMap<String, i32>, line: &str, scheme: &str, proxies: &mut Vec<Map<String, Value>>) {
@@ -894,5 +1002,118 @@ mod tests {
         assert_eq!(json!(true), proxies[0]["ws-opts"]["v2ray-http-upgrade"]);
         assert_eq!(json!("/up"), proxies[0]["ws-opts"]["path"]);
         assert_eq!(json!("example.com"), proxies[0]["ws-opts"]["headers"]["Host"]);
+    }
+
+    #[test]
+    fn test_converts_v2_ray_hysteria2_normal() {
+        let hy2 = "hysteria2://letmein@example.com:8443/?insecure=1&obfs=salamander&obfs-password=gawrgura&pinSHA256=65b3acd7db555768304a16abb6f4366c1a0c0bb5cec81429617f0150d7d66726&sni=real.example.com&up=114&down=514&alpn=h3,h4#hy2test";
+
+        let proxies = converts_v2ray(hy2.as_bytes()).unwrap();
+
+        assert_eq!(
+            vec![json!({
+                "name": "hy2test",
+                "type": "hysteria2",
+                "server": "example.com",
+                "port": "8443",
+                "sni": "real.example.com",
+                "obfs": "salamander",
+                "obfs-password": "gawrgura",
+                "alpn": ["h3", "h4"],
+                "password": "letmein",
+                "up": "114",
+                "down": "514",
+                "skip-cert-verify": true,
+                "fingerprint": "65b3acd7db555768304a16abb6f4366c1a0c0bb5cec81429617f0150d7d66726",
+            })],
+            proxies.into_iter().map(Value::Object).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn test_converts_v2_ray_hysteria2_auth_userinfo() {
+        let cases = [
+            ("escaped password", "hysteria2://test%20%2B%2F%3A%40%23%3F%25@192.0.2.1:443/#hy2", "test +/:@#?%"),
+            ("userpass", "hy2://user:pass%20word%2B@192.0.2.1:443/#hy2", "user:pass word+"),
+            ("literal percent escape", "hy2://test%252F@192.0.2.1:443/#hy2", "test%2F"),
+            ("literal plus", "hy2://test+value@192.0.2.1:443/#hy2", "test+value"),
+        ];
+        for (label, uri, expected) in cases {
+            let proxies = converts_v2ray(uri.as_bytes()).unwrap();
+            assert_eq!(1, proxies.len(), "{label}");
+            assert_eq!(json!(expected), proxies[0]["password"], "{label}");
+            assert_eq!(json!("hysteria2"), proxies[0]["type"], "{label}");
+        }
+    }
+
+    #[test]
+    fn test_converts_v2_ray_hysteria2_port_hopping() {
+        let uri = "hysteria2://letmein@example.com:443,5000-6000/?sni=example.com#hop";
+
+        let proxies = converts_v2ray(uri.as_bytes()).unwrap();
+
+        assert_eq!(1, proxies.len());
+        assert_eq!(json!("example.com"), proxies[0]["server"]);
+        assert_eq!(json!("443"), proxies[0]["port"]);
+        assert_eq!(json!("443,5000-6000"), proxies[0]["ports"]);
+    }
+
+    #[test]
+    fn test_converts_v2_ray_hysteria2_port_hopping_ipv6() {
+        let cases = [
+            (
+                "hysteria2://letmein@[2001:db8::1]:443,5000-6000/?sni=example.com#hop",
+                "2001:db8::1",
+                "443",
+                "443,5000-6000",
+            ),
+            ("hysteria2://letmein@[2001:db8::1]:5000-6000/?sni=example.com#range", "2001:db8::1", "5000", "5000-6000"),
+            (
+                "hysteria2://letmein@[fe80::1%25eth0]:443,5000-6000/?sni=example.com#zone",
+                "fe80::1%eth0",
+                "443",
+                "443,5000-6000",
+            ),
+        ];
+        for (uri, server, port, ports) in cases {
+            let proxies = converts_v2ray(uri.as_bytes()).unwrap();
+            assert_eq!(1, proxies.len(), "{uri}");
+            assert_eq!(json!(server), proxies[0]["server"], "{uri}");
+            assert_eq!(json!(port), proxies[0]["port"], "{uri}");
+            assert_eq!(json!(ports), proxies[0]["ports"], "{uri}");
+        }
+    }
+
+    #[test]
+    fn test_converts_v2_ray_hysteria2_realm_scheme() {
+        let cases = [
+            (
+                "hysteria2+realm://tok3n@rendezvous.example.com:8443/rid42?auth=letmein&stun=stun1:3478&stun=stun2:3478&sni=example.com#realm",
+                "realm",
+            ),
+            (
+                "hy2+realm://tok3n@rendezvous.example.com:8443/rid42?auth=letmein&stun=stun1:3478&stun=stun2:3478&sni=example.com#hy2-realm",
+                "hy2-realm",
+            ),
+        ];
+        for (uri, name) in cases {
+            let proxies = converts_v2ray(uri.as_bytes()).unwrap();
+            assert_eq!(1, proxies.len(), "{uri}");
+            let proxy = &proxies[0];
+            assert_eq!(json!(name), proxy["name"], "{uri}");
+            assert_eq!(json!("hysteria2"), proxy["type"], "{uri}");
+            assert_eq!(json!("letmein"), proxy["password"], "{uri}");
+            assert_eq!(
+                json!({
+                    "enable": true,
+                    "server-url": "https://rendezvous.example.com:8443",
+                    "token": "tok3n",
+                    "realm-id": "rid42",
+                    "stun-servers": ["stun1:3478", "stun2:3478"],
+                }),
+                proxy["realm-opts"],
+                "{uri}"
+            );
+        }
     }
 }
