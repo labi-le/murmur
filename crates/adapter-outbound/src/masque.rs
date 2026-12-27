@@ -887,11 +887,12 @@ impl Masque {
     }
 
     /// Reads the next packet from the TUN device, or takes the packet a canceled generation
-    /// handed off. The read permit is released before this returns, so the caller can await
-    /// `write_packet` without blocking the next generation's reader.
+    /// handed off. The read permit is held through the cancellation check and handoff, and
+    /// released before returning a packet so the caller can await `write_packet` without
+    /// blocking the next generation's reader.
     ///
     /// cancel-safe: a dropped wait on the semaphore leaves no packet consumed, and a packet read
-    /// after cancellation is stored back in `pending` before returning.
+    /// after cancellation is stored back in `pending` before the permit is released.
     async fn read_tun_packet<'a>(
         tun_read: &TunRead,
         tun_device: &dyn IpStack,
@@ -916,7 +917,6 @@ impl Masque {
             return Ok(None);
         }
         let read_result = tun_device.read(bufs, sizes, 0);
-        drop(permit);
         read_result?;
         let Some(size) = sizes.first().copied() else {
             return Err(anyhow!("TUN device read returned no packet size"));
@@ -931,6 +931,7 @@ impl Masque {
             *tun_read.pending.lock() = Some(payload.to_vec());
             return Ok(None);
         }
+        drop(permit);
         Ok(Some(TunPacket::Buffered(payload)))
     }
 
