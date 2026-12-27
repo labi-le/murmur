@@ -370,12 +370,13 @@ fn strip_ipv6_zone(raw: &str) -> Option<(String, String)> {
     let host = bracketed.get(..close)?;
     let zone_marker = host.find('%')?;
     let (address, zone) = host.split_at(zone_marker);
-    if !zone.starts_with("%25") {
-        return None;
-    }
+    let zone = zone.strip_prefix("%25")?;
     let decoded_address = unescape(address, Encoding::Host).ok()?;
     let decoded_zone = unescape(zone, Encoding::Path).ok()?;
-    let decoded_host = format!("{decoded_address}{decoded_zone}");
+    if !decoded_zone.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~')) {
+        return None;
+    }
+    let decoded_host = format!("{decoded_address}%{decoded_zone}");
 
     let host_abs = scheme_end + host_start + 1;
     let zone_abs = host_abs + zone_marker;
