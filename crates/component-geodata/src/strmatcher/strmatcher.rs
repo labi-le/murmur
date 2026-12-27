@@ -1,5 +1,5 @@
 use anyhow::Result;
-use regex::Regex;
+use regex::RegexBuilder;
 
 use super::matchers::{DomainMatcher, FullMatcher, RegexMatcher, SubstrMatcher};
 
@@ -31,12 +31,11 @@ impl Type {
     /// called `new` is expected to return `Self`.
     pub fn new_matcher(self, pattern: &str) -> Result<Box<dyn Matcher>> {
         match self {
-            // regex matching is case-sensitive
             Self::Full => Ok(Box::new(FullMatcher(pattern.to_owned()))),
             Self::Substr => Ok(Box::new(SubstrMatcher(pattern.to_owned()))),
             Self::Domain => Ok(Box::new(DomainMatcher(pattern.to_owned()))),
             Self::Regex => {
-                let r = Regex::new(pattern)?;
+                let r = RegexBuilder::new(pattern).case_insensitive(true).build()?;
                 Ok(Box::new(RegexMatcher { pattern: r }))
             }
         }

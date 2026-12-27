@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+use murmur_common::utils::strings::lower_host;
 use murmur_component::wildcard::wildcard::match_ as wildcard_match;
 use murmur_constant::metadata::Metadata;
 use murmur_constant::rule::{Rule, RuleMatchHelper, RuleType};
@@ -19,7 +20,8 @@ impl Rule for DomainWildcard {
     }
 
     fn match_(&self, metadata: &mut Metadata, _helper: &RuleMatchHelper) -> (bool, Cow<'_, str>) {
-        let matched = wildcard_match(&self.pattern, metadata.rule_host());
+        let domain = lower_host(metadata.rule_host());
+        let matched = wildcard_match(&self.pattern, domain.as_ref());
         // DEVIATION: the rule returns the adapter unconditionally; no
         // caller reads it on a miss, so we skip the allocation and return an empty string.
         (matched, if matched { Cow::Borrowed(self.adapter.as_str()) } else { Cow::Borrowed("") })
@@ -55,10 +57,11 @@ mod tests {
     }
 
     #[test]
-    fn wildcard_match_is_case_sensitive_on_the_host() {
+    fn wildcard_match_is_case_insensitive_on_the_host() {
         let rule = DomainWildcard::new("*.EXAMPLE.com", "DIRECT").unwrap();
         assert_eq!(matched(&rule, "www.example.com"), (true, "DIRECT".to_owned()));
-        assert!(!matched(&rule, "www.EXAMPLE.com").0);
+        assert_eq!(matched(&rule, "www.EXAMPLE.com"), (true, "DIRECT".to_owned()));
+        assert_eq!(matched(&rule, "MiXeD.Example.COM"), (true, "DIRECT".to_owned()));
     }
 
     #[test]

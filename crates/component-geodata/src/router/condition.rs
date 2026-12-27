@@ -5,6 +5,7 @@ use ipnet::IpNet;
 
 use crate::strmatcher::mph_matcher::MphMatcherGroup;
 use crate::strmatcher::strmatcher::{Matcher, Type as MatcherType};
+use murmur_common::utils::strings::lower_host;
 use murmur_component::cidr::ipcidr_set::IpCidrSet;
 use murmur_component_trie::domain_set::{DomainSet, DomainSetBuilder};
 
@@ -39,16 +40,14 @@ pub struct SuccinctDomainMatcher {
 
 impl DomainMatcher for SuccinctDomainMatcher {
     fn apply_domain(&self, domain: &str) -> bool {
-        let mut is_matched = self.set.as_ref().is_some_and(|set| set.has(domain));
-        if !is_matched {
-            for matcher in &self.other_matchers {
-                is_matched = matcher.match_(domain);
-                if is_matched {
-                    break;
-                }
-            }
+        if self.set.as_ref().is_some_and(|set| set.has(domain)) {
+            return true;
         }
-        is_matched
+        if self.other_matchers.is_empty() {
+            return false;
+        }
+        let lowered = lower_host(domain);
+        self.other_matchers.iter().any(|matcher| matcher.match_(lowered.as_ref()))
     }
 
     fn count(&self) -> usize {
@@ -64,8 +63,13 @@ pub fn new_succinct_matcher_group(domains: &[Domain]) -> Result<Box<dyn DomainMa
             continue;
         };
         match domain_type {
-            DomainType::Plain | DomainType::Regex => {
-                let matcher = matcher_type_map(domain_type).new_matcher(&d.value)?;
+            DomainType::Plain => {
+                // The matcher sees the host lowercased, so normalize the substring pattern too.
+                let matcher = MatcherType::Substr.new_matcher(&d.value.to_lowercase())?;
+                m.other_matchers.push(matcher);
+            }
+            DomainType::Regex => {
+                let matcher = MatcherType::Regex.new_matcher(&d.value)?;
                 m.other_matchers.push(matcher);
             }
             DomainType::Domain => {
@@ -194,4 +198,29 @@ impl IPMatcher for NotIpMatcher {
 #[must_use]
 pub fn new_not_ip_matcher_group(matcher: Box<dyn IPMatcher>) -> Box<dyn IPMatcher> {
     Box::new(NotIpMatcher { ip_matcher: matcher })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{new_mph_matcher_group, new_succinct_matcher_group};
+    use crate::router::config_pb::{Domain, DomainType};
+
+    fn domain(domain_type: DomainType, value: &str) -> Domain {
+        Domain { r#type: domain_type as i32, value: value.to_owned(), attribute: Vec::new() }
+    }
+
+    #[test]
+    fn geosite_text_patterns_match_case_insensitively() {
+        let domains = [domain(DomainType::Plain, "EXAMPLE"), domain(DomainType::Regex, r"^MiXeD\.Example\.COM$")];
+        for domain in domains {
+            let domains = [domain];
+            let succinct = new_succinct_matcher_group(&domains).unwrap();
+            let mph = new_mph_matcher_group(&domains).unwrap();
+            for matcher in [succinct.as_ref(), mph.as_ref()] {
+                assert!(matcher.apply_domain("mixed.example.com"));
+                assert!(matcher.apply_domain("MiXeD.Example.COM"));
+                assert!(!matcher.apply_domain("unrelated.org"));
+            }
+        }
+    }
 }
