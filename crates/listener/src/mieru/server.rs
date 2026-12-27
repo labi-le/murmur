@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::Mutex as AsyncMutex;
 
-use murmur_adapter_inbound::addition::{Addition, apply_additions, with_in_addr, with_in_name, with_src_addr};
+use murmur_adapter_inbound::addition::{Addition, apply_additions, with_in_addr, with_in_user, with_src_addr};
 use murmur_adapter_inbound::packet::new_packet;
 use murmur_common_net::io::{Stream as NetStream, udp_addr_from_socket_addr};
 use murmur_constant::adapters::{UDPPacket, WriteBack};
@@ -87,7 +87,7 @@ impl Listener {
 
         apply_additions(
             &mut metadata,
-            &[with_in_name(session.user_name().unwrap_or_default()), with_src_addr(src_addr), with_in_addr(in_addr)],
+            &[with_in_user(session.user_name().unwrap_or_default()), with_src_addr(src_addr), with_in_addr(in_addr)],
         );
         apply_additions(&mut metadata, &additions);
         tunnel.handle_tcp_conn(Box::new(SessionConn { session: stream }), metadata).await;
@@ -98,10 +98,11 @@ impl Listener {
         stream: SessionStream,
         _request: &murmur_mieru::model::Request,
         tunnel: Arc<dyn Tunnel>,
-        additions: Vec<Addition>,
+        mut additions: Vec<Addition>,
     ) {
         let session = Arc::clone(stream.session());
         let (read_half, write_half) = tokio::io::split(stream);
+        additions.push(with_in_user(session.user_name().unwrap_or_default()));
         let writer = Arc::new(AsyncMutex::new(UdpAssociateWrapper::new(write_half)));
         let mut reader = UdpAssociateWrapper::new(read_half);
         let peer_addr = session.peer_addr();

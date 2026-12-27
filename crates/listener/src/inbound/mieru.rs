@@ -308,10 +308,11 @@ mod tests {
         assert!(err.to_string().contains("port is not set"), "unexpected error: {err}");
     }
 
-    /// Echoes both directions and reports the TCP metadata, so the test can assert the source and
-    /// in-address the inbound filled in from the mieru session's underlay.
+    /// Echoes both directions and reports the tunnel metadata, so the test can assert the source,
+    /// in-address and authenticated user the inbound filled in from the mieru session.
     struct EchoTunnel {
         tcp_meta: mpsc::UnboundedSender<Metadata>,
+        udp_meta: mpsc::UnboundedSender<Metadata>,
     }
 
     #[async_trait]
@@ -335,6 +336,7 @@ mod tests {
                 .expect("mieru UDP destination");
             assert!(metadata.raw_src_addr.is_some(), "a UDP-associate packet must carry a source address");
             assert!(metadata.in_ip.is_some(), "the packet.InAddr() must reach the metadata");
+            let _ = self.udp_meta.send(metadata);
             tokio::spawn(async move {
                 let socket = UdpSocket::bind("127.0.0.1:0").await.expect("UDP forward socket");
                 socket.send_to(packet.data(), target).await.expect("forward UDP payload");
@@ -356,7 +358,8 @@ mod tests {
     async fn tcp_round_trip(transport: &str, traffic_pattern: &str) {
         let inbound = inbound(transport, traffic_pattern);
         let (tcp_meta, mut tcp_meta_rx) = mpsc::unbounded_channel();
-        inbound.listen(Arc::new(EchoTunnel { tcp_meta })).await.expect("mieru inbound listen");
+        let (udp_meta, _) = mpsc::unbounded_channel();
+        inbound.listen(Arc::new(EchoTunnel { tcp_meta, udp_meta })).await.expect("mieru inbound listen");
         let inbound_addr: SocketAddr = inbound.address().parse().expect("bound address");
 
         let echo = TcpListener::bind("127.0.0.1:0").await.expect("TCP echo listener");
@@ -404,6 +407,7 @@ mod tests {
         assert_eq!(meta.dst_ip, Some(echo_addr.ip()), "the tunnel must see the CONNECT destination");
         assert!(meta.src_ip.is_some(), "the WithSrcAddr(conn.RemoteAddr()) must reach the metadata");
         assert!(meta.in_ip.is_some(), "the WithInAddr(conn.LocalAddr()) must reach the metadata");
+        assert_eq!(meta.in_user, USER, "the authenticated mieru user must reach the metadata");
 
         outbound.close().expect("mieru outbound close");
         inbound.close().expect("mieru inbound close");
@@ -414,7 +418,8 @@ mod tests {
     async fn udp_round_trip(transport: &str, traffic_pattern: &str) {
         let inbound = inbound(transport, traffic_pattern);
         let (tcp_meta, _) = mpsc::unbounded_channel();
-        inbound.listen(Arc::new(EchoTunnel { tcp_meta })).await.expect("mieru inbound listen");
+        let (udp_meta, mut udp_meta_rx) = mpsc::unbounded_channel();
+        inbound.listen(Arc::new(EchoTunnel { tcp_meta, udp_meta })).await.expect("mieru inbound listen");
         let inbound_addr: SocketAddr = inbound.address().parse().expect("bound address");
 
         let echo = UdpSocket::bind("127.0.0.1:0").await.expect("UDP echo socket");
@@ -450,6 +455,12 @@ mod tests {
             .expect("mieru UDP read timed out")
             .expect("mieru UDP read");
         assert_eq!(&buf[..n], b"MIERU_UDP", "the relayed datagram must come back unchanged");
+
+        let meta = tokio::time::timeout(TIMEOUT, udp_meta_rx.recv())
+            .await
+            .expect("tunnel metadata timed out")
+            .expect("tunnel metadata");
+        assert_eq!(meta.in_user, USER, "the authenticated mieru user must reach the UDP metadata");
 
         outbound.close().expect("mieru outbound close");
         inbound.close().expect("mieru inbound close");
