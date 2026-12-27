@@ -10,7 +10,7 @@ use super::base64::{
     url_safe,
 };
 use super::util::{cut, rand_user_agent, verify_method};
-use super::v::{PathUrl, Url, handle_v_share_link, parse_query};
+use super::v::{Encoding, PathUrl, Url, handle_v_share_link, parse_query, unescape};
 
 pub(crate) fn parse_bool(s: &str) -> Option<bool> {
     match s {
@@ -341,25 +341,37 @@ fn convert_vmess(
 }
 
 fn convert_ss(names: &mut HashMap<String, i32>, line: &str, scheme: &str, proxies: &mut Vec<Map<String, Value>>) {
-    let Some(mut url_ss) = Url::parse(line) else {
-        return;
+    let parsed = Url::parse(line);
+    let has_port = parsed.as_ref().is_some_and(|url_ss| !url_ss.port().is_empty());
+    let fragment = if let Some(url_ss) = &parsed {
+        url_ss.fragment()
+    } else {
+        let fragment = line.split_once('#').map_or("", |(_, fragment)| fragment);
+        let Ok(fragment) = unescape(fragment, Encoding::Fragment) else {
+            return;
+        };
+        fragment
     };
+    let name = unique_name(names, &fragment);
 
-    let name = unique_name(names, &url_ss.fragment());
-    let port = url_ss.port();
-
-    if port.is_empty() {
+    let url_ss = if has_port {
+        let Some(url_ss) = parsed else {
+            return;
+        };
+        url_ss
+    } else {
         let raw_payload =
             line.split_once("://").map_or("", |(_, rest)| rest).split(['#', '?']).next().unwrap_or_default();
         let reparsed = std::iter::once(raw_payload).chain(raw_payload.strip_suffix('/')).find_map(|candidate| {
-            let dc_buf = try_decode_base64(candidate).ok()?;
+            let candidate = unescape(candidate, Encoding::Path).ok()?;
+            let dc_buf = try_decode_base64(&candidate).ok()?;
             Url::parse(&format!("ss://{}", String::from_utf8_lossy(&dc_buf)))
         });
         let Some(reparsed) = reparsed else {
             return;
         };
-        url_ss = reparsed;
-    }
+        reparsed
+    };
 
     let cipher_raw = url_ss.user_username();
     let mut cipher = cipher_raw.clone();
@@ -895,6 +907,25 @@ mod tests {
                     assert_eq!(json!(password), proxies[0]["password"], "{label}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn test_converts_v2_ray_ss_legacy_base64_percent_encoded() {
+        let cases = [
+            ("YWVzLTI1Ni1nY206fn5%2BfkAxOTIuMC4yLjE6ODg4OA==#ss-legacy", "~~~~"),
+            ("YWVzLTI1Ni1nY2060L%2FQv0AxOTIuMC4yLjE6ODg4OA==#ss-legacy", "пп"),
+        ];
+        for (payload, password) in cases {
+            let line = format!("ss://{payload}");
+            let proxies = converts_v2ray(line.as_bytes()).unwrap_or_else(|err| panic!("{payload}: {err}"));
+            assert_eq!(1, proxies.len(), "{payload}");
+            assert_eq!(json!("ss-legacy"), proxies[0]["name"], "{payload}");
+            assert_eq!(json!("ss"), proxies[0]["type"], "{payload}");
+            assert_eq!(json!("192.0.2.1"), proxies[0]["server"], "{payload}");
+            assert_eq!(json!("8888"), proxies[0]["port"], "{payload}");
+            assert_eq!(json!("aes-256-gcm"), proxies[0]["cipher"], "{payload}");
+            assert_eq!(json!(password), proxies[0]["password"], "{payload}");
         }
     }
 
