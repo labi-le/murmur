@@ -10,7 +10,7 @@ use super::base64::{
     url_safe,
 };
 use super::util::{cut, rand_user_agent, verify_method};
-use super::v::{Encoding, PathUrl, Url, handle_v_share_link, parse_query, unescape};
+use super::v::{Encoding, PathUrl, Url, escape, handle_v_share_link, parse_query, unescape};
 
 pub(crate) fn parse_bool(s: &str) -> Option<bool> {
     match s {
@@ -177,7 +177,7 @@ fn convert_hysteria2(
         let realm_id = unescape(raw_realm_id, Encoding::Path).unwrap_or_default();
         let mut realm_opts = Map::new();
         realm_opts.insert("enable".to_owned(), json!(true));
-        let host = url_hysteria2.host();
+        let host = escape(&url_hysteria2.host(), Encoding::Host);
         realm_opts.insert("server-url".to_owned(), json!(format!("https://{host}")));
         if !token.is_empty() {
             realm_opts.insert("token".to_owned(), json!(token));
@@ -1115,5 +1115,27 @@ mod tests {
                 "{uri}"
             );
         }
+    }
+
+    #[test]
+    fn test_converts_v2_ray_hysteria2_realm_ipv6_zone_encodes_server_url() {
+        let uri = "hysteria2+realm://tok3n@[fe80::1%25eth0]:8443/rid42?auth=letmein&sni=example.com#realm-zone";
+
+        let proxies = converts_v2ray(uri.as_bytes()).unwrap();
+
+        assert_eq!(1, proxies.len());
+        let proxy = &proxies[0];
+        assert_eq!(json!("fe80::1%eth0"), proxy["server"]);
+        assert_eq!(json!("8443"), proxy["port"]);
+        assert_eq!(json!("letmein"), proxy["password"]);
+        assert_eq!(
+            json!({
+                "enable": true,
+                "server-url": "https://[fe80::1%25eth0]:8443",
+                "token": "tok3n",
+                "realm-id": "rid42",
+            }),
+            proxy["realm-opts"]
+        );
     }
 }
