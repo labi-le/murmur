@@ -3819,6 +3819,7 @@ dependencies = [
  "murmur-common-net",
  "murmur-common-pool",
  "murmur-component-trie",
+ "murmur-constant-features",
  "murmur-log",
  "murmur-std-compat",
  "murmur-testsupport-probe",
