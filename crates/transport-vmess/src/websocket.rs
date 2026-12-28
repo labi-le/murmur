@@ -47,7 +47,12 @@ use murmur_ws::{
     STATUS_NORMAL_CLOSURE, State,
 };
 
-#[derive(Clone, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the struct mirrors the WebSocket option set field for field, where every bool is an \
+              independent switch"
+)]
+#[derive(Clone)]
 pub struct WebsocketConfig {
     pub host: String,
     pub port: String,
@@ -61,6 +66,29 @@ pub struct WebsocketConfig {
     pub client_fingerprint: String,
     pub v2ray_http_upgrade: bool,
     pub v2ray_http_upgrade_fast_open: bool,
+    /// Defaults to `true` so older murmur listeners keep raw framing. Set to `false` to send the
+    /// key-bearing HTTPUpgrade handshake.
+    pub v2ray_http_upgrade_legacy_handshake: bool,
+}
+
+impl Default for WebsocketConfig {
+    fn default() -> Self {
+        Self {
+            host: String::new(),
+            port: String::new(),
+            path: String::new(),
+            headers: Vec::new(),
+            tls: false,
+            tls_config: None,
+            ech_config: None,
+            max_early_data: 0,
+            early_data_header_name: String::new(),
+            client_fingerprint: String::new(),
+            v2ray_http_upgrade: false,
+            v2ray_http_upgrade_fast_open: false,
+            v2ray_http_upgrade_legacy_handshake: true,
+        }
+    }
 }
 
 impl std::fmt::Debug for WebsocketConfig {
@@ -78,6 +106,7 @@ impl std::fmt::Debug for WebsocketConfig {
             .field("client_fingerprint", &self.client_fingerprint)
             .field("v2ray_http_upgrade", &self.v2ray_http_upgrade)
             .field("v2ray_http_upgrade_fast_open", &self.v2ray_http_upgrade_fast_open)
+            .field("v2ray_http_upgrade_legacy_handshake", &self.v2ray_http_upgrade_legacy_handshake)
             .finish_non_exhaustive()
     }
 }
@@ -132,9 +161,31 @@ pub fn is_web_socket_upgrade(headers: &[(String, String)]) -> bool {
     header_get(headers, "Upgrade").is_some_and(|v| v == "websocket")
 }
 
+/// Whether `headers` describe a raw HTTPUpgrade request, including key-bearing requests marked
+/// with [`HTTP_UPGRADE_HEADER`].
 #[must_use]
 pub fn is_v2ray_http_update(headers: &[(String, String)]) -> bool {
-    is_web_socket_upgrade(headers) && header_get(headers, "Sec-WebSocket-Key").is_none()
+    is_web_socket_upgrade(headers)
+        && is_http_upgrade_request(header_get(headers, "Sec-WebSocket-Key"), header_get(headers, HTTP_UPGRADE_HEADER))
+}
+
+/// Request header selecting raw HTTPUpgrade framing for a murmur client.
+///
+/// Legacy HTTPUpgrade was recognized by the absence of `Sec-WebSocket-Key`, which cannot work now
+/// that HTTPUpgrade sends a key like a WebSocket request does, so the marker is explicit instead of
+/// guessed from generic browser headers.
+pub const HTTP_UPGRADE_HEADER: &str = "X-Murmur-Http-Upgrade";
+/// Value of [`HTTP_UPGRADE_HEADER`] requests.
+pub const HTTP_UPGRADE_HEADER_VALUE: &str = "raw";
+
+/// Whether an upgrade request must be carried as raw HTTPUpgrade instead of WebSocket framing.
+///
+/// Legacy HTTPUpgrade sent no `Sec-WebSocket-Key`; current HTTPUpgrade requests carry the explicit
+/// [`HTTP_UPGRADE_HEADER`] marker, so WebSocket requests with browser-like headers are never
+/// reclassified as raw.
+#[must_use]
+pub fn is_http_upgrade_request(sec_websocket_key: Option<&str>, marker: Option<&str>) -> bool {
+    sec_websocket_key.is_none() || marker.is_some_and(|value| value.eq_ignore_ascii_case(HTTP_UPGRADE_HEADER_VALUE))
 }
 
 // Read ownership is independent of the writer, so a blocked read cannot prevent an upload.
@@ -666,6 +717,7 @@ async fn maybe_wrap_tls(
 /// key comes back so the caller can check `Sec-Websocket-Accept`. Early data rides in `path` when
 /// `early_data_header_name` is empty, otherwise in a header.
 fn build_upgrade_request(c: &WebsocketConfig, path: &mut String, early_data: Option<&str>) -> (String, Vec<u8>) {
+    let legacy_http_upgrade = c.v2ray_http_upgrade && c.v2ray_http_upgrade_legacy_handshake;
     let mut headers = c.headers.clone();
     let host_override = header_get(&headers, "host").filter(|v| !v.is_empty()).map(str::to_owned);
     let user_agent_override = header_get(&headers, "user-agent").map(str::to_owned);
@@ -674,26 +726,39 @@ fn build_upgrade_request(c: &WebsocketConfig, path: &mut String, early_data: Opt
             && !k.eq_ignore_ascii_case("upgrade")
             && !k.eq_ignore_ascii_case("host")
             && !k.eq_ignore_ascii_case("user-agent")
+            && !k.eq_ignore_ascii_case(HTTP_UPGRADE_HEADER)
+            && !(legacy_http_upgrade
+                && (k.eq_ignore_ascii_case("Sec-Websocket-Key") || k.eq_ignore_ascii_case("Sec-Websocket-Version")))
     });
 
     let host_header = host_override.unwrap_or_else(|| c.host.clone());
     let user_agent = user_agent_override.unwrap_or_else(|| murmur_constant::version::USER_AGENT.to_owned());
 
-    let sec_key = if c.v2ray_http_upgrade {
+    let custom_sec_key = header_get(&headers, "Sec-Websocket-Key").map(str::to_owned);
+    let sec_key = if legacy_http_upgrade {
         String::new()
     } else {
-        let mut bytes = [0u8; 16];
-        rand::rng().fill(&mut bytes);
-        base64::engine::general_purpose::STANDARD.encode(bytes)
+        custom_sec_key.clone().unwrap_or_else(|| {
+            let mut bytes = [0u8; 16];
+            rand::rng().fill(&mut bytes);
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        })
     };
 
     let mut sorted_headers: Vec<(String, String)> =
         headers.iter().map(|(k, v)| (canonical_header_key(k), v.clone())).collect();
     sorted_headers.push(("Connection".to_owned(), "Upgrade".to_owned()));
     sorted_headers.push(("Upgrade".to_owned(), "websocket".to_owned()));
-    if !c.v2ray_http_upgrade {
-        sorted_headers.push(("Sec-Websocket-Version".to_owned(), "13".to_owned()));
-        sorted_headers.push(("Sec-Websocket-Key".to_owned(), sec_key.clone()));
+    if !legacy_http_upgrade {
+        if header_get(&headers, "Sec-Websocket-Version").is_none() {
+            sorted_headers.push(("Sec-Websocket-Version".to_owned(), "13".to_owned()));
+        }
+        if custom_sec_key.is_none() {
+            sorted_headers.push(("Sec-Websocket-Key".to_owned(), sec_key.clone()));
+        }
+    }
+    if c.v2ray_http_upgrade && !c.v2ray_http_upgrade_legacy_handshake {
+        sorted_headers.push((canonical_header_key(HTTP_UPGRADE_HEADER), HTTP_UPGRADE_HEADER_VALUE.to_owned()));
     }
 
     if let Some(early_data) = early_data {
@@ -2110,5 +2175,214 @@ mod tests {
         for task in server_tasks {
             task.await.expect("server task panicked");
         }
+    }
+
+    /// HTTPUpgrade shares the WebSocket upgrade handshake, so it must advertise a 16-byte base64
+    /// `Sec-Websocket-Key` and `Sec-Websocket-Version: 13`; servers such as Xray and murmur echo
+    /// `Sec-WebSocket-Accept` only when a key is present.
+    #[test]
+    fn http_upgrade_request_sends_sec_websocket_key_and_version() {
+        let config = WebsocketConfig {
+            host: "example.com".to_owned(),
+            port: "443".to_owned(),
+            path: "/up".to_owned(),
+            v2ray_http_upgrade: true,
+            v2ray_http_upgrade_legacy_handshake: false,
+            ..Default::default()
+        };
+        let mut path = "/up".to_owned();
+        let (sec_key, request) = build_upgrade_request(&config, &mut path, None);
+        let request = String::from_utf8(request).expect("request is utf-8");
+
+        assert_eq!(
+            request.matches("Sec-Websocket-Key:").count(),
+            1,
+            "expected exactly one Sec-Websocket-Key in {request:?}"
+        );
+        assert!(
+            request.contains(&format!("Sec-Websocket-Key: {sec_key}\r\n")),
+            "request does not advertise the returned key {sec_key:?}: {request:?}"
+        );
+        assert_eq!(
+            request.matches("Sec-Websocket-Version:").count(),
+            1,
+            "expected exactly one Sec-Websocket-Version in {request:?}"
+        );
+        assert!(request.contains("Sec-Websocket-Version: 13\r\n"), "missing version 13: {request:?}");
+        assert!(request.contains("X-Murmur-Http-Upgrade: raw\r\n"), "missing HTTPUpgrade marker: {request:?}");
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(&sec_key)
+            .expect("Sec-Websocket-Key must be valid standard base64");
+        assert_eq!(decoded.len(), 16, "Sec-Websocket-Key must encode 16 bytes");
+    }
+
+    /// Custom `Sec-Websocket-Key` and `Sec-Websocket-Version` headers win over the generated
+    /// defaults, including when only one of them is supplied.
+    #[test]
+    fn http_upgrade_request_keeps_custom_sec_websocket_headers() {
+        let custom_key = "dGhlIHNhbXBsZSBub25jZQ==";
+        let mut config = WebsocketConfig {
+            host: "example.com".to_owned(),
+            port: "443".to_owned(),
+            path: "/up".to_owned(),
+            v2ray_http_upgrade: true,
+            v2ray_http_upgrade_legacy_handshake: false,
+            headers: vec![
+                ("Sec-WebSocket-Key".to_owned(), custom_key.to_owned()),
+                ("Sec-Websocket-Version".to_owned(), "13".to_owned()),
+            ],
+            ..Default::default()
+        };
+        let mut path = "/up".to_owned();
+        let (sec_key, request) = build_upgrade_request(&config, &mut path, None);
+        let request = String::from_utf8(request).expect("request is utf-8");
+        assert_eq!(sec_key, custom_key);
+        assert_eq!(request.matches("Sec-Websocket-Key:").count(), 1, "{request:?}");
+        assert!(request.contains(&format!("Sec-Websocket-Key: {custom_key}\r\n")), "{request:?}");
+        assert_eq!(request.matches("Sec-Websocket-Version:").count(), 1, "{request:?}");
+        assert!(request.contains("Sec-Websocket-Version: 13\r\n"), "{request:?}");
+
+        config.headers = vec![("Sec-WebSocket-Key".to_owned(), custom_key.to_owned())];
+        let mut path = "/up".to_owned();
+        let (sec_key, request) = build_upgrade_request(&config, &mut path, None);
+        let request = String::from_utf8(request).expect("request is utf-8");
+        assert_eq!(sec_key, custom_key);
+        assert_eq!(request.matches("Sec-Websocket-Key:").count(), 1, "{request:?}");
+        assert!(request.contains("Sec-Websocket-Version: 13\r\n"), "missing default version: {request:?}");
+
+        config.headers = vec![("Sec-Websocket-Version".to_owned(), "13".to_owned())];
+        let mut path = "/up".to_owned();
+        let (sec_key, request) = build_upgrade_request(&config, &mut path, None);
+        let request = String::from_utf8(request).expect("request is utf-8");
+        assert_eq!(request.matches("Sec-Websocket-Key:").count(), 1, "{request:?}");
+        assert_eq!(request.matches("Sec-Websocket-Version:").count(), 1, "{request:?}");
+        assert!(request.contains("Sec-Websocket-Version: 13\r\n"), "{request:?}");
+        assert_eq!(base64::engine::general_purpose::STANDARD.decode(&sec_key).expect("generated key").len(), 16);
+
+        config.headers = vec![
+            ("Origin".to_owned(), "https://example.com".to_owned()),
+            ("Sec-Fetch-Mode".to_owned(), "cors".to_owned()),
+            (HTTP_UPGRADE_HEADER.to_owned(), "custom".to_owned()),
+        ];
+        let mut path = "/up".to_owned();
+        let (_, request) = build_upgrade_request(&config, &mut path, None);
+        let request = String::from_utf8(request).expect("request is utf-8");
+        assert!(request.contains("Origin: https://example.com\r\n"), "{request:?}");
+        assert!(request.contains("Sec-Fetch-Mode: cors\r\n"), "{request:?}");
+        assert_eq!(request.matches("X-Murmur-Http-Upgrade:").count(), 1, "{request:?}");
+        assert!(request.contains("X-Murmur-Http-Upgrade: raw\r\n"), "{request:?}");
+
+        config.v2ray_http_upgrade = false;
+        config.headers = vec![(HTTP_UPGRADE_HEADER.to_owned(), HTTP_UPGRADE_HEADER_VALUE.to_owned())];
+        let mut path = "/up".to_owned();
+        let (_, request) = build_upgrade_request(&config, &mut path, None);
+        let request = String::from_utf8(request).expect("request is utf-8");
+        assert!(!request.contains("X-Murmur-Http-Upgrade:"), "WebSocket request leaked marker: {request:?}");
+    }
+
+    /// The opt-in legacy HTTPUpgrade handshake omits `Sec-Websocket-Key`,
+    /// `Sec-Websocket-Version`, and the raw marker, including user-supplied headers, so older
+    /// murmur listeners keep using raw framing.
+    #[test]
+    fn http_upgrade_legacy_handshake_omits_websocket_headers() {
+        let custom_key = "dGhlIHNhbXBsZSBub25jZQ==";
+        let mut config = WebsocketConfig {
+            host: "example.com".to_owned(),
+            port: "443".to_owned(),
+            path: "/up".to_owned(),
+            v2ray_http_upgrade: true,
+            headers: vec![
+                ("Sec-WebSocket-Key".to_owned(), custom_key.to_owned()),
+                ("Sec-WebSocket-Version".to_owned(), "13".to_owned()),
+                ("X-Custom".to_owned(), "keep".to_owned()),
+            ],
+            ..Default::default()
+        };
+        let mut path = "/up".to_owned();
+        let (sec_key, request) = build_upgrade_request(&config, &mut path, None);
+        let request = String::from_utf8(request).expect("request is utf-8");
+        assert!(sec_key.is_empty(), "{sec_key:?}");
+        assert!(!request.contains("Sec-Websocket-Key:"), "{request:?}");
+        assert!(!request.contains("Sec-Websocket-Version:"), "{request:?}");
+        assert!(!request.contains("X-Murmur-Http-Upgrade:"), "{request:?}");
+        assert!(request.contains("Connection: Upgrade\r\n"), "{request:?}");
+        assert!(request.contains("Upgrade: websocket\r\n"), "{request:?}");
+        assert!(request.to_ascii_lowercase().contains("x-custom: keep\r\n"), "{request:?}");
+
+        config.headers.clear();
+        config.v2ray_http_upgrade = false;
+        let mut path = "/up".to_owned();
+        let (sec_key, request) = build_upgrade_request(&config, &mut path, None);
+        let request = String::from_utf8(request).expect("request is utf-8");
+        assert_eq!(request.matches("Sec-Websocket-Key:").count(), 1, "{request:?}");
+        assert_eq!(request.matches("Sec-Websocket-Version:").count(), 1, "{request:?}");
+        assert_eq!(base64::engine::general_purpose::STANDARD.decode(&sec_key).expect("generated key").len(), 16);
+    }
+
+    /// Custom `Sec-Websocket-Key` and `Sec-Websocket-Version` headers also win over the generated
+    /// defaults for plain WebSocket requests, without duplicating headers or returning a different
+    /// key from the one sent.
+    #[test]
+    fn websocket_request_keeps_custom_sec_websocket_headers() {
+        let custom_key = "dGhlIHNhbXBsZSBub25jZQ==";
+        let mut config = WebsocketConfig {
+            host: "example.com".to_owned(),
+            port: "443".to_owned(),
+            path: "/ws".to_owned(),
+            headers: vec![
+                ("Sec-WebSocket-Key".to_owned(), custom_key.to_owned()),
+                ("Sec-WebSocket-Version".to_owned(), "13".to_owned()),
+            ],
+            ..Default::default()
+        };
+        let mut path = "/ws".to_owned();
+        let (sec_key, request) = build_upgrade_request(&config, &mut path, None);
+        let request = String::from_utf8(request).expect("request is utf-8");
+        assert_eq!(sec_key, custom_key);
+        assert_eq!(request.matches("Sec-Websocket-Key:").count(), 1, "{request:?}");
+        assert!(request.contains(&format!("Sec-Websocket-Key: {custom_key}\r\n")), "{request:?}");
+        assert_eq!(request.matches("Sec-Websocket-Version:").count(), 1, "{request:?}");
+        assert!(request.contains("Sec-Websocket-Version: 13\r\n"), "{request:?}");
+        assert!(!request.contains("X-Murmur-Http-Upgrade:"), "{request:?}");
+
+        config.headers = vec![("Sec-WebSocket-Key".to_owned(), custom_key.to_owned())];
+        let mut path = "/ws".to_owned();
+        let (sec_key, request) = build_upgrade_request(&config, &mut path, None);
+        let request = String::from_utf8(request).expect("request is utf-8");
+        assert_eq!(sec_key, custom_key);
+        assert_eq!(request.matches("Sec-Websocket-Key:").count(), 1, "{request:?}");
+        assert!(request.contains("Sec-Websocket-Version: 13\r\n"), "missing default version: {request:?}");
+
+        config.headers = vec![("Sec-WebSocket-Version".to_owned(), "13".to_owned())];
+        let mut path = "/ws".to_owned();
+        let (sec_key, request) = build_upgrade_request(&config, &mut path, None);
+        let request = String::from_utf8(request).expect("request is utf-8");
+        assert_eq!(request.matches("Sec-Websocket-Key:").count(), 1, "{request:?}");
+        assert_eq!(request.matches("Sec-Websocket-Version:").count(), 1, "{request:?}");
+        assert!(request.contains(&format!("Sec-Websocket-Key: {sec_key}\r\n")), "{request:?}");
+        assert_eq!(base64::engine::general_purpose::STANDARD.decode(&sec_key).expect("generated key").len(), 16);
+    }
+
+    /// Framing classification keys on the explicit marker, never on browser-like headers or the
+    /// absence of `Origin`, so a WebSocket request cannot be mistaken for raw HTTPUpgrade.
+    #[test]
+    fn http_upgrade_classification_requires_the_explicit_marker() {
+        assert!(is_http_upgrade_request(None, None));
+        assert!(is_http_upgrade_request(Some("key"), Some(HTTP_UPGRADE_HEADER_VALUE)));
+        assert!(is_http_upgrade_request(Some("key"), Some("RAW")));
+        assert!(!is_http_upgrade_request(Some("key"), None));
+        assert!(!is_http_upgrade_request(Some("key"), Some("websocket")));
+
+        let upgrade = ("Upgrade".to_owned(), "websocket".to_owned());
+        let legacy = vec![upgrade.clone()];
+        let marked = vec![
+            upgrade.clone(),
+            ("Sec-WebSocket-Key".to_owned(), "key".to_owned()),
+            (HTTP_UPGRADE_HEADER.to_owned(), HTTP_UPGRADE_HEADER_VALUE.to_owned()),
+        ];
+        let websocket = vec![upgrade, ("Sec-WebSocket-Key".to_owned(), "key".to_owned())];
+        assert!(is_v2ray_http_update(&legacy));
+        assert!(is_v2ray_http_update(&marked));
+        assert!(!is_v2ray_http_update(&websocket));
     }
 }

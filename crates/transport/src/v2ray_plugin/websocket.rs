@@ -16,7 +16,7 @@ use super::mux::{MuxOption, new_mux};
     reason = "the struct mirrors the v2ray-plugin option set field for field, where every bool is an \
               independent switch"
 )]
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Option {
     pub host: String,
     pub port: String,
@@ -32,6 +32,29 @@ pub struct Option {
     pub mux: bool,
     pub v2ray_http_upgrade: bool,
     pub v2ray_http_upgrade_fast_open: bool,
+    pub v2ray_http_upgrade_legacy_handshake: bool,
+}
+
+impl Default for Option {
+    fn default() -> Self {
+        Self {
+            host: String::new(),
+            port: String::new(),
+            path: String::new(),
+            headers: Vec::new(),
+            tls: false,
+            ech_config: None,
+            skip_cert_verify: false,
+            name_cert_verify: String::new(),
+            fingerprint: String::new(),
+            certificate: String::new(),
+            private_key: String::new(),
+            mux: false,
+            v2ray_http_upgrade: false,
+            v2ray_http_upgrade_fast_open: false,
+            v2ray_http_upgrade_legacy_handshake: true,
+        }
+    }
 }
 
 impl std::fmt::Debug for Option {
@@ -50,6 +73,7 @@ impl std::fmt::Debug for Option {
             .field("mux", &self.mux)
             .field("v2ray_http_upgrade", &self.v2ray_http_upgrade)
             .field("v2ray_http_upgrade_fast_open", &self.v2ray_http_upgrade_fast_open)
+            .field("v2ray_http_upgrade_legacy_handshake", &self.v2ray_http_upgrade_legacy_handshake)
             .finish_non_exhaustive()
     }
 }
@@ -75,6 +99,7 @@ pub async fn new_v2ray_obfs(
         client_fingerprint,
         v2ray_http_upgrade: option.v2ray_http_upgrade,
         v2ray_http_upgrade_fast_open: option.v2ray_http_upgrade_fast_open,
+        v2ray_http_upgrade_legacy_handshake: option.v2ray_http_upgrade_legacy_handshake,
     };
 
     if option.tls {

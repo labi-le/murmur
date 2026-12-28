@@ -58,7 +58,7 @@ use murmur_transport_mekya as mekya;
 use murmur_transport_mkcp as mkcp;
 use murmur_transport_vmess::sing::client::{COMMAND_TCP, COMMAND_UDP};
 use murmur_transport_vmess::sing::service::Service as VmessSingService;
-use murmur_transport_vmess::websocket::stream_upgraded_websocket_conn;
+use murmur_transport_vmess::websocket::{HTTP_UPGRADE_HEADER, is_http_upgrade_request, stream_upgraded_websocket_conn};
 
 const VMESS_MUX_FQDN: &str = "v1.mux.cool";
 
@@ -92,6 +92,10 @@ impl GunHandler for WsMuxHandler {
         }
         let sec_key = req.headers().get("sec-websocket-key").and_then(|v| v.to_str().ok()).map(str::to_owned);
         let sec_protocol = req.headers().get("sec-websocket-protocol").and_then(|v| v.to_str().ok()).map(str::to_owned);
+        let raw_http_upgrade = is_http_upgrade_request(
+            sec_key.as_deref(),
+            req.headers().get(HTTP_UPGRADE_HEADER).and_then(|v| v.to_str().ok()),
+        );
         let accept = sec_key.as_deref().map(get_websocket_sec_accept);
 
         let on_upgrade = hyper::upgrade::on(&mut req);
@@ -108,7 +112,8 @@ impl GunHandler for WsMuxHandler {
                 // S11: remove in U5, once stream_upgraded_websocket_conn takes Stream.
                 conn = Box::new(new_cached_conn(OldConnAsStream(conn), parts.read_buf.to_vec()));
             }
-            let conn = stream_upgraded_websocket_conn(conn, sec_key.as_deref(), sec_protocol.as_deref());
+            let framing_key = if raw_http_upgrade { None } else { sec_key.as_deref() };
+            let conn = stream_upgraded_websocket_conn(conn, framing_key, sec_protocol.as_deref());
             let conn: Box<dyn Stream> = Box::new(OldConnAsStream(conn));
             sl.handle_conn(conn, tunnel, additions).await;
         });

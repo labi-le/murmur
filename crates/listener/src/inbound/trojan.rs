@@ -277,6 +277,32 @@ mod tests {
         test_inbound_trojan_tls(inbound_options, outbound_options).await;
     }
 
+    /// A keyless legacy HTTPUpgrade handshake must be accepted as raw framing instead of 404.
+    ///
+    /// This covers clients using `v2ray-http-upgrade-legacy-handshake`, which omit
+    /// `Sec-WebSocket-Key`.
+    #[tokio::test]
+    async fn test_inbound_trojan_ws_upgrade_legacy_handshake() {
+        let inbound_options = TrojanOption {
+            certificate: tls_certificate().to_owned(),
+            private_key: tls_private_key().to_owned(),
+            ws_path: "/ws".to_owned(),
+            ..Default::default()
+        };
+        let outbound_options = OutTrojanOption {
+            fingerprint: tls_fingerprint().to_owned(),
+            network: "ws".to_owned(),
+            ws_opts: WsOptions {
+                path: "/ws".to_owned(),
+                v2ray_http_upgrade: true,
+                v2ray_http_upgrade_legacy_handshake: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        test_inbound_trojan_tls(inbound_options, outbound_options).await;
+    }
+
     #[tokio::test]
     async fn test_inbound_trojan_grpc1() {
         let inbound_options = TrojanOption {
