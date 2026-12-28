@@ -1539,6 +1539,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "fearless_simd"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f01f72121f35ff82c86494a151be666e9f76c6614e4b30a98db901247630d908"
+
+[[package]]
 name = "ff"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1729,11 +1735,12 @@ dependencies = [
 
 [[package]]
 name = "geiserx_tailscale"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "036314ff7a7a65b98b09f8a1061c721bbfc1ddea2e195fae2011cde8c21472e8"
+checksum = "6acb3866463c1ae5a73f1a619867c01594ad5e543170e4cc8cead07822058718"
 dependencies = [
  "base64 0.22.1",
+ "chrono",
  "geiserx_ts_control",
  "geiserx_ts_keys",
  "geiserx_ts_metrics",
@@ -1755,9 +1762,9 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_array256"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "497242f54ea9027eaa9d4f0d1cf032184b097733f135c5831ff63a0d2638386b"
+checksum = "73ba0ee9ae4f84b579e985d5f6519eb5df1c6768a2512495fd9e94b7f174ffc0"
 dependencies = [
  "geiserx_ts_bitset",
  "heapless",
@@ -1767,9 +1774,9 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_bart"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b57c263ccd2783a9a5ab5260e84579ebadcaf606f86465878f137258e959e48b"
+checksum = "21259645519f97646f9c027c40528e0645881e487757480896e7e768b40b1277"
 dependencies = [
  "cfg-if",
  "geiserx_ts_array256",
@@ -1781,9 +1788,9 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_bart_packetfilter"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5d959fb0613c2b952239fe23817b6d31da0ffc9660d0d4710116687c7f458962"
+checksum = "2eefa3c8631829ea66adf1548b96ca8cceae77e6654bbb9a52688463199438c5"
 dependencies = [
  "geiserx_ts_array256",
  "geiserx_ts_bart",
@@ -1796,9 +1803,9 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_bitset"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ba329bbe82904643f78c55b0e3b17a04edb8e6857b74dbe5818ae6b8465e8df"
+checksum = "9c778e92f7d470216cc108268c49f48ac069ef67f5fcdcfd468c8b32f7013629"
 dependencies = [
  "cfg-if",
  "static_assertions",
@@ -1806,18 +1813,18 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_capabilityversion"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65710e903f88961ade297765529e63a27181099310c0399135ad817bb835a239"
+checksum = "5043f60ff12f47be702cebd4b5a76d474c0d5755e1c568a7f36988fee157d1ae"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "geiserx_ts_control"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63d555d62cb309602a13a5557fa57ba1f2ebfc95c43f922c913df27e28076f67"
+checksum = "6bc581ba42e00b964e118cfc10dbeb22b1b0468dd5458cecda4ebfbb780f801b"
 dependencies = [
  "bytes",
  "chrono",
@@ -1830,10 +1837,14 @@ dependencies = [
  "geiserx_ts_dynbitset",
  "geiserx_ts_http_util",
  "geiserx_ts_keys",
+ "geiserx_ts_metrics",
+ "geiserx_ts_netns",
  "geiserx_ts_nodecapability",
  "geiserx_ts_packet",
  "geiserx_ts_packetfilter",
+ "geiserx_ts_packetfilter_serde",
  "geiserx_ts_packetfilter_state",
+ "geiserx_ts_tka",
  "geiserx_ts_tls_util",
  "gethostname",
  "ipnet",
@@ -1843,7 +1854,6 @@ dependencies = [
  "rand 0.10.5",
  "ring",
  "rustls-pemfile",
- "ruzstd",
  "serde",
  "serde_json",
  "thiserror 2.0.27",
@@ -1854,13 +1864,14 @@ dependencies = [
  "tracing",
  "url",
  "zerocopy",
+ "zrip",
 ]
 
 [[package]]
 name = "geiserx_ts_control_noise"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ffcad64515a71cc931d9a57cc3f19e6ac69f67313c99207bb57bb55e177bbf52"
+checksum = "c6c9b49dba9bb1ad50523c8f1e87f8453eb5b12a0e4974d9f25151eca2f47c34"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -1883,9 +1894,9 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_control_serde"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c24f63bbf1330e6daa5c9bb5113fcf68f01c120d189fa41eeecd4ca0343859b"
+checksum = "b361a0a54923a891368aa621cb4da270a49c798e21d45eb55d9417234e35232a"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -1903,9 +1914,9 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_dataplane"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7417f5af74662e8f44850482e7d482c365ed45fc5e8f46056f0c1e8180aaca41"
+checksum = "6c887b8e0fbb00419648054eb7483c85a78e3963c551a7a13b4515d4e78a0f62"
 dependencies = [
  "etherparse",
  "geiserx_ts_bart",
@@ -1923,9 +1934,9 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_derp"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4f36aaf8549ed76ae787d62c956c31d4592befa97baaac10190aba961959fbf"
+checksum = "8b5c783822562d17d690f1ef03b39e2554b4c60b91c1af572197ec1140cd6e3f"
 dependencies = [
  "bytes",
  "crypto_box",
@@ -1933,6 +1944,7 @@ dependencies = [
  "geiserx_ts_hexdump",
  "geiserx_ts_http_util",
  "geiserx_ts_keys",
+ "geiserx_ts_netns",
  "geiserx_ts_packet",
  "geiserx_ts_tls_util",
  "geiserx_ts_transport",
@@ -1950,9 +1962,9 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_disco_protocol"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3147463937f3cbada244e7045f4005a6df5a2ac697b9c423c0735e5f381f5f18"
+checksum = "9d210adc1f6d2d7fb33d2aeda2890934514241b98ce73f014686dfcdc4ec9ba4"
 dependencies = [
  "aead 0.5.2",
  "crypto_box",
@@ -1965,15 +1977,15 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_dns_wire"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e0200d56da6c361c2befc769557b40ef3986a06d092d4abaf41329f7b6906e73"
+checksum = "f5305e755ff8bc7c3af574efc1a355821bcd99aa0fe6496e44caef401150ffc1"
 
 [[package]]
 name = "geiserx_ts_dynbitset"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "842bd183ce62f36b783378bc429298d450cada98302194b22ffeb7a7d9fdcb34"
+checksum = "daabce5b6a2d02f624c48aa34ad245efe58130a3b4303efe2f8b19f7feb99d85"
 dependencies = [
  "geiserx_ts_bitset",
  "smallvec",
@@ -1981,9 +1993,9 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_forwarder"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb459d9fc4e211517244970f4c8e7109fbfd4c4ad5a814a2b3d4439fab496c58"
+checksum = "2ba2b89b9b6b92c3969bf7363b7dd9c36f72e5d452ed6b9bf1bb87cb43d988dc"
 dependencies = [
  "bytes",
  "etherparse",
@@ -1997,21 +2009,22 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_hexdump"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2f6e5e912d78afd0c76ae616541fdaa8bcfac126f3d946e236daacfe97ee1877"
+checksum = "0243f5039b620f25bf30d33f90df53d827988c9257e9aa4001061a45fb8c83b1"
 dependencies = [
  "heapless",
 ]
 
 [[package]]
 name = "geiserx_ts_http_util"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb0687a3acf976a5b9b136603ade3c6ef3e439e8d8d173bd71674b73171e1760"
+checksum = "b313ea95893faf1bb3f6706f81010f7bb884ea4fe72ce376d0c401e6db34b212"
 dependencies = [
  "bytes",
  "futures",
+ "geiserx_ts_netns",
  "geiserx_ts_tls_util",
  "http",
  "http-body-util",
@@ -2027,9 +2040,9 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_keys"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c42be3625f76fd473633095157ac30ec7ff1644354b8750f28d6e232b3b312ee"
+checksum = "c2e20522f56672d3f24fb09ac11e45af5e9b0ccca23517d0c02edf9ba908620a"
 dependencies = [
  "crypto_box",
  "ed25519-dalek 2.2.0",
@@ -2043,14 +2056,16 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_magicsock"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43ec77cbffe12bc604a7b8deb75581f36bd56cc5e868c3927cc2ce67a876d858"
+checksum = "391b06021caa491da95548912c0fd5e8c8e4621787087eb5b62b4374935b99b3"
 dependencies = [
+ "blake2 0.10.6",
  "geiserx_ts_capabilityversion",
  "geiserx_ts_disco_protocol",
  "geiserx_ts_keys",
  "geiserx_ts_metrics",
+ "geiserx_ts_netns",
  "geiserx_ts_packet",
  "geiserx_ts_transport",
  "if-addrs",
@@ -2065,22 +2080,27 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_metrics"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c21a37f53fe3e904e8e34311cea0d0e0a2c3b43a626a6768c838cedc07f63e30"
+checksum = "aa74b5440baba2d299194e4f2876cac8226208ff63f153464ee4d679f3eaf3e3"
 dependencies = [
  "portable-atomic",
 ]
 
 [[package]]
 name = "geiserx_ts_netcheck"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "229d21d73cf74095d93eacebf294834ddbb368fc5040ee3e4b9ebd44d9525db6"
+checksum = "d481047dabc0c9a5d5e0f12de66a704d1c9eb1b8beb6c26c8ef4887b97254bd8"
 dependencies = [
+ "chrono",
  "geiserx_ts_control",
  "geiserx_ts_derp",
  "geiserx_ts_http_util",
+ "geiserx_ts_netns",
+ "rand 0.10.5",
+ "serde",
+ "socket2",
  "thiserror 2.0.27",
  "tokio",
  "tracing",
@@ -2088,10 +2108,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "geiserx_ts_netstack_smoltcp"
-version = "0.57.8"
+name = "geiserx_ts_netns"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "390dfb26f0b4a29fc101add5d3c47378b17b21a0cd64303f604c7cd292be98b0"
+checksum = "ff377a14c86a12501a77f6e75dde332842ab85052fb658b1389e0880ae782cfa"
+dependencies = [
+ "libc",
+ "socket2",
+ "tokio",
+ "tracing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "geiserx_ts_netstack_smoltcp"
+version = "0.70.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "59df887288532361566808b1e649fba34c5680099553eff506b36be57c13cec6"
 dependencies = [
  "bytes",
  "futures-util",
@@ -2103,12 +2136,13 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_netstack_smoltcp_core"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7fa38f302330e26e21b86516c85d1703f506966531e4d1e423b70150ace105b1"
+checksum = "6921a27ba29946d384e1406d73c32bf880769b9036d28e08cd8bfd9a313c7b53"
 dependencies = [
  "bytes",
  "flume",
+ "getrandom 0.4.4",
  "heapless",
  "smoltcp",
  "thiserror 2.0.27",
@@ -2117,9 +2151,9 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_netstack_smoltcp_socket"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "94a6508efc23de62d2ca30127aa86f14c7fdfa5c485b01a2c31c35af5422117c"
+checksum = "e369cf649516f146d33d8ddfeb02b3493eec43b34d50e4e4420fb2914a0dbf9e"
 dependencies = [
  "bytes",
  "geiserx_ts_netstack_smoltcp_core",
@@ -2129,9 +2163,9 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_nodecapability"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "16233948b25077d68bfb82e3c6b6df2a8a631456e0712d3ad2d429f44a8455b2"
+checksum = "9b5b60421c7c0c917a86640c241a3fccbd360dcb75cf4587a7ecdc7cf8c396f0"
 dependencies = [
  "cfg-if",
  "serde",
@@ -2140,9 +2174,9 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_overlay_router"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b853959a35c68efd7ab1834bb9eb9c62aa357fc57d51b043eeba997333858d70"
+checksum = "a890c3fb0b70e0cc208c8dce1d9a0bfb21b5d4df63d60dfe9aac00c1bdaa2fb8"
 dependencies = [
  "geiserx_ts_bart",
  "geiserx_ts_packet",
@@ -2153,9 +2187,9 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_packet"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bd7a2acba4fb7dd0e9d08ba26e78a857d50e602d9fec9682363af50d62730375"
+checksum = "a174df086bb9393e7987dfda12ae3291ae7b1b8993caa4d99b41e7b5d2ab5a07"
 dependencies = [
  "bytes",
  "crypto_box",
@@ -2164,9 +2198,9 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_packetfilter"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c89edce2eda347bcb28b517265e9c96cca7cf0a410122e10986e8a7380959e1f"
+checksum = "9439668b33d0143c9ad6560f4278c1d933af606c4ab66a80d5423c5f2b4d401b"
 dependencies = [
  "hashbrown 0.17.2",
  "ipnet",
@@ -2176,9 +2210,9 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_packetfilter_serde"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc2e9b4148d0b51069f56bc552e7c33d1fbfcfb911774a7ee6f650f97389dd2e"
+checksum = "6f1e2e5d0fc518717082aaed7ef20b339e37ca8790b1ab773708eb04cb1f580c"
 dependencies = [
  "geiserx_ts_nodecapability",
  "geiserx_ts_peercapability",
@@ -2186,13 +2220,14 @@ dependencies = [
  "nom",
  "serde",
  "serde_json",
+ "tracing",
 ]
 
 [[package]]
 name = "geiserx_ts_packetfilter_state"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af3a84833abf0325a88c89b868b90dbbd900c83d025d45d6c3da916efe7105de"
+checksum = "49b1177b4e7fd002eb9d7907a327d524757e5024bf616b1973fb4511dcc9f357"
 dependencies = [
  "geiserx_ts_packetfilter",
  "geiserx_ts_packetfilter_serde",
@@ -2201,19 +2236,35 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_peercapability"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00dc860e7cff2b486b39504e2e4f20a0ac654d3b71b3c585c76d2d8660b3ecbb"
+checksum = "923468ebcd8b0b107b1b0cf454f8607bd3a1a08f587434783362aae22e53411b"
 dependencies = [
  "serde",
  "url",
 ]
 
 [[package]]
-name = "geiserx_ts_runtime"
-version = "0.57.8"
+name = "geiserx_ts_portmapper"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d0b5fb028df14a1e44b578072989a452cd8c3ec8f9a5fa2d2fb35f48b5ce77df"
+checksum = "00f6b18c25d87b918ae6f6a94ba829beabbed207c51ddf8571bb2d33144c73e2"
+dependencies = [
+ "geiserx_ts_netns",
+ "getrandom 0.4.4",
+ "if-addrs",
+ "libc",
+ "socket2",
+ "thiserror 2.0.27",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "geiserx_ts_runtime"
+version = "0.70.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "91932235635de631831e15748ce461ed3b9ebebf6bf06d0e91bb3e3090baa481"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -2223,27 +2274,36 @@ dependencies = [
  "geiserx_ts_bart_packetfilter",
  "geiserx_ts_capabilityversion",
  "geiserx_ts_control",
+ "geiserx_ts_control_serde",
  "geiserx_ts_dataplane",
  "geiserx_ts_derp",
  "geiserx_ts_dns_wire",
  "geiserx_ts_forwarder",
  "geiserx_ts_keys",
  "geiserx_ts_magicsock",
+ "geiserx_ts_metrics",
  "geiserx_ts_netcheck",
+ "geiserx_ts_netns",
  "geiserx_ts_netstack_smoltcp",
  "geiserx_ts_overlay_router",
  "geiserx_ts_packet",
  "geiserx_ts_packetfilter",
  "geiserx_ts_packetfilter_state",
+ "geiserx_ts_portmapper",
  "geiserx_ts_tka",
+ "geiserx_ts_tls_util",
  "geiserx_ts_transport",
  "geiserx_ts_tunnel",
  "httparse",
+ "if-addrs",
  "ipnet",
  "kameo",
  "kameo_actors",
  "libc",
  "rand 0.10.5",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
  "smallvec",
  "thiserror 2.0.27",
  "tokio",
@@ -2253,17 +2313,18 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_time"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "358929ac2f789409d99bc3ab9532d53f28d03621d4fe2351c5f5d20ab7e45bb3"
+checksum = "90ce7e6da0e0c76472c76125d3cd4526512ecf81c587d15e7183a7dfc6f31c19"
 
 [[package]]
 name = "geiserx_ts_tka"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "176e1c41d86e1899b7cfc2a2390ab20250a15cd49ad8d7e8cc989198ce604f77"
+checksum = "fb79f3891c4ea6883547439993d89c8e6b4a99ac3bfd066e367bee1cb018cf6c"
 dependencies = [
  "argon2",
+ "base64 0.22.1",
  "blake2 0.10.6",
  "ed25519-dalek 2.2.0",
  "ed25519-zebra",
@@ -2272,10 +2333,12 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_tls_util"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "23f054300fd35015712250ef32a85fb15760b7a9bb7a084278400c7f5ee3c210"
+checksum = "93f2732a3902a082125ef8d994119ec583fc774202a21fc598a211f01cd0a690"
 dependencies = [
+ "ml-kem",
+ "rand 0.10.5",
  "ring",
  "rustls-pemfile",
  "subtle",
@@ -2284,22 +2347,23 @@ dependencies = [
  "tracing",
  "url",
  "webpki-roots",
+ "zeroize",
 ]
 
 [[package]]
 name = "geiserx_ts_transport"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4b2ed71fb2833da5b6c504cff789bc6f9495d1fcccfabd6654cae77d762be33e"
+checksum = "970df8d9958687f314650c287f11f70a20ceda5b80e20c5636eb9d8765885dd1"
 dependencies = [
  "geiserx_ts_packet",
 ]
 
 [[package]]
 name = "geiserx_ts_tunnel"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "676486a29d2d22946652fc720307aba1f260ab81167024d51875acce28286487"
+checksum = "dd25186f9eed388f687b18cbbb30d983e90d84443b9da8c91a43800b3f753b4d"
 dependencies = [
  "aead 0.5.2",
  "blake2 0.10.6",
@@ -2309,7 +2373,9 @@ dependencies = [
  "geiserx_ts_time",
  "hkdf 0.12.4",
  "itertools 0.14.0",
+ "ml-kem",
  "rand 0.10.5",
+ "subtle",
  "tracing",
  "x25519-dalek 3.0.0",
  "zerocopy",
@@ -2318,9 +2384,9 @@ dependencies = [
 
 [[package]]
 name = "geiserx_ts_underlay_router"
-version = "0.57.8"
+version = "0.70.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d65ec7b5861ead334f923a25aae737a2bb8438982c1048d4f4fa59ffa058e2f8"
+checksum = "b851cc0840f3d78baa7e209126d3615a1449dc8c9d06e791b585483c91cbd675"
 dependencies = [
  "geiserx_ts_packet",
  "geiserx_ts_transport",
@@ -3443,6 +3509,7 @@ dependencies = [
  "rand_core 0.10.1",
  "sha3 0.12.0",
  "shake",
+ "zeroize",
 ]
 
 [[package]]
@@ -3454,6 +3521,7 @@ dependencies = [
  "ctutils",
  "hybrid-array",
  "num-traits",
+ "zeroize",
 ]
 
 [[package]]
@@ -6880,15 +6948,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
-name = "ruzstd"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "69e4ce4a039f42bf25920b95667e4d789e98749ab11bbb8d2c2936f788421bb5"
-dependencies = [
- "twox-hash",
-]
-
-[[package]]
 name = "ryu"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7764,12 +7823,6 @@ name = "try-lock"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
-
-[[package]]
-name = "twox-hash"
-version = "2.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86a801b3cea342a06d468c8710662aa29e5e05e4f5c0d62f00bbb7f2ad7941c2"
 
 [[package]]
 name = "typed-path"
@@ -8983,6 +9036,43 @@ dependencies = [
  "crc32fast",
  "log",
  "simd-adler32",
+]
+
+[[package]]
+name = "zrip"
+version = "0.8.38"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "25d43ca11f6db9a3e1ad73591c20c342aacafbb70b71f76f8fb79a503c0021bc"
+dependencies = [
+ "zrip-core",
+ "zrip-decode",
+ "zrip-encode",
+]
+
+[[package]]
+name = "zrip-core"
+version = "0.14.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b8856878f4715c1f7a8ba869fbf4a5769cdd7983e1955bcae44443581d35b309"
+
+[[package]]
+name = "zrip-decode"
+version = "0.8.28"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "276c76ef69db206269cfa373e8b62e4f9daebde8623d12400269f77f4ef98aa0"
+dependencies = [
+ "fearless_simd",
+ "zrip-core",
+]
+
+[[package]]
+name = "zrip-encode"
+version = "0.10.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a2fe7c1465e324b5ccb9f0faffada72c93c2a452c3ac1463d031748146f13898"
+dependencies = [
+ "fearless_simd",
+ "zrip-core",
 ]
 
 [[package]]
