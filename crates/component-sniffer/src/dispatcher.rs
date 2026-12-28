@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::io;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -97,6 +98,27 @@ fn need_more_data(err: &anyhow::Error) -> Option<usize> {
     err.downcast_ref::<ErrNeedAtLeastData>().map(|need| need.length)
 }
 
+/// A connection that closes or is canceled before delivering any bytes (a speculative pre-connect
+/// or a Happy Eyeballs loser) carries no protocol evidence, so its failure must not poison
+/// `skip_list` for the destination. Timeouts and failed parses of received bytes still count.
+fn should_cache_sniff_failure(conn: &BufferedConn, err: &anyhow::Error) -> bool {
+    !(conn.buffered() == 0 && is_closed_or_canceled(err))
+}
+
+fn is_closed_or_canceled(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<io::Error>().is_some_and(|err| {
+        matches!(
+            err.kind(),
+            io::ErrorKind::UnexpectedEof
+                | io::ErrorKind::BrokenPipe
+                | io::ErrorKind::ConnectionReset
+                | io::ErrorKind::ConnectionAborted
+                | io::ErrorKind::NotConnected
+                | io::ErrorKind::Interrupted
+        )
+    })
+}
+
 impl Dispatcher {
     fn should_override(&self, metadata: &Metadata) -> bool {
         for matcher in &self.skip_dst_address {
@@ -193,8 +215,8 @@ impl Dispatcher {
 
         let (host, config) = match self.sniff_domain(conn, metadata).await {
             Ok(result) => result,
-            Err(_err) => {
-                if !force_sniffer {
+            Err(err) => {
+                if !force_sniffer && should_cache_sniff_failure(conn, &err) {
                     self.cache_sniff_failed(metadata);
                 }
                 debugln!(
@@ -519,7 +541,7 @@ mod tests {
 
     struct ChunkedConnState {
         chunks: VecDeque<Vec<u8>>,
-        read_err: bool,
+        read_err: Option<io::ErrorKind>,
         closed: bool,
         deadline: Option<Instant>,
         deadlines: Vec<Instant>,
@@ -539,7 +561,7 @@ mod tests {
             Self {
                 state: StdArc::new(SyncMutex::new(ChunkedConnState {
                     chunks: chunks.into(),
-                    read_err: false,
+                    read_err: None,
                     closed: false,
                     deadline: None,
                     deadlines: Vec::new(),
@@ -548,9 +570,9 @@ mod tests {
             }
         }
 
-        fn with_read_err(chunks: Vec<Vec<u8>>) -> Self {
+        fn with_read_err(chunks: Vec<Vec<u8>>, kind: io::ErrorKind) -> Self {
             let conn = Self::new(chunks);
-            conn.state.lock().read_err = true;
+            conn.state.lock().read_err = Some(kind);
             conn
         }
 
@@ -583,8 +605,8 @@ mod tests {
                 buf.put_slice(&chunk[..n]);
                 return Poll::Ready(Ok(()));
             }
-            if state.read_err {
-                return Poll::Ready(Err(io::Error::other("read tcp: i/o operation failed")));
+            if let Some(kind) = state.read_err {
+                return Poll::Ready(Err(io::Error::new(kind, "read tcp: i/o operation failed")));
             }
             if state.deadline.is_none() {
                 state.would_block = true;
@@ -1018,7 +1040,7 @@ mod tests {
         let mut dispatcher = dispatcher;
         let (waiting_configured, _waiting_seen) = configured(waiting);
         dispatcher.sniffers = vec![waiting_configured];
-        let (raw, mut conn) = buffered_conn(ChunkedConn::with_read_err(vec![segment]));
+        let (raw, mut conn) = buffered_conn(ChunkedConn::with_read_err(vec![segment], io::ErrorKind::Other));
         let metadata = Metadata {
             network: NetWork::TCP,
             dst_ip: Some("192.0.2.1".parse().unwrap()),
@@ -1034,10 +1056,8 @@ mod tests {
         assert!(!cached);
     }
 
-    #[tokio::test]
-    async fn keeps_the_connection_open_and_caches_an_initial_read_failure_once() {
-        let waiting = StubSniffer::new(|data: &[u8]| Err(need_at_least(data.len() + 1)));
-        let dispatcher = new_dispatcher(&Config {
+    fn sniff_failure_dispatcher(sniffer: StubSniffer) -> (Dispatcher, SeenHandle) {
+        let mut dispatcher = new_dispatcher(&Config {
             enable: true,
             sniffers: HashMap::new(),
             force_domain: Vec::new(),
@@ -1048,23 +1068,96 @@ mod tests {
             parse_pure_ip: true,
         })
         .expect("dispatcher constructs");
-        let mut dispatcher = dispatcher;
-        let (waiting_configured, waiting_seen) = configured(waiting);
-        dispatcher.sniffers = vec![waiting_configured];
-        let (raw, mut conn) = buffered_conn(ChunkedConn::with_read_err(Vec::new()));
-        let mut metadata = Metadata {
-            network: NetWork::TCP,
-            dst_ip: Some("192.0.2.1".parse().unwrap()),
-            dst_port: 80,
-            ..Default::default()
-        };
+        let (configured_sniffer, seen) = configured(sniffer);
+        dispatcher.sniffers = vec![configured_sniffer];
+        (dispatcher, seen)
+    }
+
+    #[tokio::test]
+    async fn does_not_cache_zero_byte_closed_or_canceled_failures() {
+        let cases = [
+            ("EOF", io::ErrorKind::UnexpectedEof),
+            ("closed pipe", io::ErrorKind::BrokenPipe),
+            ("connection reset", io::ErrorKind::ConnectionReset),
+            ("connection aborted", io::ErrorKind::ConnectionAborted),
+            ("not connected", io::ErrorKind::NotConnected),
+            ("canceled", io::ErrorKind::Interrupted),
+        ];
+
+        for (name, kind) in cases {
+            let waiting = StubSniffer::new(|data: &[u8]| Err(need_at_least(data.len() + 1)));
+            let (dispatcher, waiting_seen) = sniff_failure_dispatcher(waiting);
+            let dst = (Some("192.0.2.1".parse().unwrap()), 80);
+
+            for _ in 0..8 {
+                let (raw, mut conn) = buffered_conn(ChunkedConn::with_read_err(Vec::new(), kind));
+                let mut metadata =
+                    Metadata { network: NetWork::TCP, dst_ip: dst.0, dst_port: dst.1, ..Default::default() };
+
+                let sniffed = dispatcher.tcp_sniff(&mut conn, &mut metadata).await;
+
+                assert!(!sniffed, "{name}");
+                assert!(!raw.closed(), "{name}");
+                assert!(raw.deadline().is_none(), "{name}: read deadline was not cleared");
+                let (_, cached) = dispatcher.skip_list.get(&dst);
+                assert!(!cached, "{name}: zero-byte close must not be cached");
+            }
+            assert!(waiting_seen.lock().is_empty(), "{name}: no payload means no sniffer call");
+        }
+    }
+
+    #[tokio::test]
+    async fn caches_zero_byte_timeout_and_unrecognized_payload_failures() {
+        let waiting = StubSniffer::new(|data: &[u8]| Err(need_at_least(data.len() + 1)));
+        let (dispatcher, waiting_seen) = sniff_failure_dispatcher(waiting);
+        let dst = (Some("192.0.2.1".parse().unwrap()), 80);
+        let (raw, mut conn) = buffered_conn(ChunkedConn::with_read_err(Vec::new(), io::ErrorKind::TimedOut));
+        let mut metadata = Metadata { network: NetWork::TCP, dst_ip: dst.0, dst_port: dst.1, ..Default::default() };
 
         let sniffed = dispatcher.tcp_sniff(&mut conn, &mut metadata).await;
 
         assert!(!sniffed);
         assert!(!raw.closed());
         assert!(waiting_seen.lock().is_empty());
-        let (failures, cached) = dispatcher.skip_list.get(&(metadata.dst_ip, metadata.dst_port));
+        let (failures, cached) = dispatcher.skip_list.get(&dst);
+        assert!(cached);
+        assert_eq!(failures, 1);
+        assert!(raw.deadline().is_none(), "read deadline was not cleared");
+
+        let unrecognized = StubSniffer::new(|_data: &[u8]| Err(ErrNoClue.into()));
+        let (dispatcher, unrecognized_seen) = sniff_failure_dispatcher(unrecognized);
+        let dst = (Some("192.0.2.2".parse().unwrap()), 80);
+        let payload = b"SSH-2.0-OpenSSH_9.0\r\n".to_vec();
+        let (raw, mut conn) = buffered_conn(ChunkedConn::new(vec![payload.clone()]));
+        let mut metadata = Metadata { network: NetWork::TCP, dst_ip: dst.0, dst_port: dst.1, ..Default::default() };
+
+        let sniffed = dispatcher.tcp_sniff(&mut conn, &mut metadata).await;
+
+        assert!(!sniffed);
+        assert!(!raw.closed());
+        assert_eq!(unrecognized_seen.lock().clone(), vec![payload.len()]);
+        let (failures, cached) = dispatcher.skip_list.get(&dst);
+        assert!(cached);
+        assert_eq!(failures, 1);
+        assert!(raw.deadline().is_none(), "read deadline was not cleared");
+    }
+
+    #[tokio::test]
+    async fn caches_a_truncated_payload_that_ends_in_eof() {
+        let waiting = StubSniffer::new(|data: &[u8]| Err(need_at_least(data.len() + 1)));
+        let (dispatcher, waiting_seen) = sniff_failure_dispatcher(waiting);
+        let dst = (Some("192.0.2.1".parse().unwrap()), 80);
+        let partial = vec![0x16, 0x03, 0x01];
+        let (raw, mut conn) =
+            buffered_conn(ChunkedConn::with_read_err(vec![partial.clone()], io::ErrorKind::UnexpectedEof));
+        let mut metadata = Metadata { network: NetWork::TCP, dst_ip: dst.0, dst_port: dst.1, ..Default::default() };
+
+        let sniffed = dispatcher.tcp_sniff(&mut conn, &mut metadata).await;
+
+        assert!(!sniffed);
+        assert!(!raw.closed());
+        assert_eq!(waiting_seen.lock().clone(), vec![partial.len()]);
+        let (failures, cached) = dispatcher.skip_list.get(&dst);
         assert!(cached);
         assert_eq!(failures, 1);
         assert!(raw.deadline().is_none(), "read deadline was not cleared");
@@ -1087,7 +1180,7 @@ mod tests {
         let mut dispatcher = dispatcher;
         let (waiting_configured, _waiting_seen) = configured(waiting);
         dispatcher.sniffers = vec![waiting_configured];
-        let (raw, mut conn) = buffered_conn(ChunkedConn::with_read_err(Vec::new()));
+        let (raw, mut conn) = buffered_conn(ChunkedConn::with_read_err(Vec::new(), io::ErrorKind::Other));
         let mut metadata = Metadata {
             network: NetWork::TCP,
             host: "forced.example".to_owned(),
