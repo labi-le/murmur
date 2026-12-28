@@ -739,7 +739,7 @@ fn new_request_client_session(
         session_id,
         rt,
         url,
-        current_polling_interval,
+        current_polling_interval: initial_polling_interval(current_polling_interval),
         max_request_size,
         max_write_delay,
         writer_tx,
@@ -777,6 +777,14 @@ fn write_packet(
         return false;
     }
     bundle::write_packet_bundle(request_body, packet).is_ok()
+}
+
+/// Initial polling interval when `polling-interval-initial` is omitted or non-positive, matching
+/// mihomo's 200 ms default. A zero interval turns the poll loop into a busy loop.
+const DEFAULT_POLLING_INTERVAL_MS: i64 = 200;
+
+fn initial_polling_interval(polling_interval_initial: i64) -> i64 {
+    if polling_interval_initial <= 0 { DEFAULT_POLLING_INTERVAL_MS } else { polling_interval_initial }
 }
 
 /// Requests a session keeps open when `max_simultaneous_write_connection` is unset.
@@ -2067,6 +2075,44 @@ mod tests {
         );
         assert_eq!(in_flight_limit(0), DEFAULT_IN_FLIGHT);
         assert_eq!(in_flight_limit(-1), DEFAULT_IN_FLIGHT);
+    }
+
+    /// An omitted, zero or negative `polling-interval-initial` must use mihomo's 200 ms default;
+    /// a zero-duration poll sleep turns `keep_running` into a busy loop.
+    #[tokio::test]
+    async fn a_non_positive_polling_interval_defaults_to_200ms() {
+        struct Pending;
+
+        impl force_close::RoundTripper for Pending {}
+
+        #[async_trait]
+        impl RoundTripper for Pending {
+            async fn round_trip(
+                &self,
+                _ctx: CancellationToken,
+                _req: Request<Full<Bytes>>,
+            ) -> anyhow::Result<RoundTripResult> {
+                std::future::pending().await
+            }
+        }
+
+        for (configured, expected) in [(0, 200), (-5, 200), (20, 20)] {
+            let ctx = CancellationToken::new();
+            let session = new_request_client_session(
+                &ctx,
+                "https://example.invalid/mekya".to_owned(),
+                configured,
+                96000,
+                20,
+                16,
+                100,
+                Arc::new(Pending),
+            )
+            .expect("session");
+            let effective = session.current_polling_interval;
+            session.close();
+            assert_eq!(effective, expected, "polling-interval-initial={configured} must resolve to {expected} ms");
+        }
     }
 
     /// The request deadline floors at a usable minimum and caps an absurd config value instead of
