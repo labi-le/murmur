@@ -263,6 +263,26 @@ pub(crate) fn resolve_socket_by_netlink(
     ip: Option<IpAddr>,
     src_port: i32,
 ) -> anyhow::Result<(u32, u32)> {
+    let result = resolve_socket_by_netlink_family(network, ip, src_port);
+    if should_retry_ipv4_netlink_as_ipv6(ip, &result)
+        && let Some(IpAddr::V4(v4)) = ip
+    {
+        return resolve_socket_by_netlink_family(network, Some(IpAddr::V6(v4.to_ipv6_mapped())), src_port);
+    }
+    result
+}
+
+/// A dual-stack `AF_INET6` socket with `IPV6_V6ONLY=0` can send IPv4 packets while staying in
+/// the IPv6 family, which INET_DIAG only dumps for an `AF_INET6` request.
+fn should_retry_ipv4_netlink_as_ipv6(ip: Option<IpAddr>, result: &anyhow::Result<(u32, u32)>) -> bool {
+    matches!(ip, Some(IpAddr::V4(_)))
+        && matches!(
+            result,
+            Err(err) if err.downcast_ref::<ProcessError>() == Some(&ProcessError::NotFound)
+        )
+}
+
+fn resolve_socket_by_netlink_family(network: &str, ip: Option<IpAddr>, src_port: i32) -> anyhow::Result<(u32, u32)> {
     let mut request = InetDiagRequest {
         family: 0,
         protocol: 0,
@@ -351,8 +371,17 @@ pub(crate) fn resolve_socket_by_netlink(
 }
 
 pub(crate) fn resolve_process_name_by_proc_search(inode: u32, uid: u32) -> anyhow::Result<String> {
-    let files = read_dir_sorted(Path::new("/proc"))?;
+    let proc_root = Path::new("/proc");
+    let files = read_dir_sorted(proc_root)?;
+    resolve_process_name_from_entries(proc_root, &files, inode, uid)
+}
 
+fn resolve_process_name_from_entries(
+    proc_root: &Path,
+    files: &[fs::DirEntry],
+    inode: u32,
+    uid: u32,
+) -> anyhow::Result<String> {
     let socket = format!("socket:[{inode}]").into_bytes();
 
     for f in files {
@@ -360,12 +389,12 @@ pub(crate) fn resolve_process_name_by_proc_search(inode: u32, uid: u32) -> anyho
             continue;
         }
 
-        let info = f.metadata()?;
+        let Ok(info) = f.metadata() else { continue };
         if info.uid() != uid {
             continue;
         }
 
-        let process_path = Path::new("/proc").join(f.file_name());
+        let process_path = proc_root.join(f.file_name());
         let fd_path = process_path.join("fd");
 
         let Ok(fds) = read_dir_sorted(&fd_path) else { continue };
@@ -707,4 +736,97 @@ fn base_name(path: &[u8]) -> String {
     let head = path.get(..end).unwrap_or_default();
     let start = head.iter().rposition(|b| *b == b'/').map_or(0, |i| i + 1);
     String::from_utf8_lossy(path.get(start..end).unwrap_or_default()).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    struct TempDir(std::path::PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir().join(format!("murmur-process-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_process_that_vanishes_during_the_proc_scan_is_skipped() {
+        let temp = TempDir::new("vanished-skipped");
+        let root = temp.path();
+        let vanished = root.join("100");
+        let matching = root.join("200");
+        fs::create_dir_all(&vanished).unwrap();
+        fs::create_dir_all(matching.join("fd")).unwrap();
+        symlink("socket:[4242]", matching.join("fd/3")).unwrap();
+        symlink("/usr/bin/survivor", matching.join("exe")).unwrap();
+
+        let uid = fs::metadata(&matching).unwrap().uid();
+        let files = read_dir_sorted(root).unwrap();
+        fs::remove_dir_all(&vanished).unwrap();
+
+        let name = resolve_process_name_from_entries(root, &files, 4242, uid).unwrap();
+        assert_eq!(name, "/usr/bin/survivor");
+    }
+
+    #[test]
+    fn a_proc_scan_that_only_meets_vanished_processes_reports_not_found() {
+        let temp = TempDir::new("vanished-only");
+        let root = temp.path();
+        let vanished = root.join("100");
+        fs::create_dir_all(&vanished).unwrap();
+        let uid = fs::metadata(&vanished).unwrap().uid();
+
+        let files = read_dir_sorted(root).unwrap();
+        fs::remove_dir_all(&vanished).unwrap();
+
+        let err = resolve_process_name_from_entries(root, &files, 4242, uid).unwrap_err();
+        assert_eq!(err.to_string(), format!("process of uid({uid}),inode(4242) not found"));
+    }
+
+    #[test]
+    fn ipv4_lookup_falls_back_to_an_af_inet6_dual_stack_socket() {
+        let socket = std::net::UdpSocket::bind("[::ffff:127.0.0.1]:0").unwrap();
+        let port = socket.local_addr().unwrap().port();
+        let socket_meta = fs::metadata(format!("/proc/self/fd/{}", socket.as_raw_fd())).unwrap();
+        let inode = u32::try_from(socket_meta.ino()).unwrap();
+
+        let (uid, found_inode) =
+            resolve_socket_by_netlink(crate::process::UDP, Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), i32::from(port))
+                .unwrap();
+
+        assert_eq!(found_inode, inode);
+        assert_eq!(uid, socket_meta.uid());
+    }
+
+    #[test]
+    fn netlink_retry_is_limited_to_ipv4_not_found() {
+        let not_found: anyhow::Result<(u32, u32)> = Err(ProcessError::NotFound.into());
+        let invalid: anyhow::Result<(u32, u32)> = Err(ProcessError::InvalidNetwork.into());
+        let ok: anyhow::Result<(u32, u32)> = Ok((1, 2));
+        let v4 = Some(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        let v6 = Some(IpAddr::V6(Ipv6Addr::LOCALHOST));
+
+        assert!(should_retry_ipv4_netlink_as_ipv6(v4, &not_found));
+        assert!(!should_retry_ipv4_netlink_as_ipv6(v4, &invalid));
+        assert!(!should_retry_ipv4_netlink_as_ipv6(v4, &ok));
+        assert!(!should_retry_ipv4_netlink_as_ipv6(v6, &not_found));
+        assert!(!should_retry_ipv4_netlink_as_ipv6(None, &not_found));
+    }
 }
