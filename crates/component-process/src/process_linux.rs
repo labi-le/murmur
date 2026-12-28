@@ -264,22 +264,25 @@ pub(crate) fn resolve_socket_by_netlink(
     src_port: i32,
 ) -> anyhow::Result<(u32, u32)> {
     let result = resolve_socket_by_netlink_family(network, ip, src_port);
-    if should_retry_ipv4_netlink_as_ipv6(ip, &result)
-        && let Some(IpAddr::V4(v4)) = ip
-    {
-        return resolve_socket_by_netlink_family(network, Some(IpAddr::V6(v4.to_ipv6_mapped())), src_port);
+    if let Some(retry_ip) = netlink_retry_ip(ip, &result) {
+        return resolve_socket_by_netlink_family(network, Some(retry_ip), src_port);
     }
     result
 }
 
-/// A dual-stack `AF_INET6` socket with `IPV6_V6ONLY=0` can send IPv4 packets while staying in
-/// the IPv6 family, which INET_DIAG only dumps for an `AF_INET6` request.
-fn should_retry_ipv4_netlink_as_ipv6(ip: Option<IpAddr>, result: &anyhow::Result<(u32, u32)>) -> bool {
-    matches!(ip, Some(IpAddr::V4(_)))
-        && matches!(
-            result,
-            Err(err) if err.downcast_ref::<ProcessError>() == Some(&ProcessError::NotFound)
-        )
+/// INET_DIAG only dumps sockets of the requested family. A dual-stack `AF_INET6` socket can send
+/// IPv4 packets under its mapped address, and a mapped IPv4 source can belong to a plain
+/// `AF_INET` socket, so a `NotFound` lookup retries once in the other family when the address
+/// converts.
+fn netlink_retry_ip(ip: Option<IpAddr>, result: &anyhow::Result<(u32, u32)>) -> Option<IpAddr> {
+    let Err(err) = result else { return None };
+    if err.downcast_ref::<ProcessError>() != Some(&ProcessError::NotFound) {
+        return None;
+    }
+    match ip? {
+        IpAddr::V4(v4) => Some(IpAddr::V6(v4.to_ipv6_mapped())),
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4),
+    }
 }
 
 fn resolve_socket_by_netlink_family(network: &str, ip: Option<IpAddr>, src_port: i32) -> anyhow::Result<(u32, u32)> {
@@ -803,6 +806,24 @@ mod tests {
     }
 
     #[test]
+    fn a_mapped_ipv4_source_finds_an_af_inet_socket() {
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = socket.local_addr().unwrap().port();
+        let socket_meta = fs::metadata(format!("/proc/self/fd/{}", socket.as_raw_fd())).unwrap();
+        let inode = u32::try_from(socket_meta.ino()).unwrap();
+
+        let (uid, found_inode) = resolve_socket_by_netlink(
+            crate::process::UDP,
+            Some(IpAddr::V6(Ipv4Addr::LOCALHOST.to_ipv6_mapped())),
+            i32::from(port),
+        )
+        .unwrap();
+
+        assert_eq!(found_inode, inode);
+        assert_eq!(uid, socket_meta.uid());
+    }
+
+    #[test]
     fn an_unmatched_ipv4_socket_does_not_hide_the_dual_stack_socket() {
         let (decoy, socket, port) = (0..32)
             .find_map(|_| {
@@ -852,17 +873,20 @@ mod tests {
     }
 
     #[test]
-    fn netlink_retry_is_limited_to_ipv4_not_found() {
+    fn netlink_retry_converts_between_ipv4_and_mapped_ipv6_on_not_found() {
         let not_found: anyhow::Result<(u32, u32)> = Err(ProcessError::NotFound.into());
         let invalid: anyhow::Result<(u32, u32)> = Err(ProcessError::InvalidNetwork.into());
         let ok: anyhow::Result<(u32, u32)> = Ok((1, 2));
         let v4 = Some(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        let mapped_v4 = Some(IpAddr::V6(Ipv4Addr::LOCALHOST.to_ipv6_mapped()));
         let v6 = Some(IpAddr::V6(Ipv6Addr::LOCALHOST));
 
-        assert!(should_retry_ipv4_netlink_as_ipv6(v4, &not_found));
-        assert!(!should_retry_ipv4_netlink_as_ipv6(v4, &invalid));
-        assert!(!should_retry_ipv4_netlink_as_ipv6(v4, &ok));
-        assert!(!should_retry_ipv4_netlink_as_ipv6(v6, &not_found));
-        assert!(!should_retry_ipv4_netlink_as_ipv6(None, &not_found));
+        assert_eq!(netlink_retry_ip(v4, &not_found), mapped_v4);
+        assert_eq!(netlink_retry_ip(mapped_v4, &not_found), v4);
+        assert_eq!(netlink_retry_ip(v4, &invalid), None);
+        assert_eq!(netlink_retry_ip(v4, &ok), None);
+        assert_eq!(netlink_retry_ip(mapped_v4, &ok), None);
+        assert_eq!(netlink_retry_ip(v6, &not_found), None);
+        assert_eq!(netlink_retry_ip(None, &not_found), None);
     }
 }
