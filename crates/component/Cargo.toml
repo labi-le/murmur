@@ -61,4 +61,5 @@ harness = false
 workspace = true
 
 [target.'cfg(windows)'.dependencies]
+murmur-constant-features = { path = "../constant-features" }
 windows-sys.workspace = true
