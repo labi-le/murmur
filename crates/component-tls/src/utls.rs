@@ -964,6 +964,11 @@ pub fn client_rustls_config(config: &Config) -> Result<rustls::ClientConfig> {
     let builder = if config.encrypted_client_hello_config_list.is_empty() {
         builder.with_protocol_versions(&versions)?
     } else {
+        if !versions.iter().any(|version| version.version == rustls::ProtocolVersion::TLSv1_3) {
+            return Err(anyhow!(
+                "tls: encrypted client hello requires TLS 1.3, but the configured versions exclude it"
+            ));
+        }
         let ech_config = rustls::client::EchConfig::new(
             config.encrypted_client_hello_config_list.as_slice().into(),
             rustls::crypto::aws_lc_rs::hpke::ALL_SUPPORTED_SUITES,
@@ -5958,5 +5963,19 @@ mod tests {
             .err()
             .expect("a malformed ECH config list must fail instead of being ignored");
         assert!(err.to_string().contains("invalid encrypted client hello config list"), "{err}");
+    }
+
+    #[test]
+    fn client_rustls_config_rejects_ech_when_tls13_is_excluded() {
+        let config = Config {
+            server_name: "example.com".to_owned(),
+            max_version: VERSION_TLS12,
+            encrypted_client_hello_config_list: minimal_ech_config_list(),
+            ..Default::default()
+        };
+        let err = client_rustls_config(&config)
+            .err()
+            .expect("ECH must not silently raise MaxVersion from TLS 1.2 to TLS 1.3");
+        assert!(err.to_string().contains("requires TLS 1.3"), "{err}");
     }
 }
