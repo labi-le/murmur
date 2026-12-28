@@ -389,7 +389,7 @@ mod tests {
     use std::task::{Context, Wake, Waker};
     use std::time::Duration;
 
-    use tokio::io::{AsyncRead as _, AsyncWrite as _, ReadBuf};
+    use tokio::io::ReadBuf;
 
     use super::*;
 
