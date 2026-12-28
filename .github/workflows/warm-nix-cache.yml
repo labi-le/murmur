@@ -30,7 +30,7 @@ jobs:
       matrix:
         shell: [default, x86_64-musl, aarch64-musl, mipsel-musl, windows]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Require the Cachix token
         run: |
@@ -62,7 +62,7 @@ jobs:
           nix profile install --no-write-lock-file --inputs-from . nixpkgs#cachix
           echo "$HOME/.nix-profile/bin" >> "$GITHUB_PATH"
 
-      - uses: cachix/cachix-action@v17
+      - uses: cachix/cachix-action@v18
         with:
           name: ${{ env.CACHIX_CACHE }}
           authToken: ${{ env.CACHIX_AUTH_TOKEN }}
