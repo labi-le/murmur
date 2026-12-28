@@ -246,11 +246,11 @@ configuration verified the previously failing AnyTLS node returned valid UDP DNS
 
 These are cases where this build intentionally or knowingly differs from the reference:
 
-- **HTTPUpgrade defaults to the key-bearing handshake.** HTTPUpgrade requests send
-  `Sec-WebSocket-Key`, `Sec-WebSocket-Version: 13`, and `X-Murmur-Http-Upgrade: raw`. Older
-  murmur listeners inferred raw HTTPUpgrade from a missing key and would WebSocket-frame those
-  requests; set `v2ray-http-upgrade-legacy-handshake: true` in `ws-opts` (or the v2ray-plugin
-  options) to omit the automatic Sec-WebSocket headers and marker for older murmur servers.
+- **HTTPUpgrade defaults to the legacy keyless handshake.** HTTPUpgrade requests omit
+  `Sec-WebSocket-Key` and `Sec-WebSocket-Version` so older murmur listeners keep raw framing.
+  Set `v2ray-http-upgrade-legacy-handshake: false` in `ws-opts` (or the v2ray-plugin options)
+  to send `Sec-WebSocket-Key`, `Sec-WebSocket-Version: 13`, and `X-Murmur-Http-Upgrade: raw`
+  for new murmur listeners and peers expecting the key-bearing handshake.
 - **Windows path cleaning:** `clean_path_windows` keeps all separators as `/` rather than
   canonicalizing them to `\` mid-algorithm, so for a pathological relative input with a colon after
   a dotdot, such as the relative path between `ab:/` and `ab:/x`, the platform's own rules yield `..\ab:\x` and this

@@ -286,7 +286,11 @@ pub struct GrpcOptions {
     pub max_streams: i32,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+const fn default_true() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct WsOptions {
     #[serde(rename = "path", default)]
     pub path: String,
@@ -300,8 +304,22 @@ pub struct WsOptions {
     pub v2ray_http_upgrade: bool,
     #[serde(rename = "v2ray-http-upgrade-fast-open", default)]
     pub v2ray_http_upgrade_fast_open: bool,
-    #[serde(rename = "v2ray-http-upgrade-legacy-handshake", default)]
+    #[serde(rename = "v2ray-http-upgrade-legacy-handshake", default = "default_true")]
     pub v2ray_http_upgrade_legacy_handshake: bool,
+}
+
+impl Default for WsOptions {
+    fn default() -> Self {
+        Self {
+            path: String::new(),
+            headers: HashMap::new(),
+            max_early_data: 0,
+            early_data_header_name: String::new(),
+            v2ray_http_upgrade: false,
+            v2ray_http_upgrade_fast_open: false,
+            v2ray_http_upgrade_legacy_handshake: true,
+        }
+    }
 }
 
 impl Vmess {
@@ -1364,5 +1382,24 @@ mod packet_conn_concurrency_tests {
         })
         .await
         .expect("a pending receive must not block the next send");
+    }
+}
+
+#[cfg(test)]
+mod ws_option_tests {
+    use super::WsOptions;
+
+    #[test]
+    fn ws_options_default_to_the_legacy_http_upgrade_handshake() {
+        assert!(WsOptions::default().v2ray_http_upgrade_legacy_handshake);
+
+        let default: WsOptions =
+            yaml_serde::from_str("v2ray-http-upgrade: true").expect("default HTTPUpgrade options decode");
+        assert!(default.v2ray_http_upgrade_legacy_handshake);
+
+        let keyed: WsOptions =
+            yaml_serde::from_str("v2ray-http-upgrade: true\nv2ray-http-upgrade-legacy-handshake: false")
+                .expect("keyed HTTPUpgrade options decode");
+        assert!(!keyed.v2ray_http_upgrade_legacy_handshake);
     }
 }

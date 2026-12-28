@@ -733,6 +733,7 @@ mod tests {
             ws_opts: WsOptions {
                 path: "/ws".to_owned(),
                 v2ray_http_upgrade: true,
+                v2ray_http_upgrade_legacy_handshake: false,
                 headers: std::collections::HashMap::from([
                     ("Origin".to_owned(), "https://example.com".to_owned()),
                     ("Sec-Fetch-Mode".to_owned(), "cors".to_owned()),

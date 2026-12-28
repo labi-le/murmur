@@ -52,7 +52,7 @@ use murmur_ws::{
     reason = "the struct mirrors the WebSocket option set field for field, where every bool is an \
               independent switch"
 )]
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct WebsocketConfig {
     pub host: String,
     pub port: String,
@@ -66,9 +66,29 @@ pub struct WebsocketConfig {
     pub client_fingerprint: String,
     pub v2ray_http_upgrade: bool,
     pub v2ray_http_upgrade_fast_open: bool,
-    /// Omit the automatic `Sec-WebSocket-Key`/`Version` headers for HTTPUpgrade to interoperate
-    /// with older murmur listeners that inferred raw framing from a missing key.
+    /// Defaults to `true` so older murmur listeners keep raw framing. Set to `false` to send the
+    /// key-bearing HTTPUpgrade handshake.
     pub v2ray_http_upgrade_legacy_handshake: bool,
+}
+
+impl Default for WebsocketConfig {
+    fn default() -> Self {
+        Self {
+            host: String::new(),
+            port: String::new(),
+            path: String::new(),
+            headers: Vec::new(),
+            tls: false,
+            tls_config: None,
+            ech_config: None,
+            max_early_data: 0,
+            early_data_header_name: String::new(),
+            client_fingerprint: String::new(),
+            v2ray_http_upgrade: false,
+            v2ray_http_upgrade_fast_open: false,
+            v2ray_http_upgrade_legacy_handshake: true,
+        }
+    }
 }
 
 impl std::fmt::Debug for WebsocketConfig {
@@ -2167,6 +2187,7 @@ mod tests {
             port: "443".to_owned(),
             path: "/up".to_owned(),
             v2ray_http_upgrade: true,
+            v2ray_http_upgrade_legacy_handshake: false,
             ..Default::default()
         };
         let mut path = "/up".to_owned();
@@ -2205,6 +2226,7 @@ mod tests {
             port: "443".to_owned(),
             path: "/up".to_owned(),
             v2ray_http_upgrade: true,
+            v2ray_http_upgrade_legacy_handshake: false,
             headers: vec![
                 ("Sec-WebSocket-Key".to_owned(), custom_key.to_owned()),
                 ("Sec-Websocket-Version".to_owned(), "13".to_owned()),
@@ -2268,13 +2290,12 @@ mod tests {
             host: "example.com".to_owned(),
             port: "443".to_owned(),
             path: "/up".to_owned(),
+            v2ray_http_upgrade: true,
             headers: vec![
                 ("Sec-WebSocket-Key".to_owned(), custom_key.to_owned()),
                 ("Sec-WebSocket-Version".to_owned(), "13".to_owned()),
                 ("X-Custom".to_owned(), "keep".to_owned()),
             ],
-            v2ray_http_upgrade: true,
-            v2ray_http_upgrade_legacy_handshake: true,
             ..Default::default()
         };
         let mut path = "/up".to_owned();

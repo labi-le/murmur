@@ -180,7 +180,7 @@ struct V2rayObfsOption {
     v2ray_http_upgrade: bool,
     #[serde(rename = "v2ray-http-upgrade-fast-open", default)]
     v2ray_http_upgrade_fast_open: bool,
-    #[serde(rename = "v2ray-http-upgrade-legacy-handshake", default)]
+    #[serde(rename = "v2ray-http-upgrade-legacy-handshake", default = "default_true")]
     v2ray_http_upgrade_legacy_handshake: bool,
 }
 
