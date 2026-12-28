@@ -190,6 +190,9 @@ fn convert_hysteria2(
     hysteria2.insert("type".to_owned(), json!("hysteria2"));
     hysteria2.insert("server".to_owned(), json!(url_hysteria2.hostname()));
     let port = url_hysteria2.port();
+    if !port.is_empty() && parse_hysteria2_port(&port).is_none() {
+        return;
+    }
     hysteria2.insert("port".to_owned(), json!(if port.is_empty() { "443".to_owned() } else { port }));
     if !ports.is_empty() {
         hysteria2.insert("ports".to_owned(), json!(ports));
@@ -1208,6 +1211,19 @@ mod tests {
 
         assert_eq!(1, proxies.len());
         assert_eq!(json!("443,5000-6000"), proxies[0]["ports"]);
+    }
+
+    #[test]
+    fn test_converts_v2_ray_hysteria2_rejects_single_zero_port() {
+        let input = "hysteria2://letmein@example.com:0/#zero\n\
+                     hysteria2+realm://tok3n@rendezvous.example.com:0/rid42?auth=letmein#zero-realm\n\
+                     hysteria2://letmein@example.com:443/#ok";
+
+        let proxies = converts_v2ray(input.as_bytes()).unwrap();
+
+        assert_eq!(1, proxies.len());
+        assert_eq!(json!("example.com"), proxies[0]["server"]);
+        assert_eq!(json!("443"), proxies[0]["port"]);
     }
 
     #[test]
