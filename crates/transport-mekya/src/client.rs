@@ -779,8 +779,11 @@ fn write_packet(
     bundle::write_packet_bundle(request_body, packet).is_ok()
 }
 
-/// Initial polling interval when `polling-interval-initial` is omitted or non-positive, matching
-/// mihomo's 200 ms default. A zero interval turns the poll loop into a busy loop.
+/// Initial polling interval when `polling-interval-initial` is omitted or non-positive.
+///
+/// Matches mihomo `6de5b6e5`, `transport/mekya/config.go`:
+/// `if c.PollingIntervalInitial <= 0 { return 200 }`.
+/// A zero interval turns the poll loop into a busy loop.
 const DEFAULT_POLLING_INTERVAL_MS: i64 = 200;
 
 fn initial_polling_interval(polling_interval_initial: i64) -> i64 {
@@ -2077,8 +2080,9 @@ mod tests {
         assert_eq!(in_flight_limit(-1), DEFAULT_IN_FLIGHT);
     }
 
-    /// An omitted, zero or negative `polling-interval-initial` must use mihomo's 200 ms default;
-    /// a zero-duration poll sleep turns `keep_running` into a busy loop.
+    /// An omitted, zero or negative `polling-interval-initial` must use
+    /// `DEFAULT_POLLING_INTERVAL_MS`; a zero-duration poll sleep turns `keep_running` into a busy
+    /// loop.
     #[tokio::test]
     async fn a_non_positive_polling_interval_defaults_to_200ms() {
         struct Pending;
