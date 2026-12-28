@@ -14,13 +14,13 @@ pub trait Integer: Ordered + Ord {
 }
 
 pub trait Unsigned: Integer {
-    /// The conversion truncates to the target width.
-    fn from_u64(val: u64) -> Self;
+    /// Converts `val` to `Self`, returning `None` when it does not fit.
+    fn try_from_u64(val: u64) -> Option<Self>;
 }
 
 pub trait Signed: Integer {
-    /// The conversion truncates to the target width.
-    fn from_i64(val: i64) -> Self;
+    /// Converts `val` to `Self`, returning `None` when it does not fit.
+    fn try_from_i64(val: i64) -> Option<Self>;
 }
 
 macro_rules! impl_integer {
@@ -45,13 +45,8 @@ macro_rules! impl_unsigned {
     ($($t:ty),*) => {
         $(
             impl Unsigned for $t {
-                #[allow(
-                    trivial_numeric_casts,
-                    clippy::cast_possible_truncation,
-                    reason = "the conversion truncates to the target width, as the trait documents"
-                )]
-                fn from_u64(val: u64) -> Self {
-                    val as $t
+                fn try_from_u64(val: u64) -> Option<Self> {
+                    <$t>::try_from(val).ok()
                 }
             }
         )*
@@ -64,13 +59,8 @@ macro_rules! impl_signed {
     ($($t:ty),*) => {
         $(
             impl Signed for $t {
-                #[allow(
-                    trivial_numeric_casts,
-                    clippy::cast_possible_truncation,
-                    reason = "the conversion truncates to the target width, as the trait documents"
-                )]
-                fn from_i64(val: i64) -> Self {
-                    val as $t
+                fn try_from_i64(val: i64) -> Option<Self> {
+                    <$t>::try_from(val).ok()
                 }
             }
         )*
@@ -168,14 +158,51 @@ fn trim_range_chars(s: &str) -> &str {
 
 pub(crate) fn parse_unsigned<T: Unsigned>(s: &str) -> anyhow::Result<T> {
     match s.parse::<u64>() {
-        Ok(val) => Ok(T::from_u64(val)),
+        Ok(val) => T::try_from_u64(val).ok_or_else(|| anyhow!("value out of range: {s}")),
         Err(err) => Err(err.into()),
     }
 }
 
 pub(crate) fn parse_signed<T: Signed>(s: &str) -> anyhow::Result<T> {
     match s.parse::<i64>() {
-        Ok(val) => Ok(T::from_i64(val)),
+        Ok(val) => T::try_from_i64(val).ok_or_else(|| anyhow!("value out of range: {s}")),
         Err(err) => Err(err.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::utils::ranges::{new_signed_ranges, new_unsigned_ranges};
+
+    #[test]
+    fn unsigned_range_parsing_accepts_boundary_values() {
+        assert_eq!(new_unsigned_range::<u16>("65535").unwrap(), new_range(65535, 65535));
+        assert_eq!(new_unsigned_range::<u16>("0-65535").unwrap(), new_range(0, 65535));
+        assert_eq!(new_unsigned_range::<u8>("255").unwrap(), new_range(255, 255));
+        assert_eq!(new_unsigned_range::<u8>("0-255").unwrap(), new_range(0, 255));
+    }
+
+    #[test]
+    fn unsigned_range_parsing_rejects_values_above_the_target_maximum() {
+        assert!(new_unsigned_range::<u16>("65536").is_err());
+        assert!(new_unsigned_range::<u16>("0-65536").is_err());
+        assert!(new_unsigned_range::<u8>("256").is_err());
+        assert!(new_unsigned_range::<u8>("0-256").is_err());
+    }
+
+    #[test]
+    fn signed_range_parsing_accepts_and_rejects_i8_boundaries() {
+        assert_eq!(new_signed_range::<i8>("127").unwrap(), new_range(127, 127));
+        assert!(new_signed_range::<i8>("128").is_err());
+    }
+
+    #[test]
+    fn range_lists_reject_values_above_the_target_maximum() {
+        assert_eq!(new_unsigned_ranges::<u8>("0-255").unwrap(), vec![new_range(0, 255)].into());
+        assert!(new_unsigned_ranges::<u8>("300").is_err());
+        assert_eq!(new_unsigned_ranges::<u16>("0-65535").unwrap(), vec![new_range(0, 65535)].into());
+        assert!(new_unsigned_ranges::<u16>("65537").is_err());
+        assert!(new_signed_ranges::<i8>("128").is_err());
     }
 }
