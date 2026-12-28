@@ -373,7 +373,9 @@ fn strip_ipv6_zone(raw: &str) -> Option<(String, String)> {
     let zone = zone.strip_prefix("%25")?;
     let decoded_address = unescape(address, Encoding::Host).ok()?;
     let decoded_zone = unescape(zone, Encoding::Path).ok()?;
-    if !decoded_zone.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~')) {
+    if decoded_zone.is_empty()
+        || !decoded_zone.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~'))
+    {
         return None;
     }
     let decoded_host = format!("{decoded_address}%{decoded_zone}");

@@ -1299,6 +1299,18 @@ mod tests {
     }
 
     #[test]
+    fn test_converts_v2_ray_hysteria2_rejects_empty_ipv6_zone() {
+        let input = "hysteria2+realm://tok3n@[fe80::1%25]:8443/rid42?auth=letmein#empty-realm\n\
+                     hysteria2://letmein@[fe80::1%25]:443/#empty\n\
+                     hysteria2://letmein@[fe80::1%25eth0]:443/#valid";
+
+        let proxies = converts_v2ray(input.as_bytes()).unwrap();
+
+        assert_eq!(1, proxies.len());
+        assert_eq!(json!("fe80::1%eth0"), proxies[0]["server"]);
+    }
+
+    #[test]
     fn test_converts_v2_ray_hysteria2_rejects_unsafe_ipv6_zone_escapes() {
         let input = "hysteria2+realm://tok3n@[fe80::1%25%2Fevil]:8443/rid42?auth=letmein#slash\n\
                      hysteria2://letmein@[fe80::1%25zone%0A]:443/#newline\n\
