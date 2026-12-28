@@ -20,7 +20,7 @@ hmac.workspace = true
 p256.workspace = true
 parking_lot.workspace = true
 rand.workspace = true
-rsa = { workspace = true, features = ["sha2"] }
+rsa.workspace = true
 rustls.workspace = true
 sha2.workspace = true
 tokio.workspace = true

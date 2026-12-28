@@ -15,6 +15,7 @@ base64.workspace = true
 bytes.workspace = true
 chrono.workspace = true
 ed25519-dalek.workspace = true
+getrandom.workspace = true
 hex.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true

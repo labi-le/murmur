@@ -377,8 +377,7 @@ by the unit test suite.
   speaks with a different table is now reported as an ordinary read error.
 
 - **`cargo audit` has never been run against this crate.** Closed. Dependency checks run on the
-  build host. `deny.toml` and `.cargo/audit.toml` document the two retained exceptions: the RSA
-  Marvin timing attack (the affected decryption operation is not used here) and unmaintained
+  build host. `deny.toml` and `.cargo/audit.toml` document the one retained exception: unmaintained
   `rustls-pemfile` reached through the Tailscale engine. Wasmtime advisories and unmaintained
   `instant` are not accepted exceptions. See `docs/guidelines-review.md` for dated verification.
 

@@ -557,7 +557,6 @@ fn verify_tls12_server_key_exchange(
 ) -> Result<()> {
     use murmur_component_tls::utls::{CertificatePublicKeyBytes, Ed25519PublicKey};
     use p256::ecdsa::signature::Verifier as _;
-    use rsa::signature::Verifier as _;
     match scheme {
         SIG_ECDSA_SECP256R1_SHA256 => {
             let raw = public_key
@@ -571,8 +570,8 @@ fn verify_tls12_server_key_exchange(
             let raw = public_key
                 .downcast_ref::<CertificatePublicKeyBytes>()
                 .ok_or_else(|| anyhow!("restls: RSA key exchange with non-RSA certificate"))?;
-            let key = rsa::RsaPublicKey::from_pkcs1_der(&raw.0)?;
-            let verifier = rsa::pss::VerifyingKey::<rsa::sha2::Sha256>::new(key);
+            let key = rsa::PublicKey::from_pkcs1_der(&raw.0)?;
+            let verifier = rsa::pss::VerifyingKey::<sha2::Sha256>::new(key);
             let signature = rsa::pss::Signature::try_from(signature)?;
             verifier.verify(signed, &signature).map_err(|e| anyhow!("restls: invalid ServerKeyExchange signature: {e}"))
         }

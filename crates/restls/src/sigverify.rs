@@ -5,10 +5,9 @@
 use anyhow::{Result, anyhow, bail};
 use ed25519_dalek::{Signature as EdSignature, Verifier as _, VerifyingKey as EdVerifyingKey};
 use p256::ecdsa::{Signature as P256Signature, VerifyingKey as P256VerifyingKey};
-use rsa::RsaPublicKey;
+use rsa::PublicKey;
 use rsa::pkcs1::DecodeRsaPublicKey;
 use rsa::pss::{Signature as RsaPssSignature, VerifyingKey as RsaPssVerifyingKey};
-use rsa::signature::Verifier as _;
 
 use crate::consts::{SIG_ECDSA_SECP256R1_SHA256, SIG_ED25519, SIG_RSA_PSS_RSAE_SHA256};
 use murmur_component_tls::utls::{CertificatePublicKeyBytes, Ed25519PublicKey};
@@ -48,9 +47,8 @@ pub fn verify_certificate_verify(
             let Some(CertificatePublicKeyBytes(raw)) = public_key.downcast_ref::<CertificatePublicKeyBytes>() else {
                 bail!("restls: rsa_pss_rsae_sha256 CertificateVerify with non-RSA leaf key");
             };
-            let rsa_key =
-                RsaPublicKey::from_pkcs1_der(raw).map_err(|err| anyhow!("restls: invalid RSA SPKI: {err}"))?;
-            let verifying_key = RsaPssVerifyingKey::<rsa::sha2::Sha256>::new(rsa_key);
+            let rsa_key = PublicKey::from_pkcs1_der(raw).map_err(|err| anyhow!("restls: invalid RSA SPKI: {err}"))?;
+            let verifying_key = RsaPssVerifyingKey::<sha2::Sha256>::new(rsa_key);
             let sig = RsaPssSignature::try_from(signature)
                 .map_err(|err| anyhow!("restls: invalid RSA-PSS signature: {err}"))?;
             verifying_key

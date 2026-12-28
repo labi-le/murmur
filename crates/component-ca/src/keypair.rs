@@ -237,7 +237,7 @@ pub fn new_random_tls_key_pair(key_pair_type: KeyPairType) -> Result<(String, St
 enum GeneratedKey {
     P256(p256::ecdsa::SigningKey),
     Ed25519(ed25519_dalek::SigningKey),
-    Rsa(Box<rsa::RsaPrivateKey>),
+    Rsa(Box<rsa::PrivateKey>),
 }
 
 /// The RFC 8017 `DigestInfo` prefix that precedes the SHA-256 hash, everything up to but
@@ -263,8 +263,9 @@ impl GeneratedKey {
                 Ok(Self::Ed25519(ed25519_dalek::SigningKey::from_bytes(&seed)))
             }
             KeyPairType::Rsa => {
-                let private_key = rsa::RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048)
-                    .map_err(|err| anyhow!("generate rsa key: {err}"))?;
+                let mut rng = getrandom::SysRng;
+                let private_key =
+                    rsa::PrivateKey::new(&mut rng, 2048).map_err(|err| anyhow!("generate rsa key: {err}"))?;
                 Ok(Self::Rsa(Box::new(private_key)))
             }
             KeyPairType::P384 => {

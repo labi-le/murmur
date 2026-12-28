@@ -216,15 +216,10 @@ at that point.
 
 ### Supply chain (section 10)
 
-`cargo deny check` and `cargo audit` are clean, with two documented ignores that
-both live in `deny.toml` and `.cargo/audit.toml` (same advisory, same reason, in
+`cargo deny check` and `cargo audit` are clean, with one documented ignore that
+lives in `deny.toml` and `.cargo/audit.toml` (same advisory, same reason, in
 both files, because the two tools read different configs):
 
-- `RUSTSEC-2023-0071` (Marvin attack on `rsa` decryption, no fixed release): the
-  tree uses `rsa` only for PKCS#1 v1.5 signing and PKCS#8 encoding of locally
-  generated CA certificates (`component-ca`) and PSS verification of a server
-  key (`restls`) — never decryption of attacker-supplied ciphertext, which is the
-  operation the attack targets.
 - `RUSTSEC-2025-0134` (`rustls-pemfile` unmaintained): reachable only through
   `geiserx_tailscale` -> `geiserx_ts_control`; nothing in this workspace names it
   in a manifest or calls it (`cargo tree -i rustls-pemfile` confirms the path).
@@ -232,7 +227,8 @@ both files, because the two tools read different configs):
 Wasmtime is 49.0.3; `instant` and `lru` do not appear in the lockfile. The #171 dependency repair
 also uses rustls 0.23.46, zip 9.0.5 and geiserx_tailscale 0.57.7 (ruzstd 0.9.1).
 YAML consumers use the maintained `yaml_serde` 0.10.7 with `libyaml-rs` 0.3.0 instead of
-`serde_yaml` and unmaintained `unsafe-libyaml`. Existing advisory exceptions are unchanged.
+`serde_yaml` and unmaintained `unsafe-libyaml`. `RUSTSEC-2023-0071` is no longer ignored after the
+`rsa` 0.10.0 upgrade.
 
 ## Per-change checklist
 

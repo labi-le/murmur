@@ -124,6 +124,7 @@ flate2 = "1.1.10"
 futures = "0.3.34"
 futures-util = "0.3.34"
 geiserx_tailscale = { version = "0.57.7", features = ["tsnet"] }
+getrandom = { version = "0.4", features = ["sys_rng"] }
 h2 = "0.4.19"
 h3 = "0.0.8"
 h3-quinn = "0.0.10"
@@ -160,7 +161,7 @@ quinn-proto = "0.11.18"
 rand = "0.9"
 reed-solomon-erasure = "6.0.0"
 regex = "1.13.1"
-rsa = { version = "0.9", features = ["pem"] }
+rsa = { version = "0.10", features = ["pkcs1v15"] }
 ring = "0.17.14"
 russh = "0.65.0"
 rustls = "0.23.46"
