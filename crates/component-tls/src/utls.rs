@@ -5893,6 +5893,37 @@ mod tests {
         list
     }
 
+    /// The extension types in the first TLS record's ClientHello.
+    fn client_hello_extension_types(frame: &[u8]) -> Vec<u16> {
+        assert_eq!(frame.first().copied(), Some(0x16), "TLS record must be a handshake");
+        assert_eq!(frame.get(5).copied(), Some(0x01), "handshake must be a ClientHello");
+        let mut pos = 5 + 4 + 2 + 32;
+        let read_u16 = |offset: usize, what: &str| -> usize {
+            let bytes: [u8; 2] = frame
+                .get(offset..offset + 2)
+                .unwrap_or_else(|| panic!("ClientHello truncated at {what}"))
+                .try_into()
+                .expect("a two-byte slice");
+            usize::from(u16::from_be_bytes(bytes))
+        };
+        let session_id_len = usize::from(*frame.get(pos).expect("ClientHello truncated at session id length"));
+        pos += 1 + session_id_len;
+        pos += 2 + read_u16(pos, "cipher suites length");
+        let compression_len = usize::from(*frame.get(pos).expect("ClientHello truncated at compression length"));
+        pos += 1 + compression_len;
+        let extensions_end = pos + 2 + read_u16(pos, "extensions length");
+        pos += 2;
+        let mut types = Vec::new();
+        while pos < extensions_end {
+            let ext_type =
+                u16::from_be_bytes(frame.get(pos..pos + 2).expect("extension type").try_into().expect("two bytes"));
+            types.push(ext_type);
+            pos += 4 + read_u16(pos + 2, "extension length");
+        }
+        assert_eq!(pos, extensions_end, "extension lengths must stay within the extension list");
+        types
+    }
+
     #[test]
     fn client_rustls_config_offers_a_configured_encrypted_client_hello() {
         let config = Config {
@@ -5909,7 +5940,11 @@ mod tests {
         .expect("build the rustls client connection");
         let mut hello = Vec::new();
         conn.write_tls(&mut hello).expect("write the ClientHello");
-        assert!(hello.windows(2).any(|pair| pair == [0xfe, 0x0d]), "the ClientHello must carry the ECH extension");
+        let offered = client_hello_extension_types(&hello);
+        assert!(
+            offered.contains(&u16::from(rustls::internal::msgs::enums::ExtensionType::EncryptedClientHello)),
+            "the ClientHello must offer the ECH extension; got {offered:#x?}"
+        );
     }
 
     #[test]
