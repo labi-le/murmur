@@ -697,6 +697,7 @@ async fn maybe_wrap_tls(
 /// key comes back so the caller can check `Sec-Websocket-Accept`. Early data rides in `path` when
 /// `early_data_header_name` is empty, otherwise in a header.
 fn build_upgrade_request(c: &WebsocketConfig, path: &mut String, early_data: Option<&str>) -> (String, Vec<u8>) {
+    let legacy_http_upgrade = c.v2ray_http_upgrade && c.v2ray_http_upgrade_legacy_handshake;
     let mut headers = c.headers.clone();
     let host_override = header_get(&headers, "host").filter(|v| !v.is_empty()).map(str::to_owned);
     let user_agent_override = header_get(&headers, "user-agent").map(str::to_owned);
@@ -706,12 +707,13 @@ fn build_upgrade_request(c: &WebsocketConfig, path: &mut String, early_data: Opt
             && !k.eq_ignore_ascii_case("host")
             && !k.eq_ignore_ascii_case("user-agent")
             && !k.eq_ignore_ascii_case(HTTP_UPGRADE_HEADER)
+            && !(legacy_http_upgrade
+                && (k.eq_ignore_ascii_case("Sec-Websocket-Key") || k.eq_ignore_ascii_case("Sec-Websocket-Version")))
     });
 
     let host_header = host_override.unwrap_or_else(|| c.host.clone());
     let user_agent = user_agent_override.unwrap_or_else(|| murmur_constant::version::USER_AGENT.to_owned());
 
-    let legacy_http_upgrade = c.v2ray_http_upgrade && c.v2ray_http_upgrade_legacy_handshake;
     let custom_sec_key = header_get(&headers, "Sec-Websocket-Key").map(str::to_owned);
     let sec_key = if legacy_http_upgrade {
         String::new()
@@ -2256,14 +2258,21 @@ mod tests {
         assert!(!request.contains("X-Murmur-Http-Upgrade:"), "WebSocket request leaked marker: {request:?}");
     }
 
-    /// The opt-in legacy HTTPUpgrade handshake omits the automatic `Sec-Websocket-Key`,
-    /// `Sec-Websocket-Version`, and raw marker so older murmur listeners keep using raw framing.
+    /// The opt-in legacy HTTPUpgrade handshake omits `Sec-Websocket-Key`,
+    /// `Sec-Websocket-Version`, and the raw marker, including user-supplied headers, so older
+    /// murmur listeners keep using raw framing.
     #[test]
     fn http_upgrade_legacy_handshake_omits_websocket_headers() {
+        let custom_key = "dGhlIHNhbXBsZSBub25jZQ==";
         let mut config = WebsocketConfig {
             host: "example.com".to_owned(),
             port: "443".to_owned(),
             path: "/up".to_owned(),
+            headers: vec![
+                ("Sec-WebSocket-Key".to_owned(), custom_key.to_owned()),
+                ("Sec-WebSocket-Version".to_owned(), "13".to_owned()),
+                ("X-Custom".to_owned(), "keep".to_owned()),
+            ],
             v2ray_http_upgrade: true,
             v2ray_http_upgrade_legacy_handshake: true,
             ..Default::default()
@@ -2277,7 +2286,9 @@ mod tests {
         assert!(!request.contains("X-Murmur-Http-Upgrade:"), "{request:?}");
         assert!(request.contains("Connection: Upgrade\r\n"), "{request:?}");
         assert!(request.contains("Upgrade: websocket\r\n"), "{request:?}");
+        assert!(request.to_ascii_lowercase().contains("x-custom: keep\r\n"), "{request:?}");
 
+        config.headers.clear();
         config.v2ray_http_upgrade = false;
         let mut path = "/up".to_owned();
         let (sec_key, request) = build_upgrade_request(&config, &mut path, None);
