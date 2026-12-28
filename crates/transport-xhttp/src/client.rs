@@ -532,8 +532,8 @@ struct Http1PoolTransport {
     /// Bumped by [`close`]. A latch (set-once, never cleared) closed every connection dialed
     /// forever afterward. Closing a pool is not a permanent state — `reuse.rs`'s `ReuseManager`
     /// can legitimately hand this same entry to a new session concurrently with an old session's
-    /// `ReuseEntry::release` closing it
-    /// (`pick_locked` has no `unreusable_at` filter). [`pick_or_dial`] instead snapshots this
+    /// `ReuseEntry::release` closing it: `release` runs outside the manager lock, so it can close
+    /// an entry after `pick_locked` selected it. [`pick_or_dial`] instead snapshots this
     /// generation before dialing and only self-closes the freshly dialed connection if the
     /// generation changed during that one dial, so a close that happened before or well after a
     /// given dial never poisons it.

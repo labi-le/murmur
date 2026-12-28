@@ -170,13 +170,16 @@ impl ReuseManager {
         });
     }
 
-    fn pick_locked(entries: &[Arc<ReuseEntry>], max_concurrency: i64) -> Option<Arc<ReuseEntry>> {
+    fn pick_locked(entries: &[Arc<ReuseEntry>], max_concurrency: i64, now: Instant) -> Option<Arc<ReuseEntry>> {
         let mut best: Option<&Arc<ReuseEntry>> = None;
         for entry in entries {
             if entry.is_closed() {
                 continue;
             }
             if entry.left_requests.load(Ordering::SeqCst) <= 0 {
+                continue;
+            }
+            if entry.unreusable_at.is_some_and(|at| now > at) {
                 continue;
             }
             if entry.max_reuse_times > 0 && entry.reuse_count.load(Ordering::SeqCst) >= entry.max_reuse_times {
@@ -246,7 +249,7 @@ impl ReuseManager {
         let entry = if Self::should_create_locked(&entries, self.max_connections) {
             None
         } else {
-            Self::pick_locked(&entries, self.max_concurrency)
+            Self::pick_locked(&entries, self.max_concurrency, now)
         };
         let reused = entry.is_some();
 
@@ -395,6 +398,36 @@ mod tests {
         let id2 = transport_id(transport2.as_ref());
         assert_ne!(id1, id2, "expected new transport after request limit, got same id {id1}");
 
+        transport2.close();
+        ReuseManager::close(Some(&manager));
+    }
+
+    #[test]
+    fn test_manager_skip_expired_busy_entry() {
+        let created = Arc::new(AtomicI64::new(0));
+        let manager = ReuseManager::new(
+            Some(&ReuseConfig {
+                max_concurrency: "2".to_owned(),
+                max_connections: "1".to_owned(),
+                h_max_request_times: "100".to_owned(),
+                h_max_reusable_secs: "1".to_owned(),
+                ..ReuseConfig::default()
+            }),
+            make_test_transport_factory(created),
+        )
+        .expect("valid config")
+        .expect("manager for non-nil config");
+
+        let transport1 = manager.transport();
+        let id1 = transport_id(transport1.as_ref());
+
+        std::thread::sleep(Duration::from_millis(1100));
+
+        let transport2 = manager.transport();
+        let id2 = transport_id(transport2.as_ref());
+        assert_ne!(id1, id2, "expected new transport when busy entry is expired, got same id {id1}");
+
+        transport1.close();
         transport2.close();
         ReuseManager::close(Some(&manager));
     }
