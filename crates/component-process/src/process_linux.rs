@@ -326,48 +326,35 @@ fn resolve_socket_by_netlink_family(network: &str, ip: Option<IpAddr>, src_port:
     let mut conn = NetlinkConn::dial()?;
     let messages = conn.execute(SOCK_DIAG_BY_FAMILY, NLM_F_REQUEST | NLM_F_DUMP, &request.to_bytes())?;
 
-    let mut uid = 0;
-    let mut inode = 0;
-    let mut err = Some(ProcessError::NotFound);
     for msg in &messages {
         if msg.len() < INET_DIAG_RESPONSE_SIZE {
             continue;
         }
 
         let response = InetDiagResponse::from_bytes(msg);
-
-        // always set to allow fallback when check fails
-        uid = response.uid;
-        inode = response.inode;
-        err = None;
-
-        // check src port
-        if u16::from_be_bytes(response.src_port) != port_u16(src_port) {
-            continue;
+        if netlink_response_matches(&response, ip, src_port) {
+            return Ok((response.uid, response.inode));
         }
-
-        // check src IP
-        let src = match response.family {
-            AF_INET => {
-                let octets = response.src.get(..4).and_then(|b| <[u8; 4]>::try_from(b).ok());
-                octets.map(Ipv4Addr::from).map(IpAddr::V4)
-            }
-            AF_INET6 => Some(IpAddr::V6(Ipv6Addr::from(response.src))),
-            _ => None,
-        };
-        let Some(src) = src else { continue };
-        if Some(unmap(src)) != ip.map(unmap) {
-            continue;
-        }
-
-        // this is the one we want
-        break;
     }
 
-    match err {
-        Some(err) => Err(err.into()),
-        None => Ok((uid, inode)),
+    Err(ProcessError::NotFound.into())
+}
+
+fn netlink_response_matches(response: &InetDiagResponse, ip: Option<IpAddr>, src_port: i32) -> bool {
+    if u16::from_be_bytes(response.src_port) != port_u16(src_port) {
+        return false;
     }
+
+    let src = match response.family {
+        AF_INET => {
+            let octets = response.src.get(..4).and_then(|b| <[u8; 4]>::try_from(b).ok());
+            octets.map(Ipv4Addr::from).map(IpAddr::V4)
+        }
+        AF_INET6 => Some(IpAddr::V6(Ipv6Addr::from(response.src))),
+        _ => None,
+    };
+    let Some(src) = src else { return false };
+    Some(unmap(src)) == ip.map(unmap)
 }
 
 pub(crate) fn resolve_process_name_by_proc_search(inode: u32, uid: u32) -> anyhow::Result<String> {
@@ -813,6 +800,55 @@ mod tests {
 
         assert_eq!(found_inode, inode);
         assert_eq!(uid, socket_meta.uid());
+    }
+
+    #[test]
+    fn an_unmatched_ipv4_socket_does_not_hide_the_dual_stack_socket() {
+        let (decoy, socket, port) = (0..32)
+            .find_map(|_| {
+                let v4 = std::net::UdpSocket::bind("127.0.0.1:0").ok()?;
+                let port = v4.local_addr().ok()?.port();
+                let v6 = std::net::UdpSocket::bind(format!("[::ffff:127.0.0.2]:{port}")).ok()?;
+                Some((v4, v6, port))
+            })
+            .expect("bind an IPv4 decoy and a dual-stack socket on one port");
+        let socket_meta = fs::metadata(format!("/proc/self/fd/{}", socket.as_raw_fd())).unwrap();
+        let inode = u32::try_from(socket_meta.ino()).unwrap();
+
+        let (uid, found_inode) = resolve_socket_by_netlink(
+            crate::process::UDP,
+            Some(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2))),
+            i32::from(port),
+        )
+        .unwrap();
+
+        assert_eq!(found_inode, inode);
+        assert_eq!(uid, socket_meta.uid());
+        assert_ne!(decoy.local_addr().unwrap().port(), 0);
+    }
+
+    #[test]
+    fn netlink_response_matching_checks_port_and_ip() {
+        let mut v4_src = [0u8; 16];
+        v4_src[..4].copy_from_slice(&Ipv4Addr::LOCALHOST.octets());
+        let response = InetDiagResponse {
+            family: AF_INET,
+            src_port: 1234u16.to_be_bytes(),
+            src: v4_src,
+            ..InetDiagResponse::default()
+        };
+        let ip = Some(IpAddr::V4(Ipv4Addr::LOCALHOST));
+
+        assert!(netlink_response_matches(&response, ip, 1234));
+        assert!(!netlink_response_matches(&response, ip, 1235));
+        assert!(!netlink_response_matches(&response, Some(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2))), 1234));
+
+        let mapped =
+            InetDiagResponse { family: AF_INET6, src: Ipv4Addr::LOCALHOST.to_ipv6_mapped().octets(), ..response };
+        assert!(netlink_response_matches(&mapped, ip, 1234));
+
+        let unknown = InetDiagResponse { family: 0, ..response };
+        assert!(!netlink_response_matches(&unknown, ip, 1234));
     }
 
     #[test]
