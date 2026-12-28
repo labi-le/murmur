@@ -330,6 +330,10 @@ fn convert_trojan(names: &mut HashMap<String, i32>, line: &str, scheme: &str, pr
             let mut ws_opts = Map::new();
 
             headers.insert("User-Agent".to_owned(), json!(rand_user_agent()));
+            let host = query.get("host");
+            if !host.is_empty() {
+                headers.insert("Host".to_owned(), json!(host));
+            }
 
             ws_opts.insert("path".to_owned(), json!(query.get("path")));
             ws_opts.insert("headers".to_owned(), Value::Object(headers));

@@ -998,6 +998,30 @@ mod tests {
         assert!(!user_agent.is_empty(), "expected a User-Agent header: {}", proxies[0]["ws-opts"]);
     }
 
+    /// Trojan WebSocket links carry the `host` query parameter as the `Host` header, and omit it
+    /// when the link has no host.
+    #[test]
+    fn test_converts_v2_ray_trojan_ws_host_header() {
+        let with_host = "trojan://password@example.com:443?type=ws&host=cdn.example.com&path=%2Fws#trojan-ws-host";
+        let proxies = converts_v2ray(with_host.as_bytes()).unwrap();
+        assert_eq!(1, proxies.len());
+        assert_eq!(json!("ws"), proxies[0]["network"]);
+        assert_eq!(json!("/ws"), proxies[0]["ws-opts"]["path"]);
+        assert_eq!(json!("cdn.example.com"), proxies[0]["ws-opts"]["headers"]["Host"]);
+
+        let with_sni = "trojan://password@example.com:443?type=ws&host=cdn.example.com&sni=sni.example.com&path=%2Fws#trojan-ws-sni";
+        let proxies = converts_v2ray(with_sni.as_bytes()).unwrap();
+        assert_eq!(1, proxies.len());
+        assert_eq!(json!("sni.example.com"), proxies[0]["sni"]);
+        assert_eq!(json!("cdn.example.com"), proxies[0]["ws-opts"]["headers"]["Host"]);
+
+        let without_host = "trojan://password@example.com:443?type=ws&path=%2Fws#trojan-ws-no-host";
+        let proxies = converts_v2ray(without_host.as_bytes()).unwrap();
+        assert_eq!(1, proxies.len());
+        assert_eq!(json!("/ws"), proxies[0]["ws-opts"]["path"]);
+        assert!(proxies[0]["ws-opts"]["headers"]["Host"].is_null());
+    }
+
     /// The `extra` JSON object of an xhttp link carries a `headers` map that murmur has to keep.
     #[test]
     fn test_converts_v2_ray_xhttp_extra_headers() {
