@@ -29,9 +29,17 @@ use tokio_util::sync::CancellationToken;
 
 use crate::device::Tun;
 
-/// Default socket buffer: enough segments to keep a bulk transfer busy, small enough not
-/// to pin megabytes per connection.
-const TCP_SOCKET_BUFFER: usize = 32 * 1024;
+/// Per-direction TCP socket buffer for outbound flows. A 32 KiB window caps a single
+/// flow at roughly 12.8 Mbps over a 20 ms path; 256 KiB keeps a 50+ Mbps flow fed at
+/// 40 ms RTT while keeping the per-connection allocation bounded (512 KiB across both
+/// directions).
+const TCP_SOCKET_BUFFER: usize = 256 * 1024;
+/// Listening sockets are armed per destination port (up to `MAX_ARMED_TCP_PORTS`); keep
+/// their buffers small so an idle port table cannot pin hundreds of megabytes.
+const TCP_LISTEN_SOCKET_BUFFER: usize = 32 * 1024;
+/// A receive drain chunk delivered to each socket's reader; the socket window itself can
+/// be larger than one event.
+const TCP_READ_CHUNK: usize = 16 * 1024;
 /// A dropped stream cannot retain retransmission buffers forever when its peer disappears.
 const TCP_ORPHAN_TIMEOUT: smoltcp::time::Duration = smoltcp::time::Duration::from_secs(30);
 /// Datagrams buffered per UDP socket in each direction.
@@ -792,8 +800,8 @@ impl<D: phy::Device> Driver<D> {
             return;
         }
         let socket = tcp::Socket::new(
-            tcp::SocketBuffer::new(vec![0u8; TCP_SOCKET_BUFFER]),
-            tcp::SocketBuffer::new(vec![0u8; TCP_SOCKET_BUFFER]),
+            tcp::SocketBuffer::new(vec![0u8; TCP_LISTEN_SOCKET_BUFFER]),
+            tcp::SocketBuffer::new(vec![0u8; TCP_LISTEN_SOCKET_BUFFER]),
         );
         let handle = self.sockets.add(socket);
         let listening = IpListenEndpoint { addr: None, port };
@@ -1022,12 +1030,16 @@ impl<D: phy::Device> Driver<D> {
                     if !tcp.may_recv() {
                         break;
                     }
+                    let queued = tcp.recv_queue();
+                    if queued == 0 {
+                        break;
+                    }
                     // The slot is reserved before smoltcp releases the bytes: a full queue stops the
                     // drain, it never discards what the socket already handed over.
                     let Ok(permit) = entry.events.try_reserve() else {
                         break;
                     };
-                    let mut chunk = vec![0u8; TCP_SOCKET_BUFFER];
+                    let mut chunk = vec![0u8; queued.min(TCP_READ_CHUNK)];
                     let Ok(size) = tcp.recv_slice(&mut chunk) else {
                         break;
                     };

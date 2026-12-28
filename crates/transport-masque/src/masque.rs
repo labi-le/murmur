@@ -24,6 +24,15 @@ const CAPSULE_PROTOCOL_HEADER_VALUE: &str = "?1";
 pub trait IpConn: Send + Sync {
     async fn read_packet(&self) -> anyhow::Result<Vec<u8>>;
     async fn write_packet(&self, b: &mut [u8]) -> anyhow::Result<Option<Vec<u8>>>;
+    async fn write_packets(&self, packets: &mut [&mut [u8]]) -> anyhow::Result<Vec<Vec<u8>>> {
+        let mut replies = Vec::new();
+        for packet in packets {
+            if let Some(reply) = self.write_packet(packet).await? {
+                replies.push(reply);
+            }
+        }
+        Ok(replies)
+    }
     async fn close(&self) -> anyhow::Result<()>;
 }
 
@@ -35,6 +44,10 @@ impl<T: IpConn + ?Sized> IpConn for Box<T> {
 
     async fn write_packet(&self, b: &mut [u8]) -> anyhow::Result<Option<Vec<u8>>> {
         (**self).write_packet(b).await
+    }
+
+    async fn write_packets(&self, packets: &mut [&mut [u8]]) -> anyhow::Result<Vec<Vec<u8>>> {
+        (**self).write_packets(packets).await
     }
 
     async fn close(&self) -> anyhow::Result<()> {
@@ -50,6 +63,10 @@ impl<T: IpConn + ?Sized> IpConn for Arc<T> {
 
     async fn write_packet(&self, b: &mut [u8]) -> anyhow::Result<Option<Vec<u8>>> {
         (**self).write_packet(b).await
+    }
+
+    async fn write_packets(&self, packets: &mut [&mut [u8]]) -> anyhow::Result<Vec<Vec<u8>>> {
+        (**self).write_packets(packets).await
     }
 
     async fn close(&self) -> anyhow::Result<()> {
@@ -922,7 +939,7 @@ pub mod connectip {
         pub async fn read_packet(&self) -> anyhow::Result<Vec<u8>> {
             loop {
                 let mut datagrams = self.datagrams.lock().await;
-                let data = receive_datagram(&mut datagrams, None)
+                let data = receive_datagram(&mut datagrams, Some(&self.close_notify))
                     .await
                     .map_err(|err| self.close_err().map_or(err, anyhow::Error::from))?;
                 drop(datagrams);
@@ -1124,7 +1141,8 @@ pub mod connectip {
         if data.is_empty() {
             return Err(anyhow!("connect-ip: empty packet"));
         }
-        let (src, dst, ip_proto) = match ip_version(data) {
+        let version = ip_version(data);
+        let (src, dst, ip_proto) = match version {
             4 => {
                 let (Some(src), Some(dst), Some(ip_proto)) =
                     (field_at::<4>(data, 12), field_at::<4>(data, 16), data.get(9).copied())
@@ -1144,14 +1162,11 @@ pub mod connectip {
             v => return Err(anyhow!("connect-ip: unknown IP versions: {v}")),
         };
 
-        let (assigned_addresses, local_routes, peer_addresses) = {
-            let state = state.lock();
-            (state.assigned_addresses.clone(), state.local_routes.clone(), state.peer_addresses.clone())
-        };
+        let state = state.lock();
 
         // We don't necessarily assign any addresses to the peer. In the Remote Access VPN use case
         // (RFC 9484, section 8.1) the client accepts incoming traffic from all IPs.
-        if let Some(peer_addresses) = &peer_addresses
+        if let Some(peer_addresses) = &state.peer_addresses
             && !peer_addresses.iter().any(|prefix| prefix.contains(&src))
         {
             return Err(anyhow!("connect-ip: datagram source address not allowed: {src}"));
@@ -1160,15 +1175,13 @@ pub mod connectip {
         // The destination IP address is valid if it is within one of the ranges assigned to us, or
         // within one of the ranges that we advertised to the peer.
         let mut is_allowed_dst =
-            !assigned_addresses.is_empty() && assigned_addresses.iter().any(|prefix| prefix.contains(&dst));
+            !state.assigned_addresses.is_empty() && state.assigned_addresses.iter().any(|prefix| prefix.contains(&dst));
         if !is_allowed_dst {
-            is_allowed_dst = local_routes.iter().any(|route| {
+            is_allowed_dst = state.local_routes.iter().any(|route| {
                 if route.start_ip > dst || dst > route.end_ip {
                     return false;
                 }
-                if (ip_version(data) == 4 && ip_proto == IP_PROTO_ICMP)
-                    || (ip_version(data) == 6 && ip_proto == IP_PROTO_ICMPV6)
-                {
+                if (version == 4 && ip_proto == IP_PROTO_ICMP) || (version == 6 && ip_proto == IP_PROTO_ICMPV6) {
                     return true;
                 }
                 route.ip_protocol == 0 || route.ip_protocol == ip_proto
@@ -1179,6 +1192,7 @@ pub mod connectip {
                 "connect-ip: datagram destination address / protocol not allowed: {dst} (protocol: {ip_proto})"
             ));
         }
+        drop(state);
         Ok(())
     }
 
@@ -1596,7 +1610,7 @@ pub mod h3 {
 
     const DEFAULT_MAX_FIELD_SECTION_SIZE: u64 = 10 << 20;
     const MAX_QUARTER_STREAM_ID: u64 = (1 << 60) - 1;
-    const STREAM_DATAGRAM_QUEUE_LEN: usize = 32;
+    const STREAM_DATAGRAM_QUEUE_LEN: usize = 1024;
 
     /// A SETTINGS frame is (identifier, value) varint pairs of at most ten bytes each, so 16 KiB is
     /// far above any real one, and the peer declares its length in two varint bytes.

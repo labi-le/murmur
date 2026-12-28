@@ -6,6 +6,7 @@
 //! between the two exists anywhere in the tree (checked `transport/tuic/*` and
 //! `transport/hysteria/*`), so `Masque::dial_quic` dials directly against `quinn`.
 
+use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
@@ -84,6 +85,10 @@ const EXIT_CHECK_ATTEMPTS: usize = 3;
 const EXIT_MISMATCH_BACKOFF: Duration = Duration::from_millis(750);
 const MAX_HTTP_CONNECT_HEAD: usize = 16 * 1024;
 const MASQUE_CID_LEN: usize = 20;
+const TUN_READ_BATCH: usize = 16;
+const MASQUE_DATAGRAM_BUFFER_SIZE: usize = 2 * 1024 * 1024;
+const MASQUE_MAX_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+const MASQUE_KEEP_ALIVE_PERIOD: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Default)]
 struct MasqueCidGenerator;
@@ -185,12 +190,20 @@ fn congestion_controller_factory(
     }
 }
 
-/// The closed-connection/closed-pipe check. `IpConn`'s methods return `anyhow::Error`, so the
-/// closest equivalent inspects the wrapped `io::Error` kind.
 fn is_closed_conn_error(err: &anyhow::Error) -> bool {
-    err.downcast_ref::<io::Error>().is_some_and(|e| {
-        matches!(e.kind(), io::ErrorKind::NotConnected | io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionAborted)
-    })
+    if err.chain().any(|cause| {
+        cause.downcast_ref::<masque_transport::connectip::CloseError>().is_some()
+            || cause.downcast_ref::<quinn::ConnectionError>().is_some()
+            || cause.downcast_ref::<io::Error>().is_some_and(|e| {
+                matches!(
+                    e.kind(),
+                    io::ErrorKind::NotConnected | io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionAborted
+                )
+            })
+    }) {
+        return true;
+    }
+    matches!(err.to_string().as_str(), "http3: datagram stream closed" | "io: read/write on closed pipe")
 }
 
 /// A sync closer restricted to the two concrete tunnel-establishment transports the start path
@@ -743,20 +756,6 @@ async fn send_grease_stream_probe(connection: &quinn::Connection) -> Result<()> 
     Ok(())
 }
 
-struct NeverBlockPoller;
-
-impl core::fmt::Debug for NeverBlockPoller {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("NeverBlockPoller").finish()
-    }
-}
-
-impl UdpPoller for NeverBlockPoller {
-    fn poll_writable(self: Pin<&mut Self>, _cx: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HelperStrategy {
     Socks5Udp,
@@ -1109,7 +1108,7 @@ struct H2BridgeUdpSocket {
     local_ipv4: Ipv4Addr,
     local_port: u16,
     inbound: Mutex<mpsc::Receiver<Vec<u8>>>,
-    outbound: mpsc::Sender<Vec<u8>>,
+    outbound: Mutex<PollSender<Vec<u8>>>,
     failed: Arc<AtomicBool>,
     cancel: CancellationToken,
     tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
@@ -1147,7 +1146,7 @@ impl H2BridgeUdpSocket {
             local_ipv4,
             local_port,
             inbound: Mutex::new(in_rx),
-            outbound: out_tx,
+            outbound: Mutex::new(PollSender::new(out_tx)),
             failed,
             cancel,
             tasks: Mutex::new(vec![reader, writer]),
@@ -1212,9 +1211,10 @@ async fn h2_reader_task(
         if src != remote_ip || src_port != remote_port || dst_port != local_port {
             continue;
         }
-        match tx.try_send(payload.to_vec()) {
-            Ok(()) | Err(mpsc::error::TrySendError::Full(_)) => {}
-            Err(mpsc::error::TrySendError::Closed(_)) => return,
+        let payload = payload.to_vec();
+        tokio::select! {
+            () = cancel.cancelled() => return,
+            result = tx.send(payload) => if result.is_err() { return; }
         }
     }
 }
@@ -1241,9 +1241,34 @@ async fn h2_writer_task(
     }
 }
 
+struct H2BridgePoller(Arc<H2BridgeUdpSocket>);
+
+impl core::fmt::Debug for H2BridgePoller {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("H2BridgePoller").finish_non_exhaustive()
+    }
+}
+
+impl UdpPoller for H2BridgePoller {
+    fn poll_writable(self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
+        if self.0.failed.load(Ordering::Acquire) || self.0.cancel.is_cancelled() {
+            return Poll::Ready(Err(io::Error::new(io::ErrorKind::NotConnected, "masque: http helper tunnel closed")));
+        }
+        let mut guard = self.0.outbound.lock();
+        match guard.poll_reserve(cx) {
+            Poll::Ready(Ok(())) => Poll::Ready(Ok(())),
+            Poll::Ready(Err(_)) => {
+                self.0.failed.store(true, Ordering::Release);
+                Poll::Ready(Err(io::Error::new(io::ErrorKind::NotConnected, "masque: http helper tunnel closed")))
+            }
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
 impl AsyncUdpSocket for H2BridgeUdpSocket {
     fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn UdpPoller>> {
-        Box::pin(NeverBlockPoller)
+        Box::pin(H2BridgePoller(self))
     }
 
     fn try_send(&self, transmit: &UdpTransmit<'_>) -> io::Result<()> {
@@ -1253,12 +1278,23 @@ impl AsyncUdpSocket for H2BridgeUdpSocket {
         let packet =
             build_ipv4_udp(self.local_ipv4, self.local_port, self.remote_ipv4, self.remote.port(), transmit.contents)
                 .map_err(io::Error::other)?;
-        match self.outbound.try_send(packet) {
-            Ok(()) | Err(mpsc::error::TrySendError::Full(_)) => Ok(()),
-            Err(mpsc::error::TrySendError::Closed(_)) => {
+        let mut guard = self.outbound.lock();
+        let waker = futures::task::noop_waker();
+        let mut cx = TaskContext::from_waker(&waker);
+        match guard.poll_reserve(&mut cx) {
+            Poll::Ready(Ok(())) => {
+                if matches!(guard.send_item(packet), Ok(())) {
+                    Ok(())
+                } else {
+                    self.failed.store(true, Ordering::Release);
+                    Err(io::Error::new(io::ErrorKind::NotConnected, "masque: http helper tunnel closed"))
+                }
+            }
+            Poll::Ready(Err(_)) => {
                 self.failed.store(true, Ordering::Release);
                 Err(io::Error::new(io::ErrorKind::NotConnected, "masque: http helper tunnel closed"))
             }
+            Poll::Pending => Err(io::Error::new(io::ErrorKind::WouldBlock, "masque: http helper send queue full")),
         }
     }
 
@@ -1319,33 +1355,20 @@ struct MasqueQuicConfig {
     keep_alive_period: Duration,
 }
 
-/// Serializes blocking TUN reads across tunnel generations and carries a packet read by a
-/// canceled generation to the next one.
 struct TunRead {
-    /// One permit: only the generation holding it may read the TUN device or touch `pending`.
     lock: tokio::sync::Semaphore,
-    /// A packet read by a generation whose `run_ctx` was canceled before it could write it.
-    pending: Mutex<Option<Vec<u8>>>,
+    pending: Mutex<VecDeque<Vec<u8>>>,
 }
 
 impl TunRead {
     fn new() -> Self {
-        Self { lock: tokio::sync::Semaphore::new(1), pending: Mutex::new(None) }
+        Self { lock: tokio::sync::Semaphore::new(1), pending: Mutex::new(VecDeque::new()) }
     }
 }
 
-enum TunPacket<'a> {
-    Buffered(&'a mut [u8]),
-    Pending(Vec<u8>),
-}
-
-impl TunPacket<'_> {
-    fn payload(&mut self) -> &mut [u8] {
-        match self {
-            Self::Buffered(buffer) => buffer,
-            Self::Pending(packet) => packet.as_mut_slice(),
-        }
-    }
+enum TunBatch<'a> {
+    Buffered(Vec<&'a mut [u8]>),
+    Pending(Vec<Vec<u8>>),
 }
 
 pub struct Masque {
@@ -1642,7 +1665,7 @@ impl Masque {
         let quic_config = MasqueQuicConfig {
             enable_datagrams: true,
             initial_packet_size: 1242,
-            keep_alive_period: Duration::from_secs(30),
+            keep_alive_period: MASQUE_KEEP_ALIVE_PERIOD,
         };
 
         let mtu = if option.mtu == 0 { 1280 } else { option.mtu.cast_unsigned() };
@@ -1759,12 +1782,15 @@ impl Masque {
         if self.quic_config.keep_alive_period > Duration::ZERO {
             transport.keep_alive_interval(Some(self.quic_config.keep_alive_period));
         }
+        if let Ok(idle_timeout) = MASQUE_MAX_IDLE_TIMEOUT.try_into() {
+            transport.max_idle_timeout(Some(idle_timeout));
+        }
         if self.quic_config.initial_packet_size >= 1200 {
             let _ = transport.initial_mtu(self.quic_config.initial_packet_size);
         }
         if self.quic_config.enable_datagrams {
-            transport.datagram_receive_buffer_size(Some(pool::UDP_BUFFER_SIZE));
-            transport.datagram_send_buffer_size(pool::UDP_BUFFER_SIZE);
+            transport.datagram_receive_buffer_size(Some(MASQUE_DATAGRAM_BUFFER_SIZE));
+            transport.datagram_send_buffer_size(MASQUE_DATAGRAM_BUFFER_SIZE);
         }
         transport
             .congestion_controller_factory(congestion_controller_factory(self.congestion_controller, self.option.cwnd));
@@ -2635,35 +2661,48 @@ impl Masque {
         name: String,
     ) {
         tokio::spawn(async move {
-            let mut bufs = vec![pool::get(pool::UDP_BUFFER_SIZE)];
-            let mut sizes = vec![0usize];
+            let batch = tun_device.batch_size().clamp(1, TUN_READ_BATCH);
+            let mut bufs: Vec<Vec<u8>> = (0..batch).map(|_| pool::get(pool::UDP_BUFFER_SIZE)).collect();
+            let mut sizes = vec![0usize; batch];
             while !run_ctx.is_cancelled() {
-                let mut packet = match Self::read_tun_packet(
-                    &tun_read,
-                    tun_device.as_ref(),
-                    &mut bufs,
-                    &mut sizes,
-                    &run_ctx,
-                )
-                .await
-                {
-                    Ok(Some(packet)) => packet,
-                    Ok(None) => break,
-                    Err(e) => {
-                        if !run_ctx.is_cancelled() {
-                            errorln!("[Masque]({name}) error reading from TUN device: {e}");
+                let (batch, permit) =
+                    match Self::read_tun_batch(&tun_read, tun_device.as_ref(), &mut bufs, &mut sizes, &run_ctx).await {
+                        Ok(Some(batch)) => batch,
+                        Ok(None) => break,
+                        Err(e) => {
+                            if !run_ctx.is_cancelled() {
+                                errorln!("[Masque]({name}) error reading from TUN device: {e}");
+                            }
+                            break;
                         }
-                        break;
+                    };
+                let mut owned_packets: Vec<Vec<u8>>;
+                let mut slices: Vec<&mut [u8]> = match batch {
+                    TunBatch::Buffered(slices) => slices,
+                    TunBatch::Pending(packets) => {
+                        owned_packets = packets;
+                        owned_packets.iter_mut().map(Vec::as_mut_slice).collect()
                     }
                 };
-                let write_result = ip_conn.write_packet(packet.payload()).await;
-                match write_result {
-                    Ok(Some(icmp)) if !icmp.is_empty() => {
-                        if let Err(e) = tun_device.write(&[icmp], 0) {
+                if run_ctx.is_cancelled() {
+                    let mut pending = tun_read.pending.lock();
+                    for packet in slices.iter().rev() {
+                        pending.push_front((*packet).to_vec());
+                    }
+                    drop(pending);
+                    drop(permit);
+                    break;
+                }
+                drop(permit);
+                match ip_conn.write_packets(&mut slices).await {
+                    Ok(icmps) => {
+                        let icmps: Vec<Vec<u8>> = icmps.into_iter().filter(|icmp| !icmp.is_empty()).collect();
+                        if !icmps.is_empty()
+                            && let Err(e) = tun_device.write(&icmps, 0)
+                        {
                             warnln!("[Masque]({name}) error writing ICMP to TUN device: {e}, continuing...");
                         }
                     }
-                    Ok(_) => {}
                     Err(e) => {
                         if is_closed_conn_error(&e) {
                             errorln!("[Masque]({name}) connection closed while writing to IP connection: {e}");
@@ -2673,60 +2712,84 @@ impl Masque {
                     }
                 }
             }
-            if let Some(buf) = bufs.pop() {
+            for buf in bufs {
                 let _ = pool::put(buf);
             }
             run_ctx.cancel();
         });
     }
 
-    /// Reads the next packet from the TUN device, or takes the packet a canceled generation
-    /// handed off. The read permit is held through the cancellation check and handoff, and
-    /// released before returning a packet so the caller can await `write_packet` without
-    /// blocking the next generation's reader.
-    ///
-    /// cancel-safe: a dropped wait on the semaphore leaves no packet consumed, and a packet read
-    /// after cancellation is stored back in `pending` before the permit is released.
-    async fn read_tun_packet<'a>(
-        tun_read: &TunRead,
+    async fn read_tun_batch<'a, 'b>(
+        tun_read: &'b TunRead,
         tun_device: &dyn IpStack,
         bufs: &'a mut [Vec<u8>],
         sizes: &mut [usize],
         run_ctx: &CancellationToken,
-    ) -> Result<Option<TunPacket<'a>>> {
+    ) -> Result<Option<(TunBatch<'a>, tokio::sync::SemaphorePermit<'b>)>> {
         let permit = tokio::select! {
             permit = tun_read.lock.acquire() => permit.map_err(|_e| anyhow!("TUN read lock closed"))?,
             () = run_ctx.cancelled() => return Ok(None),
         };
-        let pending = tun_read.pending.lock().take();
-        if let Some(packet) = pending {
-            if run_ctx.is_cancelled() {
-                *tun_read.pending.lock() = Some(packet);
-                return Ok(None);
+        let capacity = bufs.len().min(sizes.len());
+        if capacity == 0 {
+            return Err(anyhow!("TUN device has no receive buffer"));
+        }
+        {
+            let mut pending = tun_read.pending.lock();
+            if !pending.is_empty() {
+                if run_ctx.is_cancelled() {
+                    return Ok(None);
+                }
+                let count = pending.len().min(capacity);
+                let packets: Vec<Vec<u8>> = pending.drain(..count).collect();
+                if run_ctx.is_cancelled() {
+                    for packet in packets.into_iter().rev() {
+                        pending.push_front(packet);
+                    }
+                    return Ok(None);
+                }
+                drop(pending);
+                return Ok(Some((TunBatch::Pending(packets), permit)));
             }
-            drop(permit);
-            return Ok(Some(TunPacket::Pending(packet)));
         }
         if run_ctx.is_cancelled() {
             return Ok(None);
         }
-        let read_result = tun_device.read(bufs, sizes, 0);
-        read_result?;
-        let Some(size) = sizes.first().copied() else {
-            return Err(anyhow!("TUN device read returned no packet size"));
-        };
-        let Some(buffer) = bufs.first_mut() else {
-            return Err(anyhow!("TUN device read returned no receive buffer"));
-        };
-        let Some(payload) = buffer.get_mut(..size) else {
-            return Err(anyhow!("TUN device reported {size} bytes, more than the receive buffer holds"));
-        };
+        let count = tun_device.read(bufs, sizes, 0)?;
+        if count == 0 {
+            return Err(anyhow!("TUN device read returned no packets"));
+        }
+        if count > capacity {
+            return Err(anyhow!("TUN device read returned {count} packets for {capacity} buffers"));
+        }
+        for index in 0..count {
+            let size = *sizes.get(index).ok_or_else(|| anyhow!("TUN device read returned no packet size"))?;
+            let buffer = bufs.get(index).ok_or_else(|| anyhow!("TUN device read returned no receive buffer"))?;
+            if size > buffer.len() {
+                return Err(anyhow!("TUN device reported {size} bytes, more than the receive buffer holds"));
+            }
+        }
         if run_ctx.is_cancelled() {
-            *tun_read.pending.lock() = Some(payload.to_vec());
+            let mut pending = tun_read.pending.lock();
+            for index in (0..count).rev() {
+                let size = *sizes.get(index).ok_or_else(|| anyhow!("TUN device read returned no packet size"))?;
+                let buffer = bufs.get(index).ok_or_else(|| anyhow!("TUN device read returned no receive buffer"))?;
+                let payload = buffer
+                    .get(..size)
+                    .ok_or_else(|| anyhow!("TUN device reported {size} bytes, more than the receive buffer holds"))?;
+                pending.push_front(payload.to_vec());
+            }
+            drop(pending);
             return Ok(None);
         }
-        drop(permit);
-        Ok(Some(TunPacket::Buffered(payload)))
+        let mut slices = Vec::with_capacity(count);
+        for (buffer, &size) in bufs.iter_mut().zip(sizes.iter()).take(count) {
+            let payload = buffer
+                .get_mut(..size)
+                .ok_or_else(|| anyhow!("TUN device reported {size} bytes, more than the receive buffer holds"))?;
+            slices.push(payload);
+        }
+        Ok(Some((TunBatch::Buffered(slices), permit)))
     }
 
     async fn dial_context_l4(&self, ctx: &CancellationToken, metadata: &Metadata) -> Result<Box<dyn CConn>> {
@@ -2888,6 +2951,17 @@ mod tests {
     use super::*;
     use murmur_component_ca::keypair::{KeyPairType, new_random_tls_key_pair};
     use murmur_testsupport_probe::ensure_test_crypto_provider;
+
+    #[test]
+    fn closed_conn_error_recognizes_connectip_and_quinn_close_errors() {
+        use murmur_transport_masque::masque::connectip::CloseError;
+
+        assert!(is_closed_conn_error(&anyhow::Error::from(CloseError { remote: true })));
+        assert!(is_closed_conn_error(&anyhow::Error::from(CloseError { remote: false })));
+        assert!(is_closed_conn_error(&anyhow::Error::from(quinn::ConnectionError::LocallyClosed)));
+        assert!(is_closed_conn_error(&anyhow::Error::new(io::Error::new(io::ErrorKind::BrokenPipe, "closed"))));
+        assert!(!is_closed_conn_error(&anyhow!("transient error")));
+    }
 
     /// The controller is left untouched for an empty/unrecognized `congestion-controller`, which
     /// must stay a distinct variant from an explicit `"cubic"` rather than collapse into it.
@@ -3361,6 +3435,47 @@ mod tests {
         assert!(rx2.try_recv().is_err(), "canceled tunnel received the packet");
         assert_eq!(tun.max_active_reads(), 1);
         ctx3.cancel();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn canceled_tun_batch_is_handed_off_before_reader_permit_is_released() {
+        let tun = BlockingTun::new();
+        let _stop = StopFakeTunOnDrop(Arc::clone(&tun));
+        let device: Arc<dyn IpStack> = Arc::<BlockingTun>::clone(&tun);
+        let tun_read = Arc::new(TunRead::new());
+        let ctx1 = CancellationToken::new();
+        tun.send(&[9, 8, 7, 6]);
+
+        let mut bufs: Vec<Vec<u8>> = vec![vec![0u8; 64]];
+        let mut sizes = vec![0usize];
+        let (batch, permit) = Masque::read_tun_batch(&tun_read, device.as_ref(), &mut bufs, &mut sizes, &ctx1)
+            .await
+            .expect("read TUN batch")
+            .expect("TUN batch available");
+        assert_eq!(tun_read.lock.available_permits(), 0, "TUN reader permit was released before handoff");
+
+        ctx1.cancel();
+        let packet = match batch {
+            TunBatch::Buffered(slices) => slices[0].to_vec(),
+            TunBatch::Pending(_) => panic!("expected buffered batch"),
+        };
+        {
+            let mut pending = tun_read.pending.lock();
+            pending.push_front(packet.clone());
+        }
+        drop(permit);
+
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let conn: Arc<dyn IpConn> = Arc::new(RecordingIpConn { written: tx });
+        let ctx2 = CancellationToken::new();
+        Masque::spawn_tun_to_ip_task(Arc::clone(&device), conn, ctx2.clone(), Arc::clone(&tun_read), "test".to_owned());
+        let delivered = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+            .await
+            .expect("next TUN reader did not receive the pending packet")
+            .expect("next tunnel channel closed");
+        assert_eq!(delivered, packet);
+        assert_eq!(tun.read_calls.load(Ordering::SeqCst), 1, "next reader entered TUN read instead of taking pending");
+        ctx2.cancel();
     }
 
     fn test_key_material() -> (String, String) {

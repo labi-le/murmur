@@ -20,6 +20,12 @@ use murmur_std_compat::net::{Addr, Conn, PacketConn, UdpAddr};
 
 pub const L4_CONNECT_SNI: &str = "consumer-masque-proxy.cloudflareclient.com";
 
+/// H3 error code for a request stream cancelled by the client (RFC 9114 §8.1).
+const H3_REQUEST_CANCELLED: u32 = 0x10c;
+
+/// Size of the per-connection staging buffer for [`L4StreamConn`] reads.
+const READ_SCRATCH_LEN: usize = 16 * 1024;
+
 pub type MigrateQuicFn =
     Box<dyn FnOnce(CancellationToken) -> BoxFuture<'static, anyhow::Result<SocketAddr>> + Send + 'static>;
 
@@ -76,6 +82,20 @@ impl std::fmt::Debug for L4Client {
 }
 
 impl L4Client {
+    /// Resolves once either the caller's dial context or the client's run context is cancelled.
+    async fn dial_cancelled(ctx: &CancellationToken, run_ctx: &CancellationToken) {
+        tokio::select! {
+            () = ctx.cancelled() => {}
+            () = run_ctx.cancelled() => {}
+        }
+    }
+
+    /// Resets both directions of a request stream abandoned by a cancelled dial.
+    fn cancel_request_stream(stream: &mut h3::RequestStream) {
+        stream.cancel_write(H3_REQUEST_CANCELLED);
+        stream.cancel_read(H3_REQUEST_CANCELLED);
+    }
+
     pub fn new(run_ctx: CancellationToken, dial_fn: DialQuicFn) -> Self {
         Self {
             dial_fn,
@@ -156,6 +176,10 @@ impl L4Client {
             }
             Err(err) => {
                 drop(permit);
+                // A cancelled dial must not tear down the shared connection used by other streams.
+                if ctx.is_cancelled() {
+                    return Err(context_canceled());
+                }
                 let _ = self.close_conn(Some(client_conn)).await;
                 Err(anyhow::Error::new(MigrationFailed(err)))
             }
@@ -246,6 +270,10 @@ impl L4Client {
         let mut stream = match client_conn.open_request_stream(Some(&ctx)).await {
             Ok(stream) => stream,
             Err(err) => {
+                // Cancellation only affects this dial; keep the shared connection for other streams.
+                if ctx.is_cancelled() {
+                    return Err(err);
+                }
                 // Close the underlay connection if we failed to open a stream.
                 let _ = self.close_conn(Some(&client_conn)).await;
                 return Err(err);
@@ -259,8 +287,26 @@ impl L4Client {
             header: HeaderMap::new(),
             url: http::Uri::try_from(format!("https://{address}")).map_err(|err| anyhow!("{err}"))?,
         };
-        stream.send_request_header(&head).await?;
-        let response = stream.read_response().await?;
+        let send_result = tokio::select! {
+            biased;
+            () = Self::dial_cancelled(&ctx, &self.run_ctx) => None,
+            result = stream.send_request_header(&head) => Some(result),
+        };
+        let Some(send_result) = send_result else {
+            Self::cancel_request_stream(&mut stream);
+            return Err(context_canceled());
+        };
+        send_result?;
+        let response_result = tokio::select! {
+            biased;
+            () = Self::dial_cancelled(&ctx, &self.run_ctx) => None,
+            result = stream.read_response() => Some(result),
+        };
+        let Some(response_result) = response_result else {
+            Self::cancel_request_stream(&mut stream);
+            return Err(context_canceled());
+        };
+        let response = response_result?;
         if response.status_code < 200 || response.status_code > 299 {
             return Err(anyhow!("CONNECT rejected with status {}", response.status_code));
         }
@@ -272,6 +318,7 @@ impl L4Client {
             recv: Mutex::new(recv),
             client_conn,
             local_addr: *self.local_addr.lock(),
+            scratch: vec![0u8; READ_SCRATCH_LEN].into_boxed_slice(),
         }))
     }
 }
@@ -295,6 +342,7 @@ pub(crate) struct L4StreamConn {
     recv: Mutex<h3::StreamRecv>,
     client_conn: Arc<h3::ClientConn>,
     local_addr: Option<SocketAddr>,
+    scratch: Box<[u8]>,
 }
 
 impl L4StreamConn {
@@ -337,20 +385,22 @@ impl Conn for L4StreamConn {
 
 impl AsyncRead for L4StreamConn {
     fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
-        let this = self.get_mut();
-        // The framed read takes a plain slice, so one staging buffer copy is unavoidable here.
-        let mut scratch = [0u8; 16 * 1024];
+        let Self { recv, scratch, .. } = self.get_mut();
         let len = buf.remaining().min(scratch.len());
         if len == 0 {
             return Poll::Ready(Ok(()));
         }
-        let (stage, _rest) = scratch.split_at_mut(len);
-        let read = this.recv.lock().poll_read(cx, stage);
+        let Some(scratch_buf) = scratch.get_mut(..len) else {
+            return Poll::Ready(Ok(()));
+        };
+        let read = recv.lock().poll_read(cx, scratch_buf);
         match read {
             Poll::Ready(Ok(0)) => Poll::Ready(Ok(())),
             Poll::Ready(Ok(n)) => {
-                let (filled, _rest) = scratch.split_at(n);
-                buf.put_slice(filled);
+                let Some(bytes) = scratch.get(..n) else {
+                    return Poll::Ready(Err(io::Error::new(io::ErrorKind::InvalidData, "read exceeds scratch buffer")));
+                };
+                buf.put_slice(bytes);
                 Poll::Ready(Ok(()))
             }
             Poll::Ready(Err(err)) => Poll::Ready(Err(err)),

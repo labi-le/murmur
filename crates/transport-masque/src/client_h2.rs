@@ -430,7 +430,7 @@ pub(crate) async fn dial_h2(
     let (response_body, request_body) = tokio::io::split::<DuplexBox>(Box::new(TokioIo::new(upgraded)));
 
     let stream = H2DatagramStream {
-        request_body: tokio::sync::Mutex::new(Some(request_body)),
+        request_body: tokio::sync::Mutex::new(Some(RequestBody { stream: request_body, buf: Vec::new() })),
         response_body: tokio::sync::Mutex::new(Some(response_body)),
         cancel: req_cancel,
     };
@@ -455,9 +455,40 @@ async fn discard_capsule<R: AsyncRead + Unpin>(stream: &mut R, mut remaining: us
     Ok(())
 }
 
+struct RequestBody {
+    stream: WriteHalf<DuplexBox>,
+    buf: Vec<u8>,
+}
+
+fn append_datagram_capsule(buf: &mut Vec<u8>, data: &[u8]) {
+    quicvarint::append(buf, H2_DATAGRAM_CAPSULE_TYPE);
+    quicvarint::append(buf, data.len() as u64);
+    buf.extend_from_slice(data);
+}
+
+async fn read_quicvarint<R: AsyncRead + Unpin>(stream: &mut R) -> anyhow::Result<u64> {
+    let mut first = [0u8; 1];
+    stream.read_exact(&mut first).await?;
+    let first = first[0];
+    let length = 1usize << (first >> 6);
+    let mut value = u64::from(first & 0x3f);
+    let remaining = length - 1;
+    if remaining > 0 {
+        let mut tail = [0u8; 7];
+        let Some(tail_slice) = tail.get_mut(..remaining) else {
+            return Err(anyhow::anyhow!("quicvarint tail out of bounds"));
+        };
+        stream.read_exact(tail_slice).await?;
+        for &byte in tail_slice.iter() {
+            value = (value << 8) | u64::from(byte);
+        }
+    }
+    Ok(value)
+}
+
 /// A datagram stream whose two halves are the upgraded request and response bodies.
 pub(crate) struct H2DatagramStream {
-    request_body: tokio::sync::Mutex<Option<WriteHalf<DuplexBox>>>,
+    request_body: tokio::sync::Mutex<Option<RequestBody>>,
     response_body: tokio::sync::Mutex<Option<ReadHalf<DuplexBox>>>,
     cancel: CancellationToken,
 }
@@ -470,19 +501,26 @@ impl std::fmt::Debug for H2DatagramStream {
 
 impl H2DatagramStream {
     /// Receives one datagram; the context is unused in HTTP/2 mode.
+    // NOT cancel-safe: a dropped call has already consumed framing bytes from the stream, so a later read would start mid-frame; the arms that await it drop it only while the connection is being torn down.
+    pub(crate) async fn receive_datagram(&self, _ctx: Option<&CancellationToken>) -> anyhow::Result<Vec<u8>> {
+        tokio::select! {
+            () = self.cancel.cancelled() => Err(anyhow!("io: read/write on closed pipe")),
+            result = self.receive_datagram_inner() => result,
+        }
+    }
+
     #[expect(
         clippy::significant_drop_tightening,
         reason = "the read half is borrowed out of the locked slot for the whole capsule loop, so the guard spans every await"
     )]
-    // NOT cancel-safe: a dropped call has already consumed framing bytes from the stream, so a later read would start mid-frame; the arms that await it drop it only while the connection is being torn down.
-    pub(crate) async fn receive_datagram(&self, _ctx: Option<&CancellationToken>) -> anyhow::Result<Vec<u8>> {
+    async fn receive_datagram_inner(&self) -> anyhow::Result<Vec<u8>> {
         let mut response_body = self.response_body.lock().await;
         let Some(stream) = response_body.as_mut() else {
             return Err(anyhow!("io: read/write on closed pipe"));
         };
         loop {
-            let capsule_type = quicvarint::read(stream).await?;
-            let payload_len = quicvarint::read(stream).await?;
+            let capsule_type = read_quicvarint(stream).await?;
+            let payload_len = read_quicvarint(stream).await?;
             if payload_len > MAX_DATAGRAM_CAPSULE_LEN {
                 return Err(anyhow!("connect-ip: datagram capsule exceeds {MAX_DATAGRAM_CAPSULE_LEN} bytes"));
             }
@@ -498,37 +536,50 @@ impl H2DatagramStream {
         }
     }
 
+    pub(crate) async fn send_datagram(&self, data: &[u8]) -> anyhow::Result<()> {
+        self.send_frame(|buf| append_datagram_capsule(buf, data)).await
+    }
+
+    async fn send_frame(&self, fill: impl FnOnce(&mut Vec<u8>)) -> anyhow::Result<()> {
+        tokio::select! {
+            () = self.cancel.cancelled() => Err(anyhow!("io: read/write on closed pipe")),
+            result = self.send_frame_inner(fill) => result,
+        }
+    }
+
     #[expect(
         clippy::significant_drop_tightening,
-        reason = "the write half is borrowed out of the locked slot until the capsule has been written, so the guard spans the await"
+        reason = "the write half is borrowed out of the locked slot until the frame has been written, so the guard spans the await"
     )]
-    pub(crate) async fn send_datagram(&self, data: &[u8]) -> anyhow::Result<()> {
-        let mut frame: Vec<u8> = Vec::with_capacity(
-            quicvarint::len(H2_DATAGRAM_CAPSULE_TYPE) + quicvarint::len(data.len() as u64) + data.len(),
-        );
-        quicvarint::append(&mut frame, H2_DATAGRAM_CAPSULE_TYPE);
-        quicvarint::append(&mut frame, data.len() as u64);
-        frame.extend_from_slice(data);
-
+    async fn send_frame_inner(&self, fill: impl FnOnce(&mut Vec<u8>)) -> anyhow::Result<()> {
         let mut request_body = self.request_body.lock().await;
-        let Some(stream) = request_body.as_mut() else {
+        let Some(body) = request_body.as_mut() else {
             return Err(anyhow!("io: read/write on closed pipe"));
         };
-        stream.write_all(&frame).await.map_err(|err| anyhow!("connect-ip: failed to send datagram capsule: {err}"))
+        let RequestBody { stream, buf } = body;
+        buf.clear();
+        fill(buf);
+        if buf.is_empty() {
+            return Ok(());
+        }
+        stream
+            .write_all(buf.as_slice())
+            .await
+            .map_err(|err| anyhow!("connect-ip: failed to send datagram capsule: {err}"))
     }
 
     pub(crate) async fn close(&self) -> anyhow::Result<()> {
+        self.cancel.cancel();
         // Only the response body's close error is reported; the request body's is discarded.
         let _ = {
             let mut request_body = self.request_body.lock().await;
             match request_body.as_mut() {
-                Some(stream) => AsyncWriteExt::shutdown(stream).await,
+                Some(body) => AsyncWriteExt::shutdown(&mut body.stream).await,
                 None => Ok(()),
             }
         };
         // Dropping the read half ends the response body, which has nothing to report.
         let _ = self.response_body.lock().await.take();
-        self.cancel.cancel();
         Ok(())
     }
 }
@@ -548,6 +599,13 @@ impl std::fmt::Debug for H2IpConn {
 impl H2IpConn {
     fn close_err(&self) -> Option<CloseError> {
         *self.close_err.lock()
+    }
+
+    fn closed_error(&self) -> anyhow::Error {
+        match self.close_err() {
+            Some(close_err) => close_err.into(),
+            None => CloseError { remote: false }.into(),
+        }
     }
 
     fn handle_incoming_proxied_packet(data: &[u8]) -> anyhow::Result<()> {
@@ -605,18 +663,27 @@ impl H2IpConn {
 #[async_trait]
 impl IpConn for H2IpConn {
     async fn read_packet(&self) -> anyhow::Result<Vec<u8>> {
+        if self.close_chan.is_cancelled() {
+            return Err(self.closed_error());
+        }
         loop {
-            let data = match self.str.receive_datagram(None).await {
-                Ok(data) => data,
-                Err(err) => {
-                    // There are no errors that can be recovered in HTTP/2 mode, so closing lets
-                    // the outer read loop exit on the next iteration by returning a closed error.
-                    let _ = self.close().await;
-                    return match self.close_err() {
-                        Some(close_err) => Err(close_err.into()),
-                        None => Err(err),
-                    };
-                }
+            let data = tokio::select! {
+                () = self.close_chan.cancelled() => return Err(self.closed_error()),
+                result = self.str.receive_datagram(None) => match result {
+                    Ok(data) => data,
+                    Err(err) => {
+                        if self.close_chan.is_cancelled() {
+                            return Err(self.closed_error());
+                        }
+                        // There are no errors that can be recovered in HTTP/2 mode, so closing lets
+                        // the outer read loop exit on the next iteration by returning a closed error.
+                        let _ = self.close().await;
+                        return match self.close_err() {
+                            Some(close_err) => Err(close_err.into()),
+                            None => Err(err),
+                        };
+                    }
+                },
             };
             if let Err(err) = Self::handle_incoming_proxied_packet(&data) {
                 murmur_log::debugln!("dropping proxied packet: {err}");
@@ -627,6 +694,9 @@ impl IpConn for H2IpConn {
     }
 
     async fn write_packet(&self, b: &mut [u8]) -> anyhow::Result<Option<Vec<u8>>> {
+        if self.close_chan.is_cancelled() {
+            return Err(self.closed_error());
+        }
         let composed = match Self::compose_datagram(b) {
             Ok(composed) => composed,
             Err(err) => {
@@ -635,13 +705,54 @@ impl IpConn for H2IpConn {
             }
         };
         let data: &[u8] = if composed { &b[..] } else { &[] };
-        if let Err(err) = self.str.send_datagram(data).await {
+        let result = tokio::select! {
+            () = self.close_chan.cancelled() => return Err(self.closed_error()),
+            result = self.str.send_datagram(data) => result,
+        };
+        if let Err(err) = result {
+            if self.close_chan.is_cancelled() {
+                return Err(self.closed_error());
+            }
             return match self.close_err() {
                 Some(close_err) => Err(close_err.into()),
                 None => Err(err),
             };
         }
         Ok(None)
+    }
+
+    async fn write_packets(&self, packets: &mut [&mut [u8]]) -> anyhow::Result<Vec<Vec<u8>>> {
+        if self.close_chan.is_cancelled() {
+            return Err(self.closed_error());
+        }
+        let result = tokio::select! {
+            () = self.close_chan.cancelled() => return Err(self.closed_error()),
+            result = self.str.send_frame(move |buf| {
+                for packet in packets.iter_mut() {
+                    let packet: &mut [u8] = packet;
+                    match Self::compose_datagram(packet) {
+                        Ok(true) => append_datagram_capsule(buf, packet),
+                        Ok(false) => append_datagram_capsule(buf, &[]),
+                        Err(err) => {
+                            murmur_log::debugln!(
+                                "dropping proxied packet ({} bytes) that can't be proxied: {err}",
+                                packet.len()
+                            );
+                        }
+                    }
+                }
+            }) => result,
+        };
+        if let Err(err) = result {
+            if self.close_chan.is_cancelled() {
+                return Err(self.closed_error());
+            }
+            return match self.close_err() {
+                Some(close_err) => Err(close_err.into()),
+                None => Err(err),
+            };
+        }
+        Ok(Vec::new())
     }
 
     async fn close(&self) -> anyhow::Result<()> {
@@ -760,5 +871,118 @@ mod tests {
             .expect("the datagram arrives")
             .expect("the capsule after the skipped one is returned");
         assert_eq!(data, b"abc");
+    }
+
+    fn test_stream(request: Option<WriteHalf<DuplexBox>>, response: Option<ReadHalf<DuplexBox>>) -> H2DatagramStream {
+        H2DatagramStream {
+            request_body: tokio::sync::Mutex::new(request.map(|stream| RequestBody { stream, buf: Vec::new() })),
+            response_body: tokio::sync::Mutex::new(response),
+            cancel: CancellationToken::new(),
+        }
+    }
+
+    fn test_conn(stream: H2DatagramStream) -> H2IpConn {
+        H2IpConn { str: stream, close_chan: CancellationToken::new(), close_err: Mutex::new(None) }
+    }
+
+    fn ipv4_packet(ttl: u8) -> Vec<u8> {
+        let mut packet = vec![0u8; 24];
+        packet[0] = 0x45;
+        packet[2..4].copy_from_slice(&24u16.to_be_bytes());
+        packet[8] = ttl;
+        packet[9] = 17;
+        packet[12..16].copy_from_slice(&[192, 0, 2, 1]);
+        packet[16..20].copy_from_slice(&[192, 0, 2, 2]);
+        packet
+    }
+
+    #[tokio::test]
+    async fn close_interrupts_a_pending_datagram_read() {
+        let (response_body, _response_peer) = tokio::io::duplex(64);
+        let (response_half, _response_write) = tokio::io::split::<DuplexBox>(Box::new(response_body));
+        let (request_body, _request_peer) = tokio::io::duplex(64);
+        let (_request_read, request_half) = tokio::io::split::<DuplexBox>(Box::new(request_body));
+        let stream = Arc::new(test_stream(Some(request_half), Some(response_half)));
+
+        let reader_stream = Arc::clone(&stream);
+        let reader = tokio::spawn(async move { reader_stream.receive_datagram(None).await });
+        tokio::task::yield_now().await;
+
+        tokio::time::timeout(Duration::from_secs(5), stream.close())
+            .await
+            .expect("close must not wait on the parked read")
+            .expect("close succeeds");
+        let result = tokio::time::timeout(Duration::from_secs(5), reader)
+            .await
+            .expect("the parked read must wake on close")
+            .expect("reader task must not panic");
+        assert!(result.is_err(), "a closed stream must not return a datagram");
+    }
+
+    #[tokio::test]
+    async fn close_interrupts_a_blocked_datagram_write() {
+        let (request_body, _request_peer) = tokio::io::duplex(16);
+        let (_request_read, request_half) = tokio::io::split::<DuplexBox>(Box::new(request_body));
+        let (response_body, _response_peer) = tokio::io::duplex(16);
+        let (response_half, _response_write) = tokio::io::split::<DuplexBox>(Box::new(response_body));
+        let stream = Arc::new(test_stream(Some(request_half), Some(response_half)));
+
+        let sender_stream = Arc::clone(&stream);
+        let sender = tokio::spawn(async move { sender_stream.send_datagram(&[0u8; 64]).await });
+        tokio::task::yield_now().await;
+
+        tokio::time::timeout(Duration::from_secs(5), stream.close())
+            .await
+            .expect("close must not wait on the blocked write")
+            .expect("close succeeds");
+        let result = tokio::time::timeout(Duration::from_secs(5), sender)
+            .await
+            .expect("the blocked write must wake on close")
+            .expect("sender task must not panic");
+        assert!(result.is_err(), "a closed stream must not complete the send");
+    }
+
+    #[tokio::test]
+    async fn write_packets_sends_one_contiguous_frame_and_skips_expired_packets() {
+        let (request_body, mut peer) = tokio::io::duplex(256);
+        let (_request_read, request_half) = tokio::io::split::<DuplexBox>(Box::new(request_body));
+        let conn = test_conn(test_stream(Some(request_half), None));
+
+        let mut first = ipv4_packet(64);
+        let mut expired = ipv4_packet(1);
+        let mut second = ipv4_packet(10);
+        let mut batch = [first.as_mut_slice(), expired.as_mut_slice(), second.as_mut_slice()];
+        let replies = IpConn::write_packets(&conn, &mut batch).await.expect("batch write succeeds");
+        assert!(replies.is_empty(), "HTTP/2 datagrams produce no immediate replies");
+
+        let mut expected = Vec::new();
+        append_datagram_capsule(&mut expected, &first);
+        append_datagram_capsule(&mut expected, &second);
+        let mut received = vec![0u8; expected.len()];
+        tokio::time::timeout(Duration::from_secs(5), peer.read_exact(&mut received))
+            .await
+            .expect("the batched frame arrives")
+            .expect("the full frame is readable");
+        assert_eq!(received, expected);
+        assert_eq!(first[8], 63);
+        assert_eq!(second[8], 9);
+        assert_eq!(expired[8], 1, "an expired packet is dropped without mutation");
+    }
+
+    #[tokio::test]
+    async fn closed_conn_rejects_reads_and_writes() {
+        let conn = test_conn(test_stream(None, None));
+        IpConn::close(&conn).await.expect("close succeeds");
+
+        let read_err = IpConn::read_packet(&conn).await.expect_err("closed reads must fail");
+        assert!(read_err.to_string().contains("closed network connection"), "unexpected error: {read_err}");
+
+        let mut packet = ipv4_packet(64);
+        let write_err = IpConn::write_packet(&conn, &mut packet).await.expect_err("closed writes must fail");
+        assert!(write_err.to_string().contains("closed network connection"), "unexpected error: {write_err}");
+
+        let mut batch = [packet.as_mut_slice()];
+        let batch_err = IpConn::write_packets(&conn, &mut batch).await.expect_err("closed batch writes must fail");
+        assert!(batch_err.to_string().contains("closed network connection"), "unexpected error: {batch_err}");
     }
 }
