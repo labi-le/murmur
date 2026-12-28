@@ -258,11 +258,71 @@ pub(crate) fn find_process_name(network: &str, ip: Option<IpAddr>, src_port: i32
     Ok((uid, pp?))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct NetlinkMatch {
+    uid: u32,
+    inode: u32,
+    exact: bool,
+}
+
 pub(crate) fn resolve_socket_by_netlink(
     network: &str,
     ip: Option<IpAddr>,
     src_port: i32,
 ) -> anyhow::Result<(u32, u32)> {
+    let first = resolve_socket_by_netlink_family(network, ip, src_port);
+    let Some(retry_ip) = netlink_retry_target(ip, &first) else {
+        return first.map(|found| (found.uid, found.inode));
+    };
+    let second = resolve_socket_by_netlink_family(network, Some(retry_ip), src_port);
+    match (first, second) {
+        (Ok(first), Ok(second)) => {
+            let chosen = prefer_netlink_match(first, second);
+            Ok((chosen.uid, chosen.inode))
+        }
+        (Ok(first), Err(_)) => Ok((first.uid, first.inode)),
+        (Err(_), Ok(second)) => Ok((second.uid, second.inode)),
+        (Err(_), Err(err)) => Err(err),
+    }
+}
+
+/// INET_DIAG only dumps sockets of the requested family. A dual-stack `AF_INET6` socket can send
+/// IPv4 packets under its mapped address, and a mapped IPv4 source can belong to a plain
+/// `AF_INET` socket, so a lookup that has no exact match retries once in the other family when
+/// the address converts.
+fn netlink_retry_target(ip: Option<IpAddr>, result: &anyhow::Result<NetlinkMatch>) -> Option<IpAddr> {
+    match result {
+        Ok(found) if found.exact => None,
+        Ok(_) => alternate_netlink_ip(ip),
+        Err(err) if is_not_found(err) => alternate_netlink_ip(ip),
+        Err(_) => None,
+    }
+}
+
+fn alternate_netlink_ip(ip: Option<IpAddr>) -> Option<IpAddr> {
+    match ip? {
+        IpAddr::V4(v4) => Some(IpAddr::V6(v4.to_ipv6_mapped())),
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4),
+    }
+}
+
+fn is_not_found(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<ProcessError>() == Some(&ProcessError::NotFound)
+}
+
+/// Exact `IP+port` wins; otherwise keep a non-zero-UID port match, mirroring the `/proc/net`
+/// fallback for TUN mode where `metadata.src_ip` is the gateway or fake-ip address.
+fn prefer_netlink_match(first: NetlinkMatch, second: NetlinkMatch) -> NetlinkMatch {
+    if !first.exact && second.exact {
+        return second;
+    }
+    if !first.exact && !second.exact && first.uid == 0 && second.uid != 0 {
+        return second;
+    }
+    first
+}
+
+fn resolve_socket_by_netlink_family(network: &str, ip: Option<IpAddr>, src_port: i32) -> anyhow::Result<NetlinkMatch> {
     let mut request = InetDiagRequest {
         family: 0,
         protocol: 0,
@@ -306,53 +366,63 @@ pub(crate) fn resolve_socket_by_netlink(
     let mut conn = NetlinkConn::dial()?;
     let messages = conn.execute(SOCK_DIAG_BY_FAMILY, NLM_F_REQUEST | NLM_F_DUMP, &request.to_bytes())?;
 
-    let mut uid = 0;
-    let mut inode = 0;
-    let mut err = Some(ProcessError::NotFound);
+    let mut fallback = None;
     for msg in &messages {
         if msg.len() < INET_DIAG_RESPONSE_SIZE {
             continue;
         }
 
         let response = InetDiagResponse::from_bytes(msg);
-
-        // always set to allow fallback when check fails
-        uid = response.uid;
-        inode = response.inode;
-        err = None;
-
-        // check src port
-        if u16::from_be_bytes(response.src_port) != port_u16(src_port) {
+        if !netlink_response_port_matches(&response, src_port) {
             continue;
         }
-
-        // check src IP
-        let src = match response.family {
-            AF_INET => {
-                let octets = response.src.get(..4).and_then(|b| <[u8; 4]>::try_from(b).ok());
-                octets.map(Ipv4Addr::from).map(IpAddr::V4)
-            }
-            AF_INET6 => Some(IpAddr::V6(Ipv6Addr::from(response.src))),
-            _ => None,
-        };
-        let Some(src) = src else { continue };
-        if Some(unmap(src)) != ip.map(unmap) {
+        if netlink_response_ip_matches(&response, ip) {
+            return Ok(NetlinkMatch { uid: response.uid, inode: response.inode, exact: true });
+        }
+        if response.inode == 0 {
             continue;
         }
-
-        // this is the one we want
-        break;
+        let candidate = NetlinkMatch { uid: response.uid, inode: response.inode, exact: false };
+        if fallback.is_none_or(|best: NetlinkMatch| best.uid == 0 && candidate.uid != 0) {
+            fallback = Some(candidate);
+        }
     }
 
-    match err {
-        Some(err) => Err(err.into()),
-        None => Ok((uid, inode)),
+    match fallback {
+        Some(found) => Ok(found),
+        None => Err(ProcessError::NotFound.into()),
     }
 }
 
-pub(crate) fn resolve_process_name_by_proc_search(inode: u32, uid: u32) -> anyhow::Result<String> {
-    let files = read_dir_sorted(Path::new("/proc"))?;
+fn netlink_response_port_matches(response: &InetDiagResponse, src_port: i32) -> bool {
+    u16::from_be_bytes(response.src_port) == port_u16(src_port)
+}
 
+fn netlink_response_ip_matches(response: &InetDiagResponse, ip: Option<IpAddr>) -> bool {
+    let src = match response.family {
+        AF_INET => {
+            let octets = response.src.get(..4).and_then(|b| <[u8; 4]>::try_from(b).ok());
+            octets.map(Ipv4Addr::from).map(IpAddr::V4)
+        }
+        AF_INET6 => Some(IpAddr::V6(Ipv6Addr::from(response.src))),
+        _ => None,
+    };
+    let Some(src) = src else { return false };
+    Some(unmap(src)) == ip.map(unmap)
+}
+
+pub(crate) fn resolve_process_name_by_proc_search(inode: u32, uid: u32) -> anyhow::Result<String> {
+    let proc_root = Path::new("/proc");
+    let files = read_dir_sorted(proc_root)?;
+    resolve_process_name_from_entries(proc_root, &files, inode, uid)
+}
+
+fn resolve_process_name_from_entries(
+    proc_root: &Path,
+    files: &[fs::DirEntry],
+    inode: u32,
+    uid: u32,
+) -> anyhow::Result<String> {
     let socket = format!("socket:[{inode}]").into_bytes();
 
     for f in files {
@@ -360,12 +430,12 @@ pub(crate) fn resolve_process_name_by_proc_search(inode: u32, uid: u32) -> anyho
             continue;
         }
 
-        let info = f.metadata()?;
+        let Ok(info) = f.metadata() else { continue };
         if info.uid() != uid {
             continue;
         }
 
-        let process_path = Path::new("/proc").join(f.file_name());
+        let process_path = proc_root.join(f.file_name());
         let fd_path = process_path.join("fd");
 
         let Ok(fds) = read_dir_sorted(&fd_path) else { continue };
@@ -707,4 +777,199 @@ fn base_name(path: &[u8]) -> String {
     let head = path.get(..end).unwrap_or_default();
     let start = head.iter().rposition(|b| *b == b'/').map_or(0, |i| i + 1);
     String::from_utf8_lossy(path.get(start..end).unwrap_or_default()).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    struct TempDir(std::path::PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir().join(format!("murmur-process-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_process_that_vanishes_during_the_proc_scan_is_skipped() {
+        let temp = TempDir::new("vanished-skipped");
+        let root = temp.path();
+        let vanished = root.join("100");
+        let matching = root.join("200");
+        fs::create_dir_all(&vanished).unwrap();
+        fs::create_dir_all(matching.join("fd")).unwrap();
+        symlink("socket:[4242]", matching.join("fd/3")).unwrap();
+        symlink("/usr/bin/survivor", matching.join("exe")).unwrap();
+
+        let uid = fs::metadata(&matching).unwrap().uid();
+        let files = read_dir_sorted(root).unwrap();
+        fs::remove_dir_all(&vanished).unwrap();
+
+        let name = resolve_process_name_from_entries(root, &files, 4242, uid).unwrap();
+        assert_eq!(name, "/usr/bin/survivor");
+    }
+
+    #[test]
+    fn a_proc_scan_that_only_meets_vanished_processes_reports_not_found() {
+        let temp = TempDir::new("vanished-only");
+        let root = temp.path();
+        let vanished = root.join("100");
+        fs::create_dir_all(&vanished).unwrap();
+        let uid = fs::metadata(&vanished).unwrap().uid();
+
+        let files = read_dir_sorted(root).unwrap();
+        fs::remove_dir_all(&vanished).unwrap();
+
+        let err = resolve_process_name_from_entries(root, &files, 4242, uid).unwrap_err();
+        assert_eq!(err.to_string(), format!("process of uid({uid}),inode(4242) not found"));
+    }
+
+    #[test]
+    fn ipv4_lookup_falls_back_to_an_af_inet6_dual_stack_socket() {
+        let socket = std::net::UdpSocket::bind("[::ffff:127.0.0.1]:0").unwrap();
+        let port = socket.local_addr().unwrap().port();
+        let socket_meta = fs::metadata(format!("/proc/self/fd/{}", socket.as_raw_fd())).unwrap();
+        let inode = u32::try_from(socket_meta.ino()).unwrap();
+
+        let (uid, found_inode) =
+            resolve_socket_by_netlink(crate::process::UDP, Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), i32::from(port))
+                .unwrap();
+
+        assert_eq!(found_inode, inode);
+        assert_eq!(uid, socket_meta.uid());
+    }
+
+    #[test]
+    fn a_mapped_ipv4_source_finds_an_af_inet_socket() {
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = socket.local_addr().unwrap().port();
+        let socket_meta = fs::metadata(format!("/proc/self/fd/{}", socket.as_raw_fd())).unwrap();
+        let inode = u32::try_from(socket_meta.ino()).unwrap();
+
+        let (uid, found_inode) = resolve_socket_by_netlink(
+            crate::process::UDP,
+            Some(IpAddr::V6(Ipv4Addr::LOCALHOST.to_ipv6_mapped())),
+            i32::from(port),
+        )
+        .unwrap();
+
+        assert_eq!(found_inode, inode);
+        assert_eq!(uid, socket_meta.uid());
+    }
+
+    #[test]
+    fn a_wildcard_socket_matches_by_port_when_the_source_ip_differs() {
+        let socket = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+        let port = socket.local_addr().unwrap().port();
+        let socket_meta = fs::metadata(format!("/proc/self/fd/{}", socket.as_raw_fd())).unwrap();
+        let inode = u32::try_from(socket_meta.ino()).unwrap();
+
+        let (uid, found_inode) = resolve_socket_by_netlink(
+            crate::process::UDP,
+            Some(IpAddr::V4(Ipv4Addr::new(203, 0, 113, 5))),
+            i32::from(port),
+        )
+        .unwrap();
+
+        assert_eq!(found_inode, inode);
+        assert_eq!(uid, socket_meta.uid());
+    }
+
+    #[test]
+    fn an_unmatched_ipv4_socket_does_not_hide_the_dual_stack_socket() {
+        let (decoy, socket, port) = (0..32)
+            .find_map(|_| {
+                let v4 = std::net::UdpSocket::bind("127.0.0.1:0").ok()?;
+                let port = v4.local_addr().ok()?.port();
+                let v6 = std::net::UdpSocket::bind(format!("[::ffff:127.0.0.2]:{port}")).ok()?;
+                Some((v4, v6, port))
+            })
+            .expect("bind an IPv4 decoy and a dual-stack socket on one port");
+        let socket_meta = fs::metadata(format!("/proc/self/fd/{}", socket.as_raw_fd())).unwrap();
+        let inode = u32::try_from(socket_meta.ino()).unwrap();
+
+        let (uid, found_inode) = resolve_socket_by_netlink(
+            crate::process::UDP,
+            Some(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2))),
+            i32::from(port),
+        )
+        .unwrap();
+
+        assert_eq!(found_inode, inode);
+        assert_eq!(uid, socket_meta.uid());
+        assert_ne!(decoy.local_addr().unwrap().port(), 0);
+    }
+
+    #[test]
+    fn netlink_response_matching_checks_port_and_ip() {
+        let mut v4_src = [0u8; 16];
+        v4_src[..4].copy_from_slice(&Ipv4Addr::LOCALHOST.octets());
+        let response = InetDiagResponse {
+            family: AF_INET,
+            src_port: 1234u16.to_be_bytes(),
+            src: v4_src,
+            ..InetDiagResponse::default()
+        };
+        let ip = Some(IpAddr::V4(Ipv4Addr::LOCALHOST));
+
+        assert!(netlink_response_port_matches(&response, 1234));
+        assert!(netlink_response_ip_matches(&response, ip));
+        assert!(!netlink_response_port_matches(&response, 1235));
+        assert!(!netlink_response_ip_matches(&response, Some(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2)))));
+
+        let mapped =
+            InetDiagResponse { family: AF_INET6, src: Ipv4Addr::LOCALHOST.to_ipv6_mapped().octets(), ..response };
+        assert!(netlink_response_ip_matches(&mapped, ip));
+
+        let unknown = InetDiagResponse { family: 0, ..response };
+        assert!(!netlink_response_ip_matches(&unknown, ip));
+    }
+
+    #[test]
+    fn netlink_retry_targets_the_alternate_family_only_after_no_exact_match() {
+        let not_found: anyhow::Result<NetlinkMatch> = Err(ProcessError::NotFound.into());
+        let invalid: anyhow::Result<NetlinkMatch> = Err(ProcessError::InvalidNetwork.into());
+        let exact: anyhow::Result<NetlinkMatch> = Ok(NetlinkMatch { uid: 1000, inode: 1, exact: true });
+        let by_port: anyhow::Result<NetlinkMatch> = Ok(NetlinkMatch { uid: 1000, inode: 2, exact: false });
+        let v4 = Some(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        let mapped_v4 = Some(IpAddr::V6(Ipv4Addr::LOCALHOST.to_ipv6_mapped()));
+        let v6 = Some(IpAddr::V6(Ipv6Addr::LOCALHOST));
+
+        assert_eq!(netlink_retry_target(v4, &not_found), mapped_v4);
+        assert_eq!(netlink_retry_target(v4, &by_port), mapped_v4);
+        assert_eq!(netlink_retry_target(mapped_v4, &not_found), v4);
+        assert_eq!(netlink_retry_target(v4, &exact), None);
+        assert_eq!(netlink_retry_target(v4, &invalid), None);
+        assert_eq!(netlink_retry_target(v6, &not_found), None);
+        assert_eq!(netlink_retry_target(None, &not_found), None);
+    }
+
+    #[test]
+    fn netlink_match_prefers_exact_then_nonzero_uid() {
+        let by_port_zero = NetlinkMatch { uid: 0, inode: 1, exact: false };
+        let by_port_owned = NetlinkMatch { uid: 1000, inode: 2, exact: false };
+        let exact = NetlinkMatch { uid: 0, inode: 3, exact: true };
+
+        assert_eq!(prefer_netlink_match(by_port_zero, exact), exact);
+        assert_eq!(prefer_netlink_match(by_port_zero, by_port_owned), by_port_owned);
+        assert_eq!(prefer_netlink_match(by_port_owned, exact), exact);
+        assert_eq!(prefer_netlink_match(by_port_owned, by_port_zero), by_port_owned);
+    }
 }
