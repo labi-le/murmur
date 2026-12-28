@@ -64,7 +64,6 @@ pub struct Tuic {
 
     quic_config: Arc<QuicConfig>,
     tls_config: Arc<tls_c::Config>,
-    #[allow(dead_code, reason = "ECHOpts is parsed into echConfig and never read back")]
     ech_config: Option<Arc<EchConfig>>,
 }
 
@@ -423,9 +422,13 @@ impl Tuic {
         let p_dialer: Arc<dyn TuicPacketDialer> = Arc::new(RealPacketDialer {
             dialer: self.base.dialer.clone().ok_or_else(|| anyhow!("tuic {addr}: no dialer configured"))?,
         });
+        let mut tls_config = self.tls_config.as_ref().clone();
+        if let Some(ech) = &self.ech_config {
+            ech.client_handle(ctx.clone(), &mut tls_config).await?;
+        }
         let tls = Arc::new(ClientTls {
-            config: Arc::new(tls_c::client_rustls_config(&self.tls_config)?),
-            server_name: quic_server_name(&self.tls_config.server_name, remote),
+            config: Arc::new(tls_c::client_rustls_config(&tls_config)?),
+            server_name: quic_server_name(&tls_config.server_name, remote),
         });
         // `dial_quic` takes the resolved peer separately from the address its dialer is handed, so
         // every DNS answer this session is built on comes from the one lookup above.
@@ -693,5 +696,74 @@ mod tests {
         assert_eq!(&buf[..], PAYLOAD, "the tunnel carries the payload back");
         assert_eq!(&*echoed.lock(), PAYLOAD, "the server received the payload");
         assert_eq!(requested.lock().as_deref(), Some("example.com:80"), "the server saw the requested address");
+    }
+
+    fn tuic_adapter_with_ech(ech: EchConfig) -> Tuic {
+        let mut adapter = Arc::try_unwrap(
+            Tuic::new(TuicOption {
+                name: "tuic-ech".to_owned(),
+                server: "127.0.0.1".to_owned(),
+                port: 1,
+                skip_cert_verify: true,
+                ..Default::default()
+            })
+            .expect("build the outbound"),
+        )
+        .ok()
+        .expect("the adapter has no other strong owner in the test");
+        adapter.ech_config = Some(Arc::new(ech));
+        adapter
+    }
+
+    /// A configured ECH handle must run on every dial and its error must fail the dial instead of
+    /// silently dialing without ECH.
+    #[tokio::test]
+    async fn dial_applies_the_configured_ech_handle() {
+        let called = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen_name = Arc::new(parking_lot::Mutex::new(String::new()));
+        let called_flag = Arc::clone(&called);
+        let name_slot = Arc::clone(&seen_name);
+        let adapter = tuic_adapter_with_ech(EchConfig {
+            get_encrypted_client_hello_config_list: Arc::new(move |_ctx, server_name| {
+                called_flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                *name_slot.lock() = server_name;
+                Box::pin(async { Err(anyhow!("ech handle refused the dial")) })
+            }),
+        });
+
+        let ctx = CancellationToken::new();
+        let err = tokio::time::timeout(Duration::from_secs(2), adapter.dial(&ctx))
+            .await
+            .expect("the ech failure ends the dial")
+            .err()
+            .expect("the ech failure fails the dial");
+
+        assert!(called.load(std::sync::atomic::Ordering::SeqCst), "dial must invoke the configured ECH handle");
+        assert_eq!(*seen_name.lock(), "127.0.0.1", "the handle resolves against the configured server name");
+        assert!(err.to_string().contains("ech handle refused the dial"), "{err}");
+        assert!(
+            adapter.tls_config.encrypted_client_hello_config_list.is_empty(),
+            "the shared TLS config must stay unmodified"
+        );
+    }
+
+    /// A resolved ECH config list must reach rustls; when it cannot be applied the dial fails
+    /// instead of silently continuing without ECH.
+    #[tokio::test]
+    async fn dial_rejects_a_resolved_ech_config_that_rustls_cannot_apply() {
+        let adapter = tuic_adapter_with_ech(EchConfig {
+            get_encrypted_client_hello_config_list: Arc::new(|_ctx, _server_name| {
+                Box::pin(async { Ok(vec![0, 1, 2]) })
+            }),
+        });
+
+        let ctx = CancellationToken::new();
+        let err = tokio::time::timeout(Duration::from_secs(2), adapter.dial(&ctx))
+            .await
+            .expect("the invalid ECH config ends the dial")
+            .err()
+            .expect("the invalid ECH config fails the dial");
+
+        assert!(err.to_string().contains("invalid encrypted client hello config list"), "{err}");
     }
 }
