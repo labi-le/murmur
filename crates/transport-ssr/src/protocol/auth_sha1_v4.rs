@@ -260,7 +260,7 @@ fn adler32_checksum(data: &[u8]) -> u32 {
 mod tests {
     use bytes::BytesMut;
 
-    use super::super::protocol::{Protocol as _, get_head_size};
+    use super::super::protocol::get_head_size;
     use super::*;
     use crate::tools::random::XorShift128Plus;
 

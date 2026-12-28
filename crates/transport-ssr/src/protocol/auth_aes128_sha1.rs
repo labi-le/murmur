@@ -401,7 +401,6 @@ mod tests {
     use bytes::BytesMut;
 
     use super::super::base::{AuthData, UserData};
-    use super::super::protocol::Protocol as _;
     use super::*;
     use crate::tools::crypto::{hmac_md5, hmac_sha1, md5_sum, sha1_sum};
 

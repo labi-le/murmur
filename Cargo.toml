@@ -154,12 +154,10 @@ pbkdf2 = "0.13.0"
 poly1305 = "0.9.1"
 portable-atomic = { version = "1.15.0", features = ["fallback"] }
 prost = "0.14.4"
-proptest = "1.9"
 psl = "2"
 quinn = "0.11.12"
 quinn-proto = "0.11.19"
 rand = "0.9"
-reed-solomon-erasure = "6.0.0"
 regex = "1.13.1"
 rsa = { version = "0.10", features = ["pkcs1v15"] }
 ring = "0.17.14"

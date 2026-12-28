@@ -17,7 +17,6 @@ async-trait.workspace = true
 bytes.workspace = true
 chrono.workspace = true
 futures.workspace = true
-h3.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true

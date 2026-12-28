@@ -527,7 +527,6 @@ mod tests {
     use bytes::BytesMut;
 
     use super::super::base::{AuthData, UserData};
-    use super::super::protocol::Protocol as _;
     use super::*;
     use crate::tools::random::XorShift128Plus;
 

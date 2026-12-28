@@ -39,7 +39,6 @@ murmur-common = { path = "../common" }
 murmur-common-net = { path = "../common-net" }
 murmur-common-pool = { path = "../common-pool" }
 murmur-component-trie = { path = "../component-trie" }
-murmur-constant-features = { path = "../constant-features" }
 murmur-std-compat = { path = "../std-compat" }
 murmur-log = { path = "../log" }
 
