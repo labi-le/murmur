@@ -355,12 +355,52 @@ impl PathUrl {
     }
 }
 
+/// Strips an RFC 6874 IPv6 zone identifier from a bracketed literal host, which `url::Url`
+/// rejects. Returns the sanitized URL and the decoded bracketed host (with its port) so the
+/// caller can keep reporting the original host.
+fn strip_ipv6_zone(raw: &str) -> Option<(String, String)> {
+    let scheme_end = raw.find("://")? + 3;
+    let rest = raw.get(scheme_end..)?;
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = rest.get(..authority_end)?;
+    let host_start = authority.rfind('@').map_or(0, |at| at + 1);
+    let host_port = authority.get(host_start..)?;
+    let bracketed = host_port.strip_prefix('[')?;
+    let close = bracketed.find(']')?;
+    let host = bracketed.get(..close)?;
+    let zone_marker = host.find('%')?;
+    let (address, zone) = host.split_at(zone_marker);
+    let zone = zone.strip_prefix("%25")?;
+    let decoded_address = unescape(address, Encoding::Host).ok()?;
+    let decoded_zone = unescape(zone, Encoding::Path).ok()?;
+    if decoded_zone.is_empty()
+        || !decoded_zone.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~'))
+    {
+        return None;
+    }
+    let decoded_host = format!("{decoded_address}%{decoded_zone}");
+
+    let host_abs = scheme_end + host_start + 1;
+    let zone_abs = host_abs + zone_marker;
+    let close_abs = host_abs + close;
+    let suffix = host_port.get(close + 2..)?;
+
+    let mut sanitized = String::with_capacity(raw.len());
+    sanitized.push_str(raw.get(..zone_abs)?);
+    sanitized.push_str(raw.get(close_abs..)?);
+    Some((sanitized, format!("[{decoded_host}]{suffix}")))
+}
+
 impl Url {
     pub(crate) fn parse(raw: &str) -> Option<Self> {
         if raw.bytes().any(|c| c < 0x20 || c == 0x7f) {
             return None;
         }
-        let url = StdUrl::parse(raw).ok()?;
+        let (sanitized, host_override) = match strip_ipv6_zone(raw) {
+            Some((sanitized, host)) => (Some(sanitized), Some(host)),
+            None => (None, None),
+        };
+        let url = StdUrl::parse(sanitized.as_deref().unwrap_or(raw)).ok()?;
         unescape(url.path(), Encoding::Path).ok()?;
         unescape(url.username(), Encoding::UserPassword).ok()?;
         if let Some(password) = url.password() {
@@ -372,7 +412,7 @@ impl Url {
         if let Some(host) = url.host_str() {
             unescape(host, Encoding::Host).ok()?;
         }
-        Some(Self { parsed: url, raw: raw.to_owned(), host_override: None })
+        Some(Self { parsed: url, raw: raw.to_owned(), host_override })
     }
 
     /// the `Host` field assignment.
@@ -390,6 +430,10 @@ impl Url {
             Some(fragment) => unescape(fragment, Encoding::Fragment).unwrap_or_default(),
             None => String::new(),
         }
+    }
+
+    pub(crate) fn path(&self) -> String {
+        self.parsed.path().to_owned()
     }
 
     pub(crate) fn user_username(&self) -> String {
