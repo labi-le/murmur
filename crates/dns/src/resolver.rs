@@ -491,6 +491,9 @@ impl Resolver {
     }
 
     pub fn reset_connection(&self) {
+        // Forget in-flight singleflight calls around the client resets so a post-reset query
+        // starts a fresh lookup instead of joining a call bound to the old connections.
+        self.group.reset();
         for c in &self.main {
             c.reset_connection();
         }
@@ -502,6 +505,7 @@ impl Resolver {
         if let Some(dr) = &self.default_resolver {
             dr.reset_connection();
         }
+        self.group.reset();
     }
 }
 
@@ -905,9 +909,12 @@ pub static PARSE_NAME_SERVER: OnceLock<Box<dyn Fn(&[String]) -> Result<Vec<NameS
 mod tests {
     use std::collections::HashMap;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
 
     use hickory_proto::op::{Message, MessageType, OpCode};
     use hickory_proto::rr::RecordType;
+    use tokio::sync::Notify;
     use tokio_util::sync::CancellationToken;
 
     use murmur_constant::matcher::{DomainMatcher, IpMatcher};
@@ -1151,6 +1158,63 @@ mod tests {
         assert_eq!(addresses(&with_proxy.resolver.main), ["rcode://success"]);
         assert_eq!(addresses(&with_proxy.proxy_resolver.unwrap().main), ["rcode://refused"]);
         assert_eq!(addresses(&with_proxy.direct_resolver.unwrap().main), ["rcode://name_error"]);
+    }
+
+    struct BlockingClient {
+        calls: AtomicUsize,
+        first_call_started: Notify,
+        release_first: Notify,
+    }
+
+    #[async_trait::async_trait]
+    impl DnsClient for BlockingClient {
+        async fn exchange_context(&self, _ctx: &CancellationToken, m: &Message) -> anyhow::Result<Message> {
+            if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                self.first_call_started.notify_one();
+                self.release_first.notified().await;
+            }
+            let mut reply = Message::new(m.metadata.id, MessageType::Response, OpCode::Query);
+            reply.metadata.response_code = hickory_proto::op::ResponseCode::NoError;
+            Ok(reply)
+        }
+
+        fn address(&self) -> String {
+            "blocking://".to_owned()
+        }
+
+        fn reset_connection(&self) {}
+    }
+
+    #[tokio::test]
+    async fn reset_connection_starts_a_fresh_lookup_instead_of_joining_the_blocked_singleflight_call() {
+        let client = Arc::new(BlockingClient {
+            calls: AtomicUsize::new(0),
+            first_call_started: Notify::new(),
+            release_first: Notify::new(),
+        });
+        let client_dyn: Arc<dyn DnsClient> = client.clone();
+        let resolver = Resolver::from_client(client_dyn);
+        let query = msg_for("example.com");
+
+        let first = {
+            let resolver = resolver.clone();
+            let query = query.clone();
+            tokio::spawn(async move { resolver.exchange_context(&CancellationToken::new(), &query).await })
+        };
+        tokio::time::timeout(Duration::from_secs(5), client.first_call_started.notified())
+            .await
+            .expect("the first query reaches the client");
+
+        resolver.reset_connection();
+
+        tokio::time::timeout(Duration::from_millis(500), resolver.exchange_context(&CancellationToken::new(), &query))
+            .await
+            .expect("the post-reset query starts a fresh lookup instead of joining the blocked call")
+            .expect("the fresh lookup succeeds");
+        assert_eq!(client.calls.load(Ordering::SeqCst), 2, "the post-reset query reached the client");
+
+        client.release_first.notify_one();
+        let _ = first.await;
     }
 
     #[test]
