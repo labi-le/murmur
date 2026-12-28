@@ -50,7 +50,14 @@ jobs:
       PR_NUMBER: ${{ github.event.pull_request.number }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@v3
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Merge the Dependabot PR
+        if: ${{ !(steps.metadata.outputs.package-ecosystem == 'cargo' && contains(steps.metadata.outputs.update-type, 'semver-major')) }}
         run: |
           set -euo pipefail
           for attempt in 1 2 3 4 5 6; do
