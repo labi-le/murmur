@@ -1742,7 +1742,7 @@ dependencies = [
  "geiserx_ts_runtime",
  "geiserx_ts_tka",
  "ipnet",
- "rand 0.10.5",
+ "rand",
  "secrecy",
  "serde",
  "serde_json",
@@ -1840,7 +1840,7 @@ dependencies = [
  "lazy_static",
  "libc",
  "pin-project-lite",
- "rand 0.10.5",
+ "rand",
  "ring",
  "rustls-pemfile",
  "ruzstd",
@@ -2055,7 +2055,7 @@ dependencies = [
  "geiserx_ts_transport",
  "if-addrs",
  "libc",
- "rand 0.10.5",
+ "rand",
  "socket2",
  "thiserror 2.0.27",
  "tokio",
@@ -2243,7 +2243,7 @@ dependencies = [
  "kameo",
  "kameo_actors",
  "libc",
- "rand 0.10.5",
+ "rand",
  "smallvec",
  "thiserror 2.0.27",
  "tokio",
@@ -2309,7 +2309,7 @@ dependencies = [
  "geiserx_ts_time",
  "hkdf 0.12.4",
  "itertools 0.14.0",
- "rand 0.10.5",
+ "rand",
  "tracing",
  "x25519-dalek 3.0.0",
  "zerocopy",
@@ -2362,18 +2362,6 @@ dependencies = [
 
 [[package]]
 name = "getrandom"
-version = "0.3.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "899def5c37c4fd7b2664648c28120ecec138e4d395b459e5ca34f9cce2dd77fd"
-dependencies = [
- "cfg-if",
- "libc",
- "r-efi 5.3.0",
- "wasip2",
-]
-
-[[package]]
-name = "getrandom"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
@@ -2381,7 +2369,7 @@ dependencies = [
  "cfg-if",
  "js-sys",
  "libc",
- "r-efi 7.2.0",
+ "r-efi",
  "rand_core 0.10.1",
  "wasm-bindgen",
 ]
@@ -2589,7 +2577,7 @@ dependencies = [
  "ipnet",
  "jni",
  "once_cell",
- "rand 0.10.5",
+ "rand",
  "ring",
  "thiserror 2.0.27",
  "tinyvec",
@@ -3607,7 +3595,7 @@ dependencies = [
  "parking_lot",
  "portable-atomic",
  "quinn",
- "rand 0.9.5",
+ "rand",
  "russh",
  "rustls",
  "serde",
@@ -3694,7 +3682,7 @@ dependencies = [
  "murmur-std-compat",
  "parking_lot",
  "portable-atomic",
- "rand 0.9.5",
+ "rand",
  "regex",
  "rustix",
  "serde",
@@ -3731,7 +3719,7 @@ dependencies = [
  "base64 0.22.1",
  "murmur-common",
  "murmur-log",
- "rand 0.9.5",
+ "rand",
  "serde",
  "serde_json",
  "url",
@@ -3792,7 +3780,7 @@ dependencies = [
  "anyhow",
  "murmur-common-pool",
  "murmur-std-compat",
- "rand 0.9.5",
+ "rand",
  "tokio",
 ]
 
@@ -3825,7 +3813,7 @@ dependencies = [
  "murmur-testsupport-probe",
  "parking_lot",
  "portable-atomic",
- "rand 0.9.5",
+ "rand",
  "rustix",
  "sha2 0.11.3",
  "socket2",
@@ -3859,7 +3847,7 @@ dependencies = [
  "notify",
  "p256",
  "parking_lot",
- "rand 0.9.5",
+ "rand",
  "rsa",
  "rustls",
  "rustls-native-certs",
@@ -3881,7 +3869,7 @@ dependencies = [
  "murmur-component",
  "murmur-constant",
  "murmur-std-compat",
- "rand 0.9.5",
+ "rand",
  "tokio",
  "tokio-util",
  "url",
@@ -3926,7 +3914,7 @@ dependencies = [
  "murmur-component-ech",
  "murmur-transport-sudoku",
  "murmur-transport-vless",
- "rand 0.9.5",
+ "rand",
  "uuid",
  "x25519-dalek 3.0.0",
 ]
@@ -4141,7 +4129,7 @@ dependencies = [
  "murmur-log",
  "murmur-std-compat",
  "parking_lot",
- "rand 0.9.5",
+ "rand",
  "rustls",
  "rustls-native-certs",
  "sha2 0.11.3",
@@ -4208,7 +4196,7 @@ dependencies = [
  "murmur-common-net",
  "murmur-log",
  "portable-atomic",
- "rand 0.9.5",
+ "rand",
  "smoltcp",
  "subtle",
  "tokio",
@@ -4351,7 +4339,7 @@ dependencies = [
  "parking_lot",
  "portable-atomic",
  "prost",
- "rand 0.9.5",
+ "rand",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -4434,7 +4422,7 @@ dependencies = [
  "murmur-common-net",
  "p256",
  "parking_lot",
- "rand 0.9.5",
+ "rand",
  "rustls",
  "sha2 0.11.3",
  "socket2",
@@ -4459,7 +4447,7 @@ dependencies = [
  "parking_lot",
  "pbkdf2",
  "portable-atomic",
- "rand 0.9.5",
+ "rand",
  "reed-solomon-turbo",
  "sha1",
  "socket2",
@@ -4538,7 +4526,7 @@ dependencies = [
  "portable-atomic",
  "prost",
  "quinn",
- "rand 0.9.5",
+ "rand",
  "regex",
  "rustix",
  "serde",
@@ -4662,7 +4650,7 @@ dependencies = [
  "murmur-transport",
  "pbkdf2",
  "prost",
- "rand 0.9.5",
+ "rand",
  "sha2 0.11.3",
  "thiserror 2.0.27",
  "tokio",
@@ -4686,7 +4674,7 @@ dependencies = [
  "murmur-sing",
  "parking_lot",
  "portable-atomic",
- "rand 0.9.5",
+ "rand",
  "tokio",
  "tokio-util",
 ]
@@ -4721,7 +4709,7 @@ dependencies = [
  "murmur-log",
  "murmur-ntp",
  "murmur-std-compat",
- "rand 0.9.5",
+ "rand",
  "sha2 0.11.3",
  "socket2",
  "tokio",
@@ -4746,7 +4734,7 @@ dependencies = [
  "murmur-std-compat",
  "p256",
  "parking_lot",
- "rand 0.9.5",
+ "rand",
  "rsa",
  "rustls",
  "sha2 0.11.3",
@@ -4835,7 +4823,7 @@ dependencies = [
  "murmur-yamux",
  "parking_lot",
  "portable-atomic",
- "rand 0.9.5",
+ "rand",
  "socket2",
  "tokio",
  "tokio-util",
@@ -4886,7 +4874,7 @@ dependencies = [
  "murmur-component-tls",
  "murmur-constant",
  "murmur-ntp",
- "rand 0.9.5",
+ "rand",
  "tokio",
  "tokio-util",
 ]
@@ -4959,7 +4947,7 @@ dependencies = [
  "murmur-transport-vmess",
  "parking_lot",
  "portable-atomic",
- "rand 0.9.5",
+ "rand",
  "sha2 0.11.3",
  "thiserror 2.0.27",
  "tokio",
@@ -4989,7 +4977,7 @@ dependencies = [
  "portable-atomic",
  "quinn",
  "quinn-proto",
- "rand 0.9.5",
+ "rand",
  "regex",
  "rustix",
  "rustls",
@@ -5021,7 +5009,7 @@ dependencies = [
  "murmur-testsupport-probe",
  "parking_lot",
  "quinn",
- "rand 0.9.5",
+ "rand",
  "rustls",
  "thiserror 2.0.27",
  "tokio",
@@ -5064,7 +5052,7 @@ dependencies = [
  "murmur-std-compat",
  "parking_lot",
  "pbkdf2",
- "rand 0.9.5",
+ "rand",
  "serde",
  "sha1",
  "socket2",
@@ -5098,7 +5086,7 @@ dependencies = [
  "p521",
  "parking_lot",
  "quinn",
- "rand 0.9.5",
+ "rand",
  "rustls",
  "thiserror 2.0.27",
  "tokio",
@@ -5132,7 +5120,7 @@ dependencies = [
  "murmur-transport-mkcp",
  "parking_lot",
  "portable-atomic",
- "rand 0.9.5",
+ "rand",
  "thiserror 2.0.27",
  "tokio",
  "tokio-util",
@@ -5151,7 +5139,7 @@ dependencies = [
  "murmur-common-net",
  "murmur-std-compat",
  "parking_lot",
- "rand 0.9.5",
+ "rand",
  "sha2 0.11.3",
  "tokio",
  "tokio-util",
@@ -5186,7 +5174,7 @@ dependencies = [
  "murmur-testsupport-probe",
  "parking_lot",
  "portable-atomic",
- "rand 0.9.5",
+ "rand",
  "rustls",
  "sha1",
  "sha2 0.11.3",
@@ -5223,7 +5211,7 @@ dependencies = [
  "parking_lot",
  "quinn",
  "quinn-proto",
- "rand 0.9.5",
+ "rand",
  "ring",
  "rustls",
  "sha2 0.11.3",
@@ -5257,7 +5245,7 @@ dependencies = [
  "murmur-std-compat",
  "parking_lot",
  "poly1305 0.9.1",
- "rand 0.9.5",
+ "rand",
  "sha1",
  "sha2 0.11.3",
  "subtle",
@@ -5283,7 +5271,7 @@ dependencies = [
  "murmur-log",
  "murmur-std-compat",
  "parking_lot",
- "rand 0.9.5",
+ "rand",
  "sha1",
  "sha2 0.11.3",
  "subtle",
@@ -5305,7 +5293,7 @@ dependencies = [
  "murmur-ntp",
  "murmur-std-compat",
  "parking_lot",
- "rand 0.9.5",
+ "rand",
  "socket2",
  "tokio",
  "url",
@@ -5331,7 +5319,7 @@ dependencies = [
  "murmur-transport",
  "murmur-transport-shadowsocks",
  "parking_lot",
- "rand 0.9.5",
+ "rand",
  "tokio",
  "tokio-util",
 ]
@@ -5357,7 +5345,7 @@ dependencies = [
  "murmur-std-compat",
  "murmur-transport-shadowsocks",
  "parking_lot",
- "rand 0.9.5",
+ "rand",
  "sha1",
  "subtle",
  "thiserror 2.0.27",
@@ -5398,7 +5386,7 @@ dependencies = [
  "murmur-ws",
  "parking_lot",
  "portable-atomic",
- "rand 0.9.5",
+ "rand",
  "sha1",
  "sha2 0.11.3",
  "socket2",
@@ -5433,7 +5421,7 @@ dependencies = [
  "murmur-component-tls",
  "murmur-std-compat",
  "parking_lot",
- "rand 0.9.5",
+ "rand",
  "sha2 0.11.3",
  "tokio",
  "tokio-util",
@@ -5504,7 +5492,7 @@ dependencies = [
  "parking_lot",
  "portable-atomic",
  "quinn",
- "rand 0.9.5",
+ "rand",
  "rustls",
  "subtle",
  "thiserror 2.0.27",
@@ -5549,7 +5537,7 @@ dependencies = [
  "murmur-std-compat",
  "parking_lot",
  "prost",
- "rand 0.9.5",
+ "rand",
  "serde",
  "serde_json",
  "socket2",
@@ -5599,7 +5587,7 @@ dependencies = [
  "murmur-transport-tlsmirror",
  "murmur-ws",
  "parking_lot",
- "rand 0.9.5",
+ "rand",
  "sha2 0.11.3",
  "sha3 0.11.0",
  "socket2",
@@ -5636,7 +5624,7 @@ dependencies = [
  "parking_lot",
  "portable-atomic",
  "quinn",
- "rand 0.9.5",
+ "rand",
  "thiserror 2.0.27",
  "tokio",
  "tokio-util",
@@ -5681,7 +5669,7 @@ dependencies = [
 name = "murmur-ws"
 version = "1.19.15"
 dependencies = [
- "rand 0.9.5",
+ "rand",
  "thiserror 2.0.27",
  "tokio",
 ]
@@ -5707,7 +5695,7 @@ dependencies = [
  "ipnet",
  "lz4_flex",
  "poly1305 0.9.1",
- "rand 0.9.5",
+ "rand",
  "sha2 0.11.3",
  "thiserror 2.0.27",
  "tokio",
@@ -5818,7 +5806,7 @@ checksum = "93e7820bc0a80a0238e650327316f929ba18d5be054b647490a3a6a339f3e7c0"
 dependencies = [
  "num-integer",
  "num-traits",
- "rand 0.10.5",
+ "rand",
  "rand_core 0.10.1",
 ]
 
@@ -5979,7 +5967,7 @@ dependencies = [
  "delegate",
  "futures",
  "log",
- "rand 0.10.5",
+ "rand",
  "sha2 0.11.3",
  "thiserror 2.0.27",
  "tokio",
@@ -6252,15 +6240,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ppv-lite86"
-version = "0.2.21"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "85eae3c4ed2f50dcfe72643da4befc30deadb458a9b590d720cde2f2b1e97da9"
-dependencies = [
- "zerocopy",
-]
-
-[[package]]
 name = "primefield"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6388,7 +6367,7 @@ dependencies = [
  "fastbloom",
  "getrandom 0.4.4",
  "lru-slab",
- "rand 0.10.5",
+ "rand",
  "rand_pcg",
  "ring",
  "rustc-hash 2.1.5",
@@ -6427,25 +6406,9 @@ dependencies = [
 
 [[package]]
 name = "r-efi"
-version = "5.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "69cdb34c158ceb288df11e18b4bd39de994f6657d83847bdffdbd7f346754b0f"
-
-[[package]]
-name = "r-efi"
 version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
-
-[[package]]
-name = "rand"
-version = "0.9.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b9ef1d0d795eb7d84685bca4f72f3649f064e6641543d3a8c415898726a57b41"
-dependencies = [
- "rand_chacha",
- "rand_core 0.9.5",
-]
 
 [[package]]
 name = "rand"
@@ -6459,31 +6422,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "rand_chacha"
-version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d3022b5f1df60f26e1ffddd6c66e8aa15de382ae63b3a0c1bfc0e4d3e3f325cb"
-dependencies = [
- "ppv-lite86",
- "rand_core 0.9.5",
-]
-
-[[package]]
 name = "rand_core"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c"
 dependencies = [
  "getrandom 0.2.17",
-]
-
-[[package]]
-name = "rand_core"
-version = "0.9.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "76afc826de14238e6e8c374ddcc1fa19e374fd8dd986b0d2af0d02377261d83c"
-dependencies = [
- "getrandom 0.3.4",
 ]
 
 [[package]]
@@ -6692,7 +6636,7 @@ dependencies = [
  "pkcs5",
  "pkcs8 0.11.0",
  "polyval 0.7.3",
- "rand 0.10.5",
+ "rand",
  "rand_core 0.10.1",
  "rsa",
  "russh-cryptovec",
@@ -7894,15 +7838,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
 
 [[package]]
-name = "wasip2"
-version = "1.0.4+wasi-0.2.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b67efb37e106e55ce722a510d6b5f9c17f083e5fc79afc2badeb12cc313d9487"
-dependencies = [
- "wit-bindgen",
-]
-
-[[package]]
 name = "wasm-bindgen"
 version = "0.2.131"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8260,7 +8195,7 @@ dependencies = [
  "bytes",
  "futures",
  "libc",
- "rand 0.10.5",
+ "rand",
  "rustix",
  "rustix-linux-procfs",
  "thiserror 2.0.27",
@@ -8702,12 +8637,6 @@ name = "windows_x86_64_msvc"
 version = "0.53.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6bbff5f0aada427a1e5a6da5f1f98158182f26556f345ac9e04d36d0ebed650"
-
-[[package]]
-name = "wit-bindgen"
-version = "0.57.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "wit-component"
