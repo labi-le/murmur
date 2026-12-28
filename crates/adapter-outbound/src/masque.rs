@@ -27,7 +27,7 @@ use quinn::{AsyncUdpSocket, UdpPoller};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::sync::mpsc;
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, PollSender};
 use url::Url;
 
 use crate::base::{Base, BaseOption, BasicOption, ProxyAdapter, new_conn, new_packet_conn};
@@ -35,7 +35,7 @@ use crate::util::ip_stack::{IpStack, IpStackNetDialer, IpStackOption, new_ip_sta
 use crate::util::{resolve_ip_with_resolver, resolve_udp_addr};
 use murmur_common::atomic::type_::{Bool, new_bool};
 use murmur_common::contextutils::after_func;
-use murmur_common_net::io::{OldConnAsStream, StreamAsOldConn};
+use murmur_common_net::io::{Datagram, OldConnAsStream, StreamAsOldConn};
 use murmur_common_pool as pool;
 use murmur_component::dialer::bind::join_host_port;
 use murmur_component::dialer::control::bind_quic_client_socket;
@@ -936,6 +936,172 @@ impl AsyncUdpSocket for Socks5UdpSocket {
     }
 }
 
+/// A `quinn::AsyncUdpSocket` over the dialer's UDP `Datagram`, so a MASQUE h3
+/// handshake can travel through `dialer-proxy` (for example a DE VLESS node)
+/// instead of binding a direct socket on the router.
+struct ProxyDatagramSocket {
+    local_addr: SocketAddr,
+    send: Mutex<PollSender<(Vec<u8>, SocketAddr)>>,
+    recv: Mutex<mpsc::Receiver<(Vec<u8>, SocketAddr)>>,
+    datagram: Arc<dyn Datagram>,
+    cancel: CancellationToken,
+    tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
+}
+
+impl core::fmt::Debug for ProxyDatagramSocket {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ProxyDatagramSocket").field("local_addr", &self.local_addr).finish_non_exhaustive()
+    }
+}
+
+impl ProxyDatagramSocket {
+    fn new(datagram: Box<dyn Datagram>, local_addr: SocketAddr) -> Arc<Self> {
+        let datagram: Arc<dyn Datagram> = Arc::from(datagram);
+        let cancel = CancellationToken::new();
+        let (recv_tx, recv_rx) = mpsc::channel::<(Vec<u8>, SocketAddr)>(1024);
+        let (send_tx, mut send_rx) = mpsc::channel::<(Vec<u8>, SocketAddr)>(1024);
+
+        let recv_conn = Arc::clone(&datagram);
+        let recv_cancel = cancel.clone();
+        let recv_task = tokio::spawn(async move {
+            let mut buf = vec![0u8; 65535];
+            loop {
+                tokio::select! {
+                    () = recv_cancel.cancelled() => break,
+                    result = recv_conn.recv_from(&mut buf) => match result {
+                        Ok((n, addr)) => {
+                            let Some(payload) = buf.get(..n) else { continue };
+                            if recv_tx.send((payload.to_vec(), addr)).await.is_err() {
+                                break;
+                            }
+                        }
+                        Err(err) => {
+                            debugln!("masque: dialer-proxy udp receive failed: {err}");
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+
+        let send_conn = Arc::clone(&datagram);
+        let send_cancel = cancel.clone();
+        let send_task = tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    () = send_cancel.cancelled() => break,
+                    item = send_rx.recv() => {
+                        let Some((data, addr)) = item else { break };
+                        if let Err(err) = send_conn.send_to(&data, addr).await {
+                            debugln!("masque: dialer-proxy udp send failed: {err}");
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+
+        Arc::new(Self {
+            local_addr,
+            send: Mutex::new(PollSender::new(send_tx)),
+            recv: Mutex::new(recv_rx),
+            datagram,
+            cancel,
+            tasks: Mutex::new(vec![recv_task, send_task]),
+        })
+    }
+
+    fn shutdown(&self) {
+        self.cancel.cancel();
+        let _ = self.datagram.close();
+    }
+}
+
+impl Drop for ProxyDatagramSocket {
+    fn drop(&mut self) {
+        self.shutdown();
+        let tasks = {
+            let mut tasks = self.tasks.lock();
+            tasks.drain(..).collect::<Vec<_>>()
+        };
+        for task in tasks {
+            task.abort();
+        }
+    }
+}
+
+impl AsyncUdpSocket for ProxyDatagramSocket {
+    fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn UdpPoller>> {
+        Box::pin(ProxyDatagramPoller(self))
+    }
+
+    fn try_send(&self, transmit: &UdpTransmit<'_>) -> io::Result<()> {
+        if self.cancel.is_cancelled() {
+            return Err(io::Error::new(io::ErrorKind::NotConnected, "packet conn closed"));
+        }
+        let mut guard = self.send.lock();
+        let waker = futures::task::noop_waker();
+        let mut cx = TaskContext::from_waker(&waker);
+        match guard.poll_reserve(&mut cx) {
+            Poll::Ready(Ok(())) => guard
+                .send_item((transmit.contents.to_vec(), transmit.destination))
+                .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "packet conn closed")),
+            Poll::Ready(Err(_)) => Err(io::Error::new(io::ErrorKind::BrokenPipe, "packet conn closed")),
+            Poll::Pending => Err(io::Error::new(io::ErrorKind::WouldBlock, "send buffer full")),
+        }
+    }
+
+    fn poll_recv(
+        &self,
+        cx: &mut TaskContext<'_>,
+        bufs: &mut [io::IoSliceMut<'_>],
+        meta: &mut [RecvMeta],
+    ) -> Poll<io::Result<usize>> {
+        if self.cancel.is_cancelled() {
+            return Poll::Ready(Err(io::Error::new(io::ErrorKind::NotConnected, "packet conn closed")));
+        }
+        let mut rx = self.recv.lock();
+        match rx.poll_recv(cx) {
+            Poll::Ready(Some((data, addr))) => {
+                let (Some(buf), Some(meta_slot)) = (bufs.first_mut(), meta.first_mut()) else {
+                    return Poll::Ready(Err(io::Error::new(io::ErrorKind::InvalidInput, "no receive buffer")));
+                };
+                let len = data.len().min(buf.len());
+                let (Some(src), Some(dst)) = (data.get(..len), buf.get_mut(..len)) else {
+                    return Poll::Ready(Err(io::Error::new(io::ErrorKind::InvalidInput, "datagram is too short")));
+                };
+                dst.copy_from_slice(src);
+                *meta_slot = RecvMeta { addr, len, stride: len, ecn: None, dst_ip: None };
+                Poll::Ready(Ok(1))
+            }
+            Poll::Ready(None) => Poll::Ready(Err(io::Error::new(io::ErrorKind::BrokenPipe, "packet conn closed"))),
+            Poll::Pending => Poll::Pending,
+        }
+    }
+
+    fn local_addr(&self) -> io::Result<SocketAddr> {
+        Ok(self.local_addr)
+    }
+}
+
+struct ProxyDatagramPoller(Arc<ProxyDatagramSocket>);
+
+impl core::fmt::Debug for ProxyDatagramPoller {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ProxyDatagramPoller").finish_non_exhaustive()
+    }
+}
+
+impl UdpPoller for ProxyDatagramPoller {
+    fn poll_writable(self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
+        if self.0.cancel.is_cancelled() {
+            return Poll::Ready(Err(io::Error::new(io::ErrorKind::NotConnected, "packet conn closed")));
+        }
+        let mut guard = self.0.send.lock();
+        guard.poll_reserve(cx).map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "packet conn closed"))
+    }
+}
+
 struct H2BridgeUdpSocket {
     local_addr: SocketAddr,
     remote: SocketAddr,
@@ -1626,10 +1792,22 @@ impl Masque {
             IpAddr::V4(_) => SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0),
             IpAddr::V6(_) => SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0),
         };
-        let socket = bind_quic_client_socket(bind_addr)
-            .map_err(|e| anyhow!("masque: failed to bind quic endpoint socket: {e}"))?;
-        let mut endpoint = quinn::Endpoint::new(masque_endpoint_config(), None, socket, runtime)
-            .map_err(|e| anyhow!("masque: failed to create quic endpoint: {e}"))?;
+        let mut endpoint = if self.option.basic.dialer_proxy.is_empty() {
+            let socket = bind_quic_client_socket(bind_addr)
+                .map_err(|e| anyhow!("masque: failed to bind quic endpoint socket: {e}"))?;
+            quinn::Endpoint::new(masque_endpoint_config(), None, socket, runtime)
+                .map_err(|e| anyhow!("masque: failed to create quic endpoint: {e}"))?
+        } else {
+            let dialer = self.base.dialer.as_ref().ok_or_else(|| anyhow!("masque: dialer-proxy dialer is missing"))?;
+            let datagram = dialer
+                .listen_packet(ctx, "udp", "", Some(remote))
+                .await
+                .map_err(|e| anyhow!("masque: dialer-proxy udp bind failed: {e}"))?;
+            let local_addr = datagram.local_addr().ok().filter(|addr| !addr.ip().is_unspecified()).unwrap_or(bind_addr);
+            let socket = ProxyDatagramSocket::new(datagram, local_addr);
+            quinn::Endpoint::new_with_abstract_socket(masque_endpoint_config(), None, socket, runtime)
+                .map_err(|e| anyhow!("masque: failed to create quic endpoint: {e}"))?
+        };
         endpoint.set_default_client_config(client_config);
 
         let server_name = self.tls_config.server_name.to_str().into_owned();
