@@ -1,7 +1,6 @@
 name: Test
 
-# Pinned to rustc 1.97.1 like the repo's gate toolchain (`nix develop .`, MSRV 1.97),
-# not to stable; see RUST_GUIDELINES §12.
+# Tracks the latest stable Rust, matching the Dependabot CI workflow; MSRV is 1.97.
 #
 # Runs the workspace suite against an explicit commit, tag or branch, so a revision
 # that no longer sits at a branch head can still be proven.
@@ -37,7 +36,6 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: 1.97.1
           components: clippy
       - uses: Swatinem/rust-cache@v2
       # The one -A exception in CI (RUST_GUIDELINES §12): Apple ld reports
@@ -66,7 +64,6 @@ jobs:
           ref: ${{ inputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: 1.97.1
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:

@@ -24,7 +24,6 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: 1.97.1
           components: clippy
 
       - uses: Swatinem/rust-cache@v2
@@ -33,3 +32,31 @@ jobs:
         env:
           CARGO_BUILD_WARNINGS: deny
         run: cargo check --workspace --all-targets --all-features --locked
+
+  dependabot-merge:
+    name: DependabotMerge
+    needs: check
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Merge the Dependabot PR
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6; do
+            if gh pr merge --merge --delete-branch --match-head-commit "$HEAD_SHA" "$PR_NUMBER"; then
+              exit 0
+            fi
+            sleep $((attempt * 5))
+          done
+          exit 1
