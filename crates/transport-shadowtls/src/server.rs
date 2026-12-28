@@ -1348,9 +1348,9 @@ mod tests {
     impl AsyncRead for ReadStartedConn {
         fn poll_read(
             self: Pin<&mut Self>,
-            cx: &mut std::task::Context<'_>,
+            cx: &mut Context<'_>,
             buf: &mut ReadBuf<'_>,
-        ) -> std::task::Poll<io::Result<()>> {
+        ) -> Poll<io::Result<()>> {
             let this = self.get_mut();
             let _ = this.started.try_send(());
             Pin::new(this.conn.as_mut()).poll_read(cx, buf)
@@ -1360,17 +1360,17 @@ mod tests {
     impl AsyncWrite for ReadStartedConn {
         fn poll_write(
             self: Pin<&mut Self>,
-            cx: &mut std::task::Context<'_>,
+            cx: &mut Context<'_>,
             buf: &[u8],
-        ) -> std::task::Poll<io::Result<usize>> {
+        ) -> Poll<io::Result<usize>> {
             Pin::new(self.get_mut().conn.as_mut()).poll_write(cx, buf)
         }
 
-        fn poll_flush(self: Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<io::Result<()>> {
+        fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
             Pin::new(self.get_mut().conn.as_mut()).poll_flush(cx)
         }
 
-        fn poll_shutdown(self: Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<io::Result<()>> {
+        fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
             Pin::new(self.get_mut().conn.as_mut()).poll_shutdown(cx)
         }
     }

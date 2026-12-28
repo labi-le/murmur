@@ -34,14 +34,14 @@ x25519-dalek.workspace = true
 # except `profiling`: nothing here installs a profiler, and it enables
 # `wasmtime-jit-debug/perf_jitdump`, whose `JitDumpFile::get_time_stamp` adds an `i64` `tv_sec`
 # to an `i32` `tv_nsec` and so does not compile for 32-bit musl targets.
-wasmtime = { version = "49.0.5", default-features = false, features = [
+wasmtime = { version = "51.0.2", default-features = false, features = [
     "anyhow", "async", "backtrace", "gc", "gc-copying", "gc-drc", "gc-null", "wat",
     "parallel-compilation", "cranelift", "pooling-allocator", "demangle",
     "addr2line", "coredump", "debug-builtins", "runtime", "component-model",
     "component-model-async", "threads", "stack-switching", "std", "debug",
     "compile-time-builtins", "wit-parser",
 ] }
-wasmtime-wasi = "49.0.5"
+wasmtime-wasi = "51.0.2"
 murmur-common-net = { path = "../common-net" }
 murmur-component-easytier = { path = "../component-easytier" }
 murmur-std-compat = { path = "../std-compat" }

@@ -377,8 +377,10 @@ by the unit test suite.
   speaks with a different table is now reported as an ordinary read error.
 
 - **`cargo audit` has never been run against this crate.** Closed. Dependency checks run on the
-  build host. `deny.toml` and `.cargo/audit.toml` document the one retained exception: unmaintained
-  `rustls-pemfile` reached through the Tailscale engine. Wasmtime advisories and unmaintained
+  build host. `deny.toml` and `.cargo/audit.toml` document the three retained exceptions:
+  unmaintained `rustls-pemfile` reached through the Tailscale engine, unmaintained `chrono` pending
+  the workspace migration to `jiff`/`time`, and the `curve25519-dalek` 4.1 AVX-512 advisory, whose
+  affected backend is never enabled in this workspace. Wasmtime advisories and unmaintained
   `instant` are not accepted exceptions. See `docs/guidelines-review.md` for dated verification.
 
 - **`/proxies` and `/group` lost the wrapper fields.** Closed. Every built-in proxy is wrapped so

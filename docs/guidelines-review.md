@@ -216,16 +216,23 @@ at that point.
 
 ### Supply chain (section 10)
 
-`cargo deny check` and `cargo audit` are clean, with one documented ignore that
-lives in `deny.toml` and `.cargo/audit.toml` (same advisory, same reason, in
-both files, because the two tools read different configs):
+`cargo deny check` and `cargo audit` are clean, with three documented ignores
+that live in `deny.toml` and `.cargo/audit.toml` (same advisories, same reasons,
+in both files, because the two tools read different configs):
 
 - `RUSTSEC-2025-0134` (`rustls-pemfile` unmaintained): reachable only through
   `geiserx_tailscale` -> `geiserx_ts_control`; nothing in this workspace names it
   in a manifest or calls it (`cargo tree -i rustls-pemfile` confirms the path).
+- `RUSTSEC-2026-0543` (`chrono` unmaintained): no known vulnerability is reported;
+  replacing it across the workspace and `geiserx_tailscale` is a separate
+  migration to `jiff` or `time`.
+- `RUSTSEC-2026-0620` (`curve25519-dalek` 4.1 AVX-512 backend): the 4.1.4 copy is
+  pulled only by `geiserx_tailscale` -> `ed25519-dalek` 2 / `x25519-dalek` 2 /
+  `crypto_box` 0.9, which require 4.x; this workspace never enables the AVX-512
+  backend and direct uses resolve to 5.1.1.
 
-Wasmtime is 49.0.3; `instant` and `lru` do not appear in the lockfile. The #171 dependency repair
-also uses rustls 0.23.46, zip 9.0.5 and geiserx_tailscale 0.57.7 (ruzstd 0.9.1).
+Wasmtime is 51.0.2; `instant` and `lru` do not appear in the lockfile. The #171 dependency repair
+also uses rustls 0.23.46, zip 9.10.1 and geiserx_tailscale 0.57.8 (ruzstd 0.9.1).
 YAML consumers use the maintained `yaml_serde` 0.10.7 with `libyaml-rs` 0.3.0 instead of
 `serde_yaml` and unmaintained `unsafe-libyaml`. `RUSTSEC-2023-0071` is no longer ignored after the
 `rsa` 0.10.0 upgrade.

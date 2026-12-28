@@ -554,7 +554,14 @@ mod tests {
             set_rcode(&mut reply, m, ResponseCode::NoError);
             let query_type = m.queries[0].query_type();
             if query_type == RecordType::TXT {
-                reply.answers = vec![Record::from_rdata(Name::root(), 0, RData::TXT(TXT::new(vec!["ok".to_owned()])))];
+                reply.answers = vec![Record::from_rdata(
+                    Name::root(),
+                    0,
+                    RData::TXT(
+                        TXT::try_new(["ok".to_owned()].into_iter().map(String::into_bytes))
+                            .expect("test TXT data is valid"),
+                    ),
+                )];
             } else if query_type == RecordType::SRV {
                 reply.answers = vec![Record::from_rdata(
                     Name::root(),

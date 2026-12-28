@@ -389,7 +389,13 @@ mod tests {
         }
         let txt_name = Name::from_str("big.example.com.").unwrap();
         let txt_data = vec!["x".repeat(255), "y".repeat(255)];
-        msg.answers.push(Record::from_rdata(txt_name, 60, RData::TXT(TXT::new(txt_data))));
+        msg.answers.push(Record::from_rdata(
+            txt_name,
+            60,
+            RData::TXT(
+                TXT::try_new(txt_data.into_iter().map(String::into_bytes)).expect("test TXT data is valid"),
+            ),
+        ));
         let ns_name = Name::from_str("example.com.").unwrap();
         let ns_target = Name::from_str("ns1.example.com.").unwrap();
         msg.authorities.push(Record::from_rdata(ns_name, 60, RData::NS(NS(ns_target))));
