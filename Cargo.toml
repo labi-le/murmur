@@ -141,7 +141,7 @@ if-addrs = "0.15.0"
 ipnet = { version = "2.12.2", features = ["serde"] }
 libc = "0.2.189"
 log = "0.4.34"
-maxminddb = "0.32.0"
+maxminddb = "0.34.1"
 md-5 = "0.11.0"
 memchr = "2.8.3"
 ml-kem = "0.3"
