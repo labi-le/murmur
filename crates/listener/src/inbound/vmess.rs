@@ -725,7 +725,7 @@ mod tests {
     /// carries the tunnel raw, not wrapped in WebSocket frames.
     #[tokio::test]
     async fn test_inbound_vmess_ws_upgrade_uses_raw_framing_with_custom_headers() {
-        use murmur_transport_vmess::websocket::{HTTP_UPGRADE_HEADER, HTTP_UPGRADE_HEADER_VALUE};
+        use murmur_transport_vmess::websocket::HTTP_UPGRADE_HEADER;
 
         let inbound_options = VmessOption { ws_path: "/ws".to_owned(), ..Default::default() };
         let outbound_options = OutVmessOption {
