@@ -47,6 +47,11 @@ use murmur_ws::{
     STATUS_NORMAL_CLOSURE, State,
 };
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the struct mirrors the WebSocket option set field for field, where every bool is an \
+              independent switch"
+)]
 #[derive(Clone, Default)]
 pub struct WebsocketConfig {
     pub host: String,
@@ -144,15 +149,17 @@ pub fn is_v2ray_http_update(headers: &[(String, String)]) -> bool {
         && is_http_upgrade_request(header_get(headers, "Sec-WebSocket-Key"), header_get(headers, HTTP_UPGRADE_HEADER))
 }
 
-/// Request header selecting raw HTTPUpgrade framing for a murmur client. Legacy HTTPUpgrade was
-/// recognized by the absence of `Sec-WebSocket-Key`, which cannot work now that HTTPUpgrade sends
-/// a key like a WebSocket request does, so the marker is explicit instead of guessed from generic
-/// browser headers.
+/// Request header selecting raw HTTPUpgrade framing for a murmur client.
+///
+/// Legacy HTTPUpgrade was recognized by the absence of `Sec-WebSocket-Key`, which cannot work now
+/// that HTTPUpgrade sends a key like a WebSocket request does, so the marker is explicit instead of
+/// guessed from generic browser headers.
 pub const HTTP_UPGRADE_HEADER: &str = "X-Murmur-Http-Upgrade";
 /// Value of [`HTTP_UPGRADE_HEADER`] requests.
 pub const HTTP_UPGRADE_HEADER_VALUE: &str = "raw";
 
 /// Whether an upgrade request must be carried as raw HTTPUpgrade instead of WebSocket framing.
+///
 /// Legacy HTTPUpgrade sent no `Sec-WebSocket-Key`; current HTTPUpgrade requests carry the explicit
 /// [`HTTP_UPGRADE_HEADER`] marker, so WebSocket requests with browser-like headers are never
 /// reclassified as raw.
