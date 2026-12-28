@@ -401,7 +401,6 @@ fn join_host_port(host: &str, port: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use tokio::io::AsyncReadExt as _;
     use tokio::net::{TcpListener, TcpStream};
 
     use murmur_component::dialer::options::{NetDialer, NetDialerFunc};
