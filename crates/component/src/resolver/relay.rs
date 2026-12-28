@@ -392,9 +392,7 @@ mod tests {
         msg.answers.push(Record::from_rdata(
             txt_name,
             60,
-            RData::TXT(
-                TXT::try_new(txt_data.into_iter().map(String::into_bytes)).expect("test TXT data is valid"),
-            ),
+            RData::TXT(TXT::try_new(txt_data.into_iter().map(String::into_bytes)).expect("test TXT data is valid")),
         ));
         let ns_name = Name::from_str("example.com.").unwrap();
         let ns_target = Name::from_str("ns1.example.com.").unwrap();

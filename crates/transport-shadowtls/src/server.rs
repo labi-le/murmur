@@ -1346,11 +1346,7 @@ mod tests {
     }
 
     impl AsyncRead for ReadStartedConn {
-        fn poll_read(
-            self: Pin<&mut Self>,
-            cx: &mut Context<'_>,
-            buf: &mut ReadBuf<'_>,
-        ) -> Poll<io::Result<()>> {
+        fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
             let this = self.get_mut();
             let _ = this.started.try_send(());
             Pin::new(this.conn.as_mut()).poll_read(cx, buf)
@@ -1358,11 +1354,7 @@ mod tests {
     }
 
     impl AsyncWrite for ReadStartedConn {
-        fn poll_write(
-            self: Pin<&mut Self>,
-            cx: &mut Context<'_>,
-            buf: &[u8],
-        ) -> Poll<io::Result<usize>> {
+        fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
             Pin::new(self.get_mut().conn.as_mut()).poll_write(cx, buf)
         }
 

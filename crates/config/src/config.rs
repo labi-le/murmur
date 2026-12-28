@@ -2869,11 +2869,7 @@ proxy-providers:
 
         assert_eq!(
             cfg.dns.fake_ip_filter,
-            vec![
-                "dns.msftncsi.com".to_owned(),
-                "www.msftncsi.com".to_owned(),
-                "www.msftconnecttest.com".to_owned(),
-            ]
+            vec!["dns.msftncsi.com".to_owned(), "www.msftncsi.com".to_owned(), "www.msftconnecttest.com".to_owned(),]
         );
     }
 
