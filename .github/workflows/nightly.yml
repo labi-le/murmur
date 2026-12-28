@@ -48,7 +48,7 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: Prerelease-Alpha
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
 
@@ -142,7 +142,7 @@ jobs:
             ipk_arch: ""
             ipk_pkg: ""
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
@@ -171,7 +171,7 @@ jobs:
 
       # Substitutes the pinned toolchain from the project cache and pushes whatever this job
       # had to build into it, so the next run of the same shell starts warm.
-      - uses: cachix/cachix-action@v17
+      - uses: cachix/cachix-action@v18
         if: env.CACHIX_AUTH_TOKEN != ''
         with:
           name: ${{ env.CACHIX_CACHE }}
@@ -248,7 +248,7 @@ jobs:
             fi
           BUILD
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
           path: dist/*
@@ -264,11 +264,11 @@ jobs:
       TAG: Prerelease-Alpha
       NIGHTLY_RETENTION: "14"
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
