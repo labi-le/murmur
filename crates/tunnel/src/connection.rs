@@ -143,7 +143,14 @@ impl PacketSender for PacketSenderImpl {
 
     fn add_mapping(&self, origin_metadata: &Metadata, metadata: &Metadata) {
         let origin_key = Destination::from_metadata(origin_metadata);
-        let origin_addr = origin_metadata.dst_ip;
+        let origin_addr = origin_metadata.dst_ip.or_else(|| {
+            origin_metadata.raw_dst_addr.as_deref().and_then(murmur_std_compat::net::sock_addr_of).map(
+                |addr| match addr {
+                    murmur_std_compat::net::SockAddr::Udp(addr) => addr.ip,
+                    murmur_std_compat::net::SockAddr::Tcp(addr) => addr.ip,
+                },
+            )
+        });
         let target_addr = metadata.dst_ip;
 
         {
@@ -303,6 +310,24 @@ mod tests {
         let other_ip = Metadata { dst_ip: Some("2001:db8::3".parse().unwrap()), ..origin };
         assert!(sender.mapped_addr(&other_ip).is_none());
         assert_eq!(sender.restore_read_from(ip_target), ipv6);
+    }
+
+    #[test]
+    fn fake_ip_origin_restores_the_client_destination_from_the_raw_address() {
+        let sender = sender();
+        let fake_ip: IpAddr = "198.18.1.7".parse().unwrap();
+        let real_ip: IpAddr = "203.0.113.7".parse().unwrap();
+        let origin = Metadata {
+            host: "www.facebook.com".to_owned(),
+            dst_port: 443,
+            raw_dst_addr: Some(Arc::new(UdpAddr::new(fake_ip, 443))),
+            ..Default::default()
+        };
+        sender.add_mapping(&origin, &Metadata { dst_ip: Some(real_ip), ..Default::default() });
+
+        let mapped = sender.mapped_addr(&origin).expect("the hostname maps to the resolved IP");
+        assert_eq!((mapped.ip, mapped.port), (real_ip, 443));
+        assert_eq!(sender.restore_read_from(real_ip), fake_ip);
     }
 
     #[test]
