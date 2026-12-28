@@ -960,8 +960,17 @@ impl Conn {
 pub fn client_rustls_config(config: &Config) -> Result<rustls::ClientConfig> {
     let provider = build_provider(config);
     let versions = protocol_versions(config.min_version, config.max_version)?;
-    let builder =
-        rustls::ClientConfig::builder_with_provider(Arc::clone(&provider)).with_protocol_versions(&versions)?;
+    let builder = rustls::ClientConfig::builder_with_provider(Arc::clone(&provider));
+    let builder = if config.encrypted_client_hello_config_list.is_empty() {
+        builder.with_protocol_versions(&versions)?
+    } else {
+        let ech_config = rustls::client::EchConfig::new(
+            config.encrypted_client_hello_config_list.as_slice().into(),
+            rustls::crypto::aws_lc_rs::hpke::ALL_SUPPORTED_SUITES,
+        )
+        .map_err(|err| anyhow!("invalid encrypted client hello config list: {err}"))?;
+        builder.with_ech(rustls::client::EchMode::Enable(ech_config))?
+    };
     let verifier = Arc::new(ConfigServerCertVerifier::new(
         config.insecure_skip_verify,
         config.root_cas.clone(),
@@ -5849,5 +5858,70 @@ mod tests {
         assert_eq!(suffix, b"RAW!");
 
         tokio::time::timeout(Duration::from_secs(5), server).await.expect("bounded server").expect("server");
+    }
+
+    /// Minimal valid ECHConfigList: one V18 config using DHKEM(P-256, HKDF-SHA256)/AES-128-GCM
+    /// and the P-256 generator as its public key.
+    fn minimal_ech_config_list() -> Vec<u8> {
+        let public_key = hex::decode(
+            "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296\
+             4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+        )
+        .expect("the P-256 generator point decodes");
+
+        let mut contents = Vec::new();
+        contents.push(0); // config_id
+        contents.extend_from_slice(&0x0010_u16.to_be_bytes()); // DHKEM_P256_HKDF_SHA256
+        contents.extend_from_slice(&u16::try_from(public_key.len()).expect("key length fits u16").to_be_bytes());
+        contents.extend_from_slice(&public_key);
+        contents.extend_from_slice(&4_u16.to_be_bytes()); // one symmetric cipher suite
+        contents.extend_from_slice(&1_u16.to_be_bytes()); // HKDF_SHA256
+        contents.extend_from_slice(&1_u16.to_be_bytes()); // AES_128_GCM
+        contents.push(0); // maximum_name_length
+        contents.push(11); // public_name length
+        contents.extend_from_slice(b"example.com");
+        contents.extend_from_slice(&0_u16.to_be_bytes()); // extensions
+
+        let mut config = Vec::new();
+        config.extend_from_slice(&[0xfe, 0x0d]); // EchVersion::V18
+        config.extend_from_slice(&u16::try_from(contents.len()).expect("config fits u16").to_be_bytes());
+        config.extend_from_slice(&contents);
+
+        let mut list = Vec::new();
+        list.extend_from_slice(&u16::try_from(config.len()).expect("list fits u16").to_be_bytes());
+        list.extend_from_slice(&config);
+        list
+    }
+
+    #[test]
+    fn client_rustls_config_offers_a_configured_encrypted_client_hello() {
+        let config = Config {
+            server_name: "example.com".to_owned(),
+            next_protos: vec!["h3".to_owned()],
+            encrypted_client_hello_config_list: minimal_ech_config_list(),
+            ..Default::default()
+        };
+        let rustls_config = client_rustls_config(&config).expect("a valid ECH config list builds a client config");
+        let mut conn = rustls::ClientConnection::new(
+            Arc::new(rustls_config),
+            "example.com".try_into().expect("valid server name"),
+        )
+        .expect("build the rustls client connection");
+        let mut hello = Vec::new();
+        conn.write_tls(&mut hello).expect("write the ClientHello");
+        assert!(hello.windows(2).any(|pair| pair == [0xfe, 0x0d]), "the ClientHello must carry the ECH extension");
+    }
+
+    #[test]
+    fn client_rustls_config_rejects_an_invalid_encrypted_client_hello_config_list() {
+        let config = Config {
+            server_name: "example.com".to_owned(),
+            encrypted_client_hello_config_list: vec![0, 1, 2],
+            ..Default::default()
+        };
+        let err = client_rustls_config(&config)
+            .err()
+            .expect("a malformed ECH config list must fail instead of being ignored");
+        assert!(err.to_string().contains("invalid encrypted client hello config list"), "{err}");
     }
 }
