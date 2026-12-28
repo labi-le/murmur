@@ -102,6 +102,39 @@ fn convert_hysteria(names: &mut HashMap<String, i32>, line: &str, scheme: &str, 
     proxies.push(hysteria);
 }
 
+fn parse_hysteria2_port(input: &str) -> Option<u16> {
+    if input.is_empty() || !input.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    input.parse::<u16>().ok().filter(|port| *port != 0)
+}
+
+fn is_valid_hysteria2_ports(ports: &str) -> bool {
+    let mut ranges = 0;
+    for token in ports.split(',') {
+        ranges += 1;
+        if ranges > 28 {
+            return false;
+        }
+        match token.split_once('-') {
+            Some((start, end)) => {
+                let Some(start) = parse_hysteria2_port(start) else {
+                    return false;
+                };
+                if parse_hysteria2_port(end).is_none_or(|end| start > end) {
+                    return false;
+                }
+            }
+            None => {
+                if parse_hysteria2_port(token).is_none() {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
 fn split_hysteria2_ports(line: &str) -> (String, String) {
     let Some(scheme_end) = line.find("://").map(|index| index + 3) else {
         return (line.to_owned(), String::new());
@@ -128,7 +161,7 @@ fn split_hysteria2_ports(line: &str) -> (String, String) {
         return (line.to_owned(), String::new());
     }
     let first = ports.split([',', '-']).next().unwrap_or_default();
-    if first.is_empty() {
+    if !is_valid_hysteria2_ports(ports) || first.is_empty() {
         return (line.to_owned(), String::new());
     }
 
@@ -1158,6 +1191,23 @@ mod tests {
             assert_eq!(json!(port), proxies[0]["port"], "{uri}");
             assert_eq!(json!(ports), proxies[0]["ports"], "{uri}");
         }
+    }
+
+    #[test]
+    fn test_converts_v2_ray_hysteria2_rejects_invalid_port_lists() {
+        let input = "hysteria2://letmein@example.com:443,notaport/#bad-token\n\
+                     hysteria2://letmein@example.com:443,5000-6000,notaport/#bad-late\n\
+                     hysteria2://letmein@example.com:443,,5000/#empty-token\n\
+                     hysteria2://letmein@example.com:443,65536/#out-of-range\n\
+                     hysteria2://letmein@example.com:443,6000-5000/#reversed\n\
+                     hysteria2://letmein@example.com:443,5000-/#missing-end\n\
+                     hysteria2://letmein@example.com:443,0/#zero\n\
+                     hysteria2://letmein@example.com:443,5000-6000/#ok";
+
+        let proxies = converts_v2ray(input.as_bytes()).unwrap();
+
+        assert_eq!(1, proxies.len());
+        assert_eq!(json!("443,5000-6000"), proxies[0]["ports"]);
     }
 
     #[test]
