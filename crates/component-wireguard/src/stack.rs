@@ -264,6 +264,12 @@ impl core::fmt::Debug for PacketTxToken<'_> {
     }
 }
 
+fn should_log_packet_drop(last_drop_log: &AtomicU64, now: u64) -> bool {
+    let last = last_drop_log.load(Ordering::Relaxed);
+    (last == 0 || now.saturating_sub(last) >= PACKET_DROP_LOG_INTERVAL_MILLIS)
+        && last_drop_log.compare_exchange(last, now.max(1), Ordering::Relaxed, Ordering::Relaxed).is_ok()
+}
+
 impl phy::TxToken for PacketTxToken<'_> {
     /// A full queue drops the packet, as [`crate::device::Tun::write`] does: the stack's
     /// caller is a packet loop that must not block on it.
@@ -274,14 +280,7 @@ impl phy::TxToken for PacketTxToken<'_> {
             Ok(()) => self.read_ready.notify(),
             Err(TrySendError::Full(_)) => {
                 let dropped = self.dropped.fetch_add(1, Ordering::Relaxed) + 1;
-                let now = now_millis();
-                let last = self.last_drop_log.load(Ordering::Relaxed);
-                if (last == 0 || now.saturating_sub(last) >= PACKET_DROP_LOG_INTERVAL_MILLIS)
-                    && self
-                        .last_drop_log
-                        .compare_exchange(last, now.max(1), Ordering::Relaxed, Ordering::Relaxed)
-                        .is_ok()
-                {
+                if should_log_packet_drop(self.last_drop_log, now_millis()) {
                     errorln!(
                         "[Stack] dropped a transmitted packet: the caller's queue is full ({dropped} dropped so far)"
                     );
@@ -2006,15 +2005,12 @@ mod tests {
             "back-to-back drops inside the interval must not log again"
         );
 
-        let now = now_millis();
-        let earlier = now.saturating_sub(PACKET_DROP_LOG_INTERVAL_MILLIS);
-        if earlier >= 1 {
-            last_drop_log.store(earlier, Ordering::Relaxed);
-            consume(token());
-            let logged_at = last_drop_log.load(Ordering::Relaxed);
-            assert_ne!(logged_at, earlier, "a drop after the interval must log again");
-            assert!(logged_at >= now, "the next log time must advance past the stored one");
-            assert_eq!(dropped.load(Ordering::Relaxed), 6);
-        }
+        let logged_at = last_drop_log.load(Ordering::Relaxed);
+        let just_before = logged_at + PACKET_DROP_LOG_INTERVAL_MILLIS - 1;
+        assert!(!should_log_packet_drop(&last_drop_log, just_before), "a drop inside the interval must not log");
+        assert_eq!(last_drop_log.load(Ordering::Relaxed), logged_at, "a suppressed drop must not move the log time");
+        let due = logged_at + PACKET_DROP_LOG_INTERVAL_MILLIS;
+        assert!(should_log_packet_drop(&last_drop_log, due), "a drop after the interval must log again");
+        assert_eq!(last_drop_log.load(Ordering::Relaxed), due, "the next log time must advance past the stored one");
     }
 }
