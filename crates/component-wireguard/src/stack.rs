@@ -207,6 +207,10 @@ impl phy::Device for ChannelPhy {
 /// fall behind before the driver stops draining that socket.
 pub const PACKET_QUEUE_SIZE: usize = 256;
 
+/// Minimum interval between [`PacketDevice`] full-queue diagnostics, so an unconsumed outbound
+/// queue cannot flood the log once per dropped retransmission.
+const PACKET_DROP_LOG_INTERVAL_MILLIS: u64 = 10_000;
+
 /// The packet device behind [`Stack::with_packet_handle`]: a stack whose packets the caller
 /// moves itself — both the socket surface and the packet device an OpenVPN or MASQUE outbound reads
 /// and writes.
@@ -218,6 +222,10 @@ pub struct PacketDevice {
     /// Wakes a caller waiting in [`PacketHandle::read_async`]; separate from the driver's own
     /// notification so waking one never consumes the other's.
     read_ready: Events,
+    /// Packets dropped because `outbound` was full.
+    dropped: AtomicU64,
+    /// `now_millis()` of the last full-queue diagnostic, or zero before the first.
+    last_drop_log: AtomicU64,
     mtu: usize,
     scratch: Vec<u8>,
 }
@@ -246,6 +254,8 @@ impl core::fmt::Debug for PacketHandle {
 pub struct PacketTxToken<'a> {
     outbound: &'a SyncSender<Vec<u8>>,
     read_ready: &'a Events,
+    dropped: &'a AtomicU64,
+    last_drop_log: &'a AtomicU64,
 }
 
 impl core::fmt::Debug for PacketTxToken<'_> {
@@ -262,7 +272,21 @@ impl phy::TxToken for PacketTxToken<'_> {
         let result = f(&mut buffer);
         match self.outbound.try_send(buffer) {
             Ok(()) => self.read_ready.notify(),
-            Err(TrySendError::Full(_)) => errorln!("[Stack] dropped a transmitted packet: the caller's queue is full"),
+            Err(TrySendError::Full(_)) => {
+                let dropped = self.dropped.fetch_add(1, Ordering::Relaxed) + 1;
+                let now = now_millis();
+                let last = self.last_drop_log.load(Ordering::Relaxed);
+                if (last == 0 || now.saturating_sub(last) >= PACKET_DROP_LOG_INTERVAL_MILLIS)
+                    && self
+                        .last_drop_log
+                        .compare_exchange(last, now.max(1), Ordering::Relaxed, Ordering::Relaxed)
+                        .is_ok()
+                {
+                    errorln!(
+                        "[Stack] dropped a transmitted packet: the caller's queue is full ({dropped} dropped so far)"
+                    );
+                }
+            }
             Err(TrySendError::Disconnected(_)) => {}
         }
         result
@@ -281,12 +305,22 @@ impl phy::Device for PacketDevice {
         }
         Some((
             RxToken(self.scratch.get(..len)?),
-            PacketTxToken { outbound: &self.outbound, read_ready: &self.read_ready },
+            PacketTxToken {
+                outbound: &self.outbound,
+                read_ready: &self.read_ready,
+                dropped: &self.dropped,
+                last_drop_log: &self.last_drop_log,
+            },
         ))
     }
 
     fn transmit(&mut self, _timestamp: SmolInstant) -> Option<PacketTxToken<'_>> {
-        Some(PacketTxToken { outbound: &self.outbound, read_ready: &self.read_ready })
+        Some(PacketTxToken {
+            outbound: &self.outbound,
+            read_ready: &self.read_ready,
+            dropped: &self.dropped,
+            last_drop_log: &self.last_drop_log,
+        })
     }
 
     fn capabilities(&self) -> DeviceCapabilities {
@@ -421,6 +455,8 @@ impl Stack {
             inbound: inbound_rx,
             outbound: outbound_tx,
             read_ready: read_ready.clone(),
+            dropped: AtomicU64::new(0),
+            last_drop_log: AtomicU64::new(0),
             mtu: usize::from(mtu),
             scratch: vec![0u8; usize::from(mtu)],
         };
@@ -1938,5 +1974,47 @@ mod tests {
             0,
             "the stream ends once the socket gave up what it held"
         );
+    }
+
+    #[test]
+    fn a_full_packet_queue_counts_drops_and_logs_at_most_once_per_interval() {
+        let (outbound, _incoming) = std::sync::mpsc::sync_channel(1);
+        outbound.try_send(vec![1]).expect("fill the outbound queue");
+        let read_ready = Events::default();
+        let dropped = AtomicU64::new(0);
+        let last_drop_log = AtomicU64::new(0);
+        let token = || PacketTxToken {
+            outbound: &outbound,
+            read_ready: &read_ready,
+            dropped: &dropped,
+            last_drop_log: &last_drop_log,
+        };
+        let consume = |token: PacketTxToken<'_>| {
+            phy::TxToken::consume(token, 1, |buffer| buffer[0] = 0xab);
+        };
+
+        consume(token());
+        let first_log = last_drop_log.load(Ordering::Relaxed);
+        assert_ne!(first_log, 0, "the first dropped packet must log");
+        for _ in 0..4 {
+            consume(token());
+        }
+        assert_eq!(dropped.load(Ordering::Relaxed), 5, "every dropped packet must be counted");
+        assert_eq!(
+            last_drop_log.load(Ordering::Relaxed),
+            first_log,
+            "back-to-back drops inside the interval must not log again"
+        );
+
+        let now = now_millis();
+        let earlier = now.saturating_sub(PACKET_DROP_LOG_INTERVAL_MILLIS);
+        if earlier >= 1 {
+            last_drop_log.store(earlier, Ordering::Relaxed);
+            consume(token());
+            let logged_at = last_drop_log.load(Ordering::Relaxed);
+            assert_ne!(logged_at, earlier, "a drop after the interval must log again");
+            assert!(logged_at >= now, "the next log time must advance past the stored one");
+            assert_eq!(dropped.load(Ordering::Relaxed), 6);
+        }
     }
 }

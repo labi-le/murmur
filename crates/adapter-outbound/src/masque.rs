@@ -1371,12 +1371,28 @@ enum TunBatch<'a> {
     Pending(Vec<Vec<u8>>),
 }
 
+/// Configuration a MASQUE tunnel generation builds its userspace IP stack from.
+struct TunSpec {
+    ip_stack: IpStackOption,
+    prefixes: Vec<IpNet>,
+    mtu: u32,
+}
+
+impl TunSpec {
+    fn build(&self) -> Result<Arc<dyn IpStack>> {
+        new_ip_stack(self.ip_stack.clone(), self.prefixes.clone(), self.mtu).map_err(|e| anyhow!("create device: {e}"))
+    }
+}
+
 pub struct Masque {
     self_weak: Weak<Self>,
     base: Base,
     tls_config: TlsConfig,
     quic_config: MasqueQuicConfig,
-    tun_device: Option<Arc<dyn IpStack>>,
+    /// The IP stack of the active tunnel generation; `None` between generations and after
+    /// teardown retired the previous stack.
+    tun_device: Mutex<Option<Arc<dyn IpStack>>>,
+    tun_spec: Option<TunSpec>,
     resolver: std::sync::OnceLock<SharedResolver>,
     uri: String,
     h2_transport: Option<H2Transport>,
@@ -1394,7 +1410,6 @@ pub struct Masque {
     run_ctx: CancellationToken,
     run_lock: Arc<tokio::sync::Semaphore>,
     running: Bool,
-    run_device: Bool,
     tun_read: Arc<TunRead>,
 
     congestion_controller: CongestionController,
@@ -1556,13 +1571,13 @@ fn build_h2_transport(
 
 /// The TUN device `Masque` runs on, plus whether any local prefix is IPv6. L4 proxy mode carries
 /// no device at all and always reports IPv6 (its dialer is the L4 client, not the stack).
-fn build_ip_stack(
+fn build_tun_spec(
     option: &MasqueOption,
     ip_stack_option: IpStackOption,
     l4proxy: bool,
     mtu: u32,
     base: &mut Base,
-) -> Result<(Option<Arc<dyn IpStack>>, bool)> {
+) -> Result<(Option<TunSpec>, bool)> {
     if l4proxy {
         if base.udp {
             warnln!("[Masque]({}) L4 proxy mode is not supported for UDP", base.name);
@@ -1574,10 +1589,8 @@ fn build_ip_stack(
     if prefixes.is_empty() {
         return Err(anyhow!("missing local address"));
     }
-    let tun_device =
-        Some(new_ip_stack(ip_stack_option, prefixes.clone(), mtu).map_err(|e| anyhow!("create device: {e}"))?);
     let has6 = prefixes.iter().any(|address| !matches!(address.addr(), IpAddr::V4(_)));
-    Ok((tun_device, has6))
+    Ok((Some(TunSpec { ip_stack: ip_stack_option, prefixes, mtu }), has6))
 }
 
 impl Masque {
@@ -1670,7 +1683,8 @@ impl Masque {
 
         let mtu = if option.mtu == 0 { 1280 } else { option.mtu.cast_unsigned() };
 
-        let (tun_device, has6) = build_ip_stack(&option, ip_stack_option, l4proxy, mtu, &mut base)?;
+        let (tun_spec, has6) = build_tun_spec(&option, ip_stack_option, l4proxy, mtu, &mut base)?;
+        let tun_device = tun_spec.as_ref().map(TunSpec::build).transpose()?;
         let has_exit_policy = exit_policy.is_some();
 
         let outbound = Arc::new_cyclic(|self_weak: &Weak<Self>| {
@@ -1704,7 +1718,8 @@ impl Masque {
                 base,
                 tls_config,
                 quic_config,
-                tun_device,
+                tun_device: Mutex::new(tun_device),
+                tun_spec,
                 resolver: std::sync::OnceLock::new(),
                 uri,
                 h2_transport,
@@ -1719,7 +1734,6 @@ impl Masque {
                 run_ctx,
                 run_lock: Arc::new(tokio::sync::Semaphore::new(1)),
                 running: new_bool(false),
-                run_device: new_bool(false),
                 tun_read: Arc::new(TunRead::new()),
                 congestion_controller: CongestionController::parse(&option.congestion_controller),
                 option,
@@ -2552,16 +2566,33 @@ impl Masque {
         result
     }
 
+    /// The stack of the active tunnel generation; a retired generation clears the slot, so
+    /// callers fail closed instead of dialing through a stack with no tunnel behind it.
+    fn current_tun_device(&self) -> Result<Arc<dyn IpStack>> {
+        self.tun_device.lock().as_ref().cloned().ok_or_else(|| anyhow!("masque tunnel generation is not running"))
+    }
+
+    /// The IP stack for a starting tunnel generation, building a fresh one after teardown
+    /// retired the previous generation's stack.
+    fn ensure_tun_device(&self) -> Result<Arc<dyn IpStack>> {
+        let mut slot = self.tun_device.lock();
+        if let Some(device) = slot.as_ref() {
+            return Ok(Arc::clone(device));
+        }
+        let spec =
+            self.tun_spec.as_ref().ok_or_else(|| anyhow!("start_locked requires tun_device when not l4proxy"))?;
+        let device = spec.build()?;
+        *slot = Some(Arc::clone(&device));
+        drop(slot);
+        Ok(device)
+    }
+
     // NOT cancel-safe: a drop while the tunnel handshake is in flight abandons a request that
     // has already written on the connection, and the dialed tunnel is only closed by the
     // cleanup installed after the handshake completes.
     async fn start_locked(self: &Arc<Self>, ctx: &CancellationToken) -> Result<()> {
-        if !self.run_device.load() {
-            let tun_device =
-                self.tun_device.as_ref().ok_or_else(|| anyhow!("start_locked requires tun_device when not l4proxy"))?;
-            tun_device.start().await?;
-            self.run_device.store(true);
-        }
+        let tun_device = self.ensure_tun_device()?;
+        tun_device.start().await?;
 
         let mut pc: Option<Box<dyn PacketConn>> = None;
         let closer: TunnelCloser;
@@ -2589,29 +2620,55 @@ impl Masque {
             pc = Some(dialed_pc);
         }
 
+        let cleanup_ip_conn = Arc::clone(&ip_conn);
+        let cleanup = async move {
+            let _ = cleanup_ip_conn.close().await;
+            let _ = closer.close();
+            if let Some(pc) = pc {
+                let _ = pc.close();
+            }
+        };
+        let _ = self.spawn_generation_tasks(&tun_device, &ip_conn, cleanup);
+        Ok(())
+    }
+
+    /// Wires a connected tunnel generation to `tun_device` and installs the teardown that
+    /// retires the generation's IP stack and tunnel resources when the generation ends, so
+    /// stale sockets cannot keep transmitting into an unread packet queue. Returns the
+    /// generation's cancellation token.
+    fn spawn_generation_tasks<F>(
+        self: &Arc<Self>,
+        tun_device: &Arc<dyn IpStack>,
+        ip_conn: &Arc<dyn IpConn>,
+        cleanup: F,
+    ) -> CancellationToken
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
         self.running.store(true);
+        let tun_device = Arc::clone(tun_device);
+        let ip_conn = Arc::clone(ip_conn);
 
         let run_ctx = self.run_ctx.child_token();
 
         {
             let self_arc = Arc::clone(self);
-            let ip_conn = Arc::clone(&ip_conn);
+            let tun_device = Arc::clone(&tun_device);
             let _ = after_func(&run_ctx, move || {
-                self_arc.running.store(false);
-                tokio::spawn(async move {
-                    let _ = ip_conn.close().await;
-                    let _ = closer.close();
-                    if let Some(pc) = pc {
-                        let _ = pc.close();
+                {
+                    let mut slot = self_arc.tun_device.lock();
+                    if slot.as_ref().is_some_and(|current| Arc::ptr_eq(current, &tun_device)) {
+                        slot.take();
                     }
-                });
+                }
+                self_arc.running.store(false);
+                let _ = tun_device.close();
+                tokio::spawn(cleanup);
             });
         }
 
         Self::spawn_tun_to_ip_task(
-            Arc::clone(
-                self.tun_device.as_ref().ok_or_else(|| anyhow!("start_locked requires tun_device when not l4proxy"))?,
-            ),
+            Arc::clone(&tun_device),
             Arc::clone(&ip_conn),
             run_ctx.clone(),
             Arc::clone(&self.tun_read),
@@ -2619,11 +2676,9 @@ impl Masque {
         );
 
         {
-            let tun_device = Arc::clone(
-                self.tun_device.as_ref().ok_or_else(|| anyhow!("start_locked requires tun_device when not l4proxy"))?,
-            );
+            let tun_device = Arc::clone(&tun_device);
             let ip_conn = Arc::clone(&ip_conn);
-            let run_ctx = run_ctx;
+            let run_ctx = run_ctx.clone();
             let name = self.base.name.clone();
             tokio::spawn(async move {
                 while !run_ctx.is_cancelled() {
@@ -2648,7 +2703,7 @@ impl Masque {
             });
         }
 
-        Ok(())
+        run_ctx
     }
 
     /// Pumps datagrams from the TUN device into the tunnel, writing any ICMP the tunnel hands
@@ -2858,12 +2913,12 @@ impl CProxyAdapter for Masque {
         let self_arc = self.self_arc()?;
         Self::run(&self_arc, ctx).await?;
         let tun_device =
-            self.tun_device.as_ref().ok_or_else(|| anyhow!("dial_context requires tun_device when not l4proxy"))?;
+            self.current_tun_device().map_err(|_| anyhow!("dial_context requires tun_device when not l4proxy"))?;
         let conn: Box<dyn Conn> = if !metadata.resolved() || self.resolver_snapshot().is_some() {
             let r = self.resolver_snapshot().or_else(default_resolver);
             let mut options: Vec<DialerOption> = self.base.dial_options();
             options.push(with_resolver(r));
-            options.push(with_net_dialer(Arc::new(IpStackNetDialer { stack: Arc::clone(tun_device) })));
+            options.push(with_net_dialer(Arc::new(IpStackNetDialer { stack: Arc::clone(&tun_device) })));
             // S11: remove with std-compat (unifies with the tun_device.dial_tcp branch below; util::ip_stack::IpStack still murmur_std_compat::net::Conn based)
             Box::new(StreamAsOldConn::new(
                 new_dialer(options).dial_context(ctx, "tcp", &metadata.remote_address()).await?,
@@ -2890,9 +2945,8 @@ impl CProxyAdapter for Masque {
         Self::run(&self_arc, ctx).await?;
         ProxyAdapter::resolve_udp(self, ctx, metadata).await?;
         let tun_device = self
-            .tun_device
-            .as_ref()
-            .ok_or_else(|| anyhow!("listen_packet_context requires tun_device when not l4proxy"))?;
+            .current_tun_device()
+            .map_err(|_| anyhow!("listen_packet_context requires tun_device when not l4proxy"))?;
         let local = SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0);
         let pc = tun_device.listen_udp(ctx, "udp", local).await?;
         // S11: remove with std-compat (util::ip_stack::IpStack still murmur_std_compat::net::PacketConn based)
@@ -2913,7 +2967,8 @@ impl CProxyAdapter for Masque {
 
     fn close(&self) -> Result<()> {
         self.run_ctx.cancel();
-        if let Some(tun_device) = &self.tun_device {
+        let tun_device = self.tun_device.lock().take();
+        if let Some(tun_device) = tun_device {
             let _ = tun_device.close();
         }
         if let Some(l4_client) = &self.l4_client {
@@ -3357,6 +3412,29 @@ mod tests {
         }
     }
 
+    struct BlockingIpConn {
+        unblock: CancellationToken,
+        closed: Arc<AtomicBool>,
+    }
+
+    #[async_trait::async_trait]
+    impl IpConn for BlockingIpConn {
+        async fn read_packet(&self) -> Result<Vec<u8>> {
+            self.unblock.cancelled().await;
+            Err(io::Error::new(io::ErrorKind::BrokenPipe, "tunnel closed").into())
+        }
+
+        async fn write_packet(&self, _b: &mut [u8]) -> Result<Option<Vec<u8>>> {
+            Ok(None)
+        }
+
+        async fn close(&self) -> Result<()> {
+            self.closed.store(true, Ordering::SeqCst);
+            self.unblock.cancel();
+            Ok(())
+        }
+    }
+
     struct RecordingIpConn {
         written: mpsc::UnboundedSender<Vec<u8>>,
     }
@@ -3375,6 +3453,59 @@ mod tests {
         async fn close(&self) -> Result<()> {
             Ok(())
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn an_ended_tunnel_generation_retires_its_mips_stack() {
+        let (private_key, public_key) = test_key_material();
+        let masque = Masque::new(MasqueOption {
+            name: "test-masque".to_owned(),
+            server: "example.com".to_owned(),
+            port: 443,
+            private_key,
+            public_key,
+            network: "h2".to_owned(),
+            ip: "10.0.0.2/32".to_owned(),
+            ..Default::default()
+        })
+        .expect("construct masque");
+
+        let tun = BlockingTun::new();
+        let _stop = StopFakeTunOnDrop(Arc::clone(&tun));
+        let tun_arc = Arc::clone(&tun);
+        let tun_device: Arc<dyn IpStack> = tun_arc;
+        if let Some(previous) = masque.tun_device.lock().replace(Arc::clone(&tun_device)) {
+            previous.close().expect("close initial stack");
+        }
+
+        let state =
+            Arc::new(BlockingIpConn { unblock: CancellationToken::new(), closed: Arc::new(AtomicBool::new(false)) });
+        let ip_conn_arc = Arc::clone(&state);
+        let ip_conn: Arc<dyn IpConn> = ip_conn_arc;
+        let cleanup_conn = Arc::clone(&ip_conn);
+        let (cleanup_tx, cleanup_rx) = tokio::sync::oneshot::channel();
+        let run_ctx = masque.spawn_generation_tasks(&tun_device, &ip_conn, async move {
+            let _ = cleanup_conn.close().await;
+            let _ = cleanup_tx.send(());
+        });
+        tokio::time::timeout(Duration::from_secs(5), tun.wait_read_calls(1))
+            .await
+            .expect("TUN reader must start for the generation");
+
+        run_ctx.cancel();
+        tokio::time::timeout(Duration::from_secs(5), cleanup_rx)
+            .await
+            .expect("generation teardown timed out")
+            .expect("teardown notification dropped");
+
+        assert!(state.closed.load(Ordering::SeqCst), "the tunnel connection must be closed");
+        assert!(masque.tun_device.lock().is_none(), "the retired generation must clear the stack slot");
+        assert!(!masque.running.load(), "the retired generation must clear running");
+        assert!(tun.state.lock().unwrap().stopped, "the retired generation must close its IP stack");
+
+        let next = masque.ensure_tun_device().expect("next generation stack");
+        assert!(!Arc::ptr_eq(&next, &tun_device), "the next generation must build a fresh stack");
+        next.close().expect("close next stack");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
