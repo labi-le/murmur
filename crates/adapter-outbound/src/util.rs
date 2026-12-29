@@ -660,6 +660,14 @@ mod ip_stack_tests {
         stack.close().expect("close");
         let error = relay.await.expect("relay task").expect_err("a closed stack must fail its reads");
         assert!(error_is::<ErrOsClosed>(&error), "closed stack must report a closed-device error, got {error}");
+        let write = tokio::time::timeout(TIMEOUT, conn.write_all(b"after-close"))
+            .await
+            .expect("a closed connection write must not hang");
+        assert!(write.is_err(), "closing the stack must fail writes on its live connections");
+        let mut probe = [0u8; 1];
+        let read =
+            tokio::time::timeout(TIMEOUT, conn.read(&mut probe)).await.expect("a closed connection read must not hang");
+        assert!(matches!(read, Ok(0) | Err(_)), "closing the stack must close its live connections, got {read:?}");
         writer.abort();
         host.abort();
     }
