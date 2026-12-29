@@ -2950,8 +2950,7 @@ impl CProxyAdapter for Masque {
         }
         let self_arc = self.self_arc()?;
         Self::run(&self_arc, ctx).await?;
-        let tun_device =
-            self.current_tun_device().map_err(|_| anyhow!("dial_context requires tun_device when not l4proxy"))?;
+        let tun_device = self.current_tun_device()?;
         let conn: Box<dyn Conn> = if !metadata.resolved() || self.resolver_snapshot().is_some() {
             let r = self.resolver_snapshot().or_else(default_resolver);
             let mut options: Vec<DialerOption> = self.base.dial_options();
@@ -2982,9 +2981,7 @@ impl CProxyAdapter for Masque {
         let self_arc = self.self_arc()?;
         Self::run(&self_arc, ctx).await?;
         ProxyAdapter::resolve_udp(self, ctx, metadata).await?;
-        let tun_device = self
-            .current_tun_device()
-            .map_err(|_| anyhow!("listen_packet_context requires tun_device when not l4proxy"))?;
+        let tun_device = self.current_tun_device()?;
         let local = SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0);
         let pc = tun_device.listen_udp(ctx, "udp", local).await?;
         // S11: remove with std-compat (util::ip_stack::IpStack still murmur_std_compat::net::PacketConn based)
@@ -3544,7 +3541,8 @@ mod tests {
 
         assert!(state.closed.load(Ordering::SeqCst), "the tunnel connection must be closed");
         assert!(masque.tun_device.lock().is_none(), "the retired generation must clear the stack slot");
-        assert!(masque.current_tun_device().is_err(), "the retired generation must fail closed");
+        let error = masque.current_tun_device().err().expect("the retired generation must fail closed");
+        assert!(error.to_string().contains("masque tunnel generation is not running"), "{error}");
         assert!(tun.state.lock().unwrap().stopped, "the retired generation must close its IP stack");
 
         let next = masque.ensure_tun_device().expect("next generation stack");
@@ -3582,7 +3580,8 @@ mod tests {
         }
 
         assert!(masque.active_tun_device().is_none(), "a cancelled generation must not be active");
-        assert!(masque.current_tun_device().is_err(), "a cancelled generation must fail closed");
+        let error = masque.current_tun_device().err().expect("a cancelled generation must fail closed");
+        assert!(error.to_string().contains("masque tunnel generation is not running"), "{error}");
         let next = masque.ensure_tun_device().expect("fresh stack for the next generation");
         assert!(!Arc::ptr_eq(&next, &tun_device), "a cancelled generation's stack must not be reused");
         assert!(tun.state.lock().unwrap().stopped, "replacing a cancelled generation must close its stack");
