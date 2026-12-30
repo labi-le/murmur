@@ -289,6 +289,13 @@ where
 
     // VER, REP, RSV
     rw.read_exact(slice_at_mut(&mut buf, ..3)?).await?;
+    if byte_at(&buf, 0)? != VERSION {
+        return Err(anyhow!("SOCKS version error"));
+    }
+    let reply = byte_at(&buf, 1)?;
+    if reply != 0 {
+        return Err(Error(reply).into());
+    }
 
     read_addr(rw, &mut buf).await
 }
@@ -735,6 +742,29 @@ mod tests {
                 "client_handshake request does not match the pinned bytes for {addr_str}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn client_handshake_rejects_nonzero_reply_code() {
+        let (mut client, mut server) = pipe();
+        let addr = parse_addr("192.0.2.1:80").expect("valid addr");
+        let addr_for_server = addr.clone();
+
+        let server_task = tokio::spawn(async move {
+            let mut greeting = [0u8; 3];
+            server.read_exact(&mut greeting).await.expect("read greeting");
+            server.write_all(&[5, 0]).await.expect("write method reply");
+
+            let mut request = vec![0u8; 3 + addr_for_server.0.len()];
+            server.read_exact(&mut request).await.expect("read request");
+            server.write_all(&[5, 7, 0]).await.expect("write failure reply");
+        });
+
+        let err = client_handshake(&mut client, &addr, CMD_UDP_ASSOCIATE, None)
+            .await
+            .expect_err("a non-zero SOCKS5 reply must fail the handshake");
+        assert!(err.to_string().contains("SOCKS error: 7"), "unexpected error: {err}");
+        server_task.await.expect("server task");
     }
 
     /// Pins `client_handshake`'s username/password sub-negotiation (RFC 1929).

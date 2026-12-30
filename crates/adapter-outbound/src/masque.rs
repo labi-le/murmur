@@ -114,6 +114,22 @@ fn masque_endpoint_config() -> quinn::EndpointConfig {
     config.cid_generator(|| Box::new(MasqueCidGenerator));
     config
 }
+
+/// Closes the shared connection if the migration future is dropped before it finishes. A dropped
+/// migration hook must not leave the cached connection silently stuck on the helper path or on a
+/// half-shut-down helper socket.
+struct MigrationAbortGuard {
+    connection: quinn::Connection,
+    armed: bool,
+}
+
+impl Drop for MigrationAbortGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            self.connection.close(quinn::VarInt::from_u32(0), b"migration aborted");
+        }
+    }
+}
 const H2_DATAGRAM_QUEUE: usize = 256;
 const TRACE_HOST: &str = "www.cloudflare.com";
 const TRACE_PATH: &str = "/cdn-cgi/trace";
@@ -2126,7 +2142,7 @@ impl Masque {
             }
             let strategy = match helper.kind {
                 HelperKind::Socks5 => {
-                    if attempt + 1 < HELPER_MAX_ATTEMPTS {
+                    if attempt == 0 {
                         HelperStrategy::Socks5Udp
                     } else {
                         HelperStrategy::Socks5ConnectH2
@@ -2138,7 +2154,19 @@ impl Masque {
                 .try_dial_via_helper(ctx, remote, Arc::clone(&runtime), client_config.clone(), helper, strategy)
                 .await
             {
-                Ok(outcome) => return Ok(outcome),
+                Ok(outcome) => {
+                    if matches!(helper.kind, HelperKind::Socks5)
+                        && strategy == HelperStrategy::Socks5ConnectH2
+                        && attempt > 0
+                    {
+                        warnln!(
+                            "[Masque]({}) handshake-via {} UDP ASSOCIATE unavailable; fell back to TCP CONNECT/H2 for the QUIC handshake (payload path stays direct)",
+                            self.base.name,
+                            helper.describe()
+                        );
+                    }
+                    return Ok(outcome);
+                }
                 Err(err) => {
                     warnln!(
                         "[Masque]({}) handshake-via {} attempt {} failed: {err}",
@@ -2147,7 +2175,8 @@ impl Masque {
                         attempt + 1
                     );
                     last_err = err;
-                    if attempt + 1 < HELPER_MAX_ATTEMPTS {
+                    let switches_to_h2_bridge = matches!(helper.kind, HelperKind::Socks5) && attempt == 0;
+                    if attempt + 1 < HELPER_MAX_ATTEMPTS && !switches_to_h2_bridge {
                         tokio::select! {
                             () = tokio::time::sleep(HELPER_RETRY_BACKOFF) => {}
                             () = ctx.cancelled() => return Err(context_canceled()),
@@ -2297,6 +2326,7 @@ impl Masque {
         let migration_runtime = runtime;
         let migrate: MigrateQuicFn = Box::new(move |migration_ctx: CancellationToken| {
             Box::pin(async move {
+                let mut abort_guard = MigrationAbortGuard { connection: migration_connection.clone(), armed: true };
                 if let Some(warmup_socket) = warmup_socket {
                     match warm_up_direct_path(
                         Arc::clone(&migration_runtime),
@@ -2310,7 +2340,11 @@ impl Masque {
                     {
                         Ok(()) => {}
                         Err(_err) if migration_ctx.is_cancelled() => {
+                            abort_guard.armed = false;
+                            migration_connection.close(quinn::VarInt::from_u32(0), b"migration cancelled");
+                            movable.clear_old();
                             helper_socket.shutdown();
+                            migration_endpoint.close(quinn::VarInt::from_u32(0), b"migration cancelled");
                             return Err(context_canceled());
                         }
                         Err(err) => {
@@ -2363,6 +2397,7 @@ impl Masque {
                     return Err(err);
                 }
                 helper_socket.shutdown();
+                abort_guard.armed = false;
                 Ok(direct_addr)
             })
         });
