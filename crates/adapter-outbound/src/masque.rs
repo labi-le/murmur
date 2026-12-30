@@ -22,7 +22,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use futures::future::BoxFuture;
 use ipnet::IpNet;
-use parking_lot::{Mutex, RwLock};
+use parking_lot::Mutex;
 use quinn::udp::{RecvMeta, Transmit as UdpTransmit};
 use quinn::{AsyncUdpSocket, UdpPoller};
 use serde::{Deserialize, Serialize};
@@ -75,6 +75,7 @@ const BBR_V1_INITIAL_PACKET_SIZE: u64 = 1280;
 
 const HELPER_SETUP_TIMEOUT: Duration = Duration::from_secs(4);
 const HELPER_HANDSHAKE_TIMEOUT: Duration = Duration::from_millis(2200);
+const HELPER_WARMUP_TIMEOUT: Duration = Duration::from_millis(800);
 const MIGRATE_TIMEOUT: Duration = Duration::from_secs(10);
 const EXIT_LOOKUP_TIMEOUT: Duration = Duration::from_secs(10);
 const EXIT_CHECK_INTERVAL: Duration = Duration::from_secs(60);
@@ -634,125 +635,108 @@ fn parse_ipv4_udp(packet: &[u8]) -> Option<(Ipv4Addr, u16, Ipv4Addr, u16, &[u8])
     Some((src, src_port, dst, dst_port, payload))
 }
 
-struct SwitchState {
-    generation: u64,
-    primary: Arc<dyn AsyncUdpSocket>,
-    waker: Option<Waker>,
-}
-
-struct SwitchableUdpSocket {
-    state: RwLock<SwitchState>,
-}
-
-impl SwitchableUdpSocket {
-    fn new(primary: Arc<dyn AsyncUdpSocket>) -> Arc<Self> {
-        Arc::new(Self { state: RwLock::new(SwitchState { generation: 0, primary, waker: None }) })
-    }
-
-    fn switch(&self, primary: Arc<dyn AsyncUdpSocket>) {
-        let waker = {
-            let mut state = self.state.write();
-            state.generation = state.generation.wrapping_add(1);
-            let _old = std::mem::replace(&mut state.primary, primary);
-            state.waker.take()
-        };
-        if let Some(waker) = waker {
-            waker.wake();
-        }
-    }
-}
-
-struct SwitchablePoller {
-    socket: Arc<SwitchableUdpSocket>,
-    generation: u64,
-    inner: Option<Pin<Box<dyn UdpPoller>>>,
-}
-
-impl core::fmt::Debug for SwitchablePoller {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SwitchablePoller").field("generation", &self.generation).finish_non_exhaustive()
-    }
-}
-
-impl UdpPoller for SwitchablePoller {
-    fn poll_writable(self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
-        let this = self.get_mut();
-        let (generation, primary) = {
-            let state = this.socket.state.read();
-            (state.generation, Arc::clone(&state.primary))
-        };
-        if this.generation != generation || this.inner.is_none() {
-            this.generation = generation;
-            this.inner = Some(primary.create_io_poller());
-        }
-        match this.inner.as_mut() {
-            Some(inner) => inner.as_mut().poll_writable(cx),
-            None => Poll::Ready(Ok(())),
-        }
-    }
-}
-
-impl core::fmt::Debug for SwitchableUdpSocket {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let state = self.state.read();
-        f.debug_struct("SwitchableUdpSocket")
-            .field("primary", &state.primary.local_addr().ok())
-            .field("generation", &state.generation)
-            .finish_non_exhaustive()
-    }
-}
-
-impl AsyncUdpSocket for SwitchableUdpSocket {
-    fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn UdpPoller>> {
-        Box::pin(SwitchablePoller { socket: self, generation: u64::MAX, inner: None })
-    }
-
-    fn try_send(&self, transmit: &UdpTransmit<'_>) -> io::Result<()> {
-        let primary = Arc::clone(&self.state.read().primary);
-        primary.try_send(transmit)
-    }
-
-    fn poll_recv(
-        &self,
-        cx: &mut TaskContext<'_>,
-        bufs: &mut [io::IoSliceMut<'_>],
-        meta: &mut [RecvMeta],
-    ) -> Poll<io::Result<usize>> {
-        let primary = {
-            let mut state = self.state.write();
-            state.waker = Some(cx.waker().clone());
-            Arc::clone(&state.primary)
-        };
-        primary.poll_recv(cx, bufs, meta)
-    }
-
-    fn local_addr(&self) -> io::Result<SocketAddr> {
-        let primary = Arc::clone(&self.state.read().primary);
-        primary.local_addr()
-    }
-
-    fn max_transmit_segments(&self) -> usize {
-        let primary = Arc::clone(&self.state.read().primary);
-        primary.max_transmit_segments()
-    }
-
-    fn max_receive_segments(&self) -> usize {
-        let primary = Arc::clone(&self.state.read().primary);
-        primary.max_receive_segments()
-    }
-
-    fn may_fragment(&self) -> bool {
-        let primary = Arc::clone(&self.state.read().primary);
-        primary.may_fragment()
-    }
-}
-
 async fn send_grease_stream_probe(connection: &quinn::Connection) -> Result<()> {
     let mut stream =
         connection.open_uni().await.map_err(|err| anyhow!("masque: failed to open migration probe stream: {err}"))?;
     stream.write_all(&[0x21, 0x00]).await.map_err(|err| anyhow!("masque: failed to write migration probe: {err}"))?;
     let _ = stream.finish();
     Ok(())
+}
+
+struct DisableWarmupSocket(Arc<AtomicBool>);
+
+impl Drop for DisableWarmupSocket {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+/// Makes a short-lived ordinary QUIC/TLS handshake on the exact UDP socket (and therefore the same
+/// local port) that the main connection will use after the move. Stateful networks that drop a
+/// QUIC flow whose beginning they have not seen allow the migrated short-header flow once a
+/// normal ClientHello has opened the path. Nothing is sent after the handshake confirmation; the
+/// temporary endpoint is gated off so it cannot touch the shared socket afterwards. Failure is
+/// reported by the caller and never blocks the migration itself.
+async fn warm_up_direct_path(
+    runtime: Arc<dyn quinn::Runtime>,
+    client_config: quinn::ClientConfig,
+    remote: SocketAddr,
+    server_name: &str,
+    warmup_socket: std::net::UdpSocket,
+    ctx: &CancellationToken,
+) -> Result<()> {
+    let enabled = Arc::new(AtomicBool::new(true));
+    let inner = match runtime.wrap_udp_socket(warmup_socket) {
+        Ok(inner) => inner,
+        Err(err) => {
+            enabled.store(false, Ordering::Release);
+            return Err(anyhow!("masque: failed to wrap warm-up socket: {err}"));
+        }
+    };
+    let socket: Arc<dyn AsyncUdpSocket> = Arc::new(GuardedUdpSocket { inner, enabled: Arc::clone(&enabled) });
+    let mut endpoint =
+        match quinn::Endpoint::new_with_abstract_socket(masque_endpoint_config(), None, socket, Arc::clone(&runtime)) {
+            Ok(endpoint) => endpoint,
+            Err(err) => {
+                enabled.store(false, Ordering::Release);
+                return Err(anyhow!("masque: failed to create warm-up endpoint: {err}"));
+            }
+        };
+    endpoint.set_default_client_config(client_config);
+    let connecting = match endpoint.connect(remote, server_name) {
+        Ok(connecting) => connecting,
+        Err(err) => {
+            enabled.store(false, Ordering::Release);
+            return Err(anyhow!("masque: warm-up connect failed: {err}"));
+        }
+    };
+    let connection = tokio::select! {
+        result = tokio::time::timeout(HELPER_WARMUP_TIMEOUT, connecting) => match result {
+            Ok(Ok(connection)) => connection,
+            Ok(Err(err)) => {
+                enabled.store(false, Ordering::Release);
+                return Err(anyhow!("masque: warm-up handshake failed: {err}"));
+            }
+            Err(_) => {
+                enabled.store(false, Ordering::Release);
+                return Err(anyhow!(
+                    "masque: warm-up handshake timed out after {}ms",
+                    HELPER_WARMUP_TIMEOUT.as_millis()
+                ));
+            }
+        },
+        () = ctx.cancelled() => {
+            enabled.store(false, Ordering::Release);
+            return Err(context_canceled());
+        }
+    };
+    // Declared after the connection and endpoint so the gate closes before either is dropped;
+    // quinn must not send a close or a late retransmit on the socket the main connection takes over.
+    let _disable = DisableWarmupSocket(Arc::clone(&enabled));
+    let confirmed = tokio::select! {
+        result = tokio::time::timeout(HELPER_WARMUP_TIMEOUT, async {
+            loop {
+                if connection.stats().frame_rx.handshake_done > 0 {
+                    return Ok(());
+                }
+                if let Some(reason) = connection.close_reason() {
+                    return Err(anyhow!("masque: warm-up connection closed before confirmation: {reason}"));
+                }
+                tokio::select! {
+                    () = tokio::time::sleep(Duration::from_millis(5)) => {}
+                    () = ctx.cancelled() => return Err(context_canceled()),
+                }
+            }
+        }) => match result {
+            Ok(inner) => inner,
+            Err(_) => Err(anyhow!(
+                "masque: warm-up handshake was not confirmed within {}ms",
+                HELPER_WARMUP_TIMEOUT.as_millis()
+            )),
+        },
+        () = ctx.cancelled() => Err(context_canceled()),
+    };
+    confirmed
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -788,6 +772,261 @@ impl HelperSocket {
             Self::Socks5(socket) => socket.shutdown(),
             Self::H2(socket) => socket.shutdown(),
         }
+    }
+}
+
+/// A socket the quinn endpoint keeps using while its underlying path changes from the helper to
+/// the direct line. The QUIC connection is not told about the swap: Cloudflare WARP forbids active
+/// migration (`disable_active_migration`), so no CID rotation or local-address notification is
+/// sent. The server observes a path change like a NAT rebinding and validates it with
+/// PATH_CHALLENGE; quinn answers from the direct path.
+struct MovableUdpSocket {
+    state: Mutex<MovableUdpState>,
+}
+
+struct MovableUdpState {
+    send: Arc<dyn AsyncUdpSocket>,
+    direct: Option<Arc<dyn AsyncUdpSocket>>,
+    old: Option<Arc<dyn AsyncUdpSocket>>,
+    send_poller: Option<(Arc<dyn AsyncUdpSocket>, Pin<Box<dyn UdpPoller>>)>,
+    recv_waker: Option<Waker>,
+}
+
+impl MovableUdpSocket {
+    fn new(initial: Arc<dyn AsyncUdpSocket>) -> Self {
+        Self {
+            state: Mutex::new(MovableUdpState {
+                send: Arc::clone(&initial),
+                direct: None,
+                old: Some(initial),
+                send_poller: None,
+                recv_waker: None,
+            }),
+        }
+    }
+
+    fn switch_to_direct(&self, direct: Arc<dyn AsyncUdpSocket>) {
+        let waker = {
+            let mut state = self.state.lock();
+            let old = std::mem::replace(&mut state.send, Arc::clone(&direct));
+            state.direct = Some(direct);
+            state.old = Some(old);
+            state.send_poller = None;
+            state.recv_waker.take()
+        };
+        // The quinn endpoint driver is parked on the helper socket's readiness; wake it so its
+        // next poll_recv observes the direct socket and registers there instead.
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    }
+
+    fn clear_old(&self) {
+        self.state.lock().old = None;
+    }
+
+    fn send_target(&self) -> Arc<dyn AsyncUdpSocket> {
+        Arc::clone(&self.state.lock().send)
+    }
+}
+
+impl core::fmt::Debug for MovableUdpSocket {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let state = self.state.lock();
+        f.debug_struct("MovableUdpSocket")
+            .field("local", &state.send.local_addr().ok())
+            .field("switched", &state.direct.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+struct MovableUdpPoller(Arc<MovableUdpSocket>);
+
+impl core::fmt::Debug for MovableUdpPoller {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("MovableUdpPoller").finish_non_exhaustive()
+    }
+}
+
+impl UdpPoller for MovableUdpPoller {
+    fn poll_writable(self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
+        let mut state = self.0.state.lock();
+        let current = Arc::clone(&state.send);
+        let needs_new = match state.send_poller.as_ref() {
+            Some((owner, _)) => !Arc::ptr_eq(owner, &current),
+            None => true,
+        };
+        if needs_new {
+            let poller = Arc::clone(&current).create_io_poller();
+            state.send_poller = Some((current, poller));
+        }
+        let result = match state.send_poller.as_mut() {
+            Some((_, poller)) => poller.as_mut().poll_writable(cx),
+            None => Poll::Ready(Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "masque: movable socket has no send target",
+            ))),
+        };
+        drop(state);
+        result
+    }
+}
+
+impl AsyncUdpSocket for MovableUdpSocket {
+    fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn UdpPoller>> {
+        Box::pin(MovableUdpPoller(self))
+    }
+
+    fn try_send(&self, transmit: &UdpTransmit<'_>) -> io::Result<()> {
+        self.send_target().try_send(transmit)
+    }
+
+    fn poll_recv(
+        &self,
+        cx: &mut TaskContext<'_>,
+        bufs: &mut [io::IoSliceMut<'_>],
+        meta: &mut [RecvMeta],
+    ) -> Poll<io::Result<usize>> {
+        let (direct, old) = {
+            let state = self.state.lock();
+            (state.direct.clone(), state.old.clone())
+        };
+        if let Some(direct) = direct {
+            match direct.poll_recv(cx, bufs, meta) {
+                Poll::Ready(Ok(n)) if n > 0 => {
+                    self.clear_old();
+                    return Poll::Ready(Ok(n));
+                }
+                Poll::Ready(Ok(_)) | Poll::Pending => {}
+                Poll::Ready(Err(err)) => return Poll::Ready(Err(err)),
+            }
+        }
+        let Some(old) = old else {
+            return if self.state.lock().direct.is_some() {
+                Poll::Pending
+            } else {
+                Poll::Ready(Err(io::Error::new(io::ErrorKind::NotConnected, "masque: movable socket closed")))
+            };
+        };
+        match old.poll_recv(cx, bufs, meta) {
+            Poll::Ready(Ok(n)) => Poll::Ready(Ok(n)),
+            Poll::Ready(Err(err)) => {
+                let mut state = self.state.lock();
+                state.old = None;
+                if state.direct.is_some() { Poll::Pending } else { Poll::Ready(Err(err)) }
+            }
+            Poll::Pending => {
+                self.state.lock().recv_waker = Some(cx.waker().clone());
+                Poll::Pending
+            }
+        }
+    }
+
+    fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.send_target().local_addr()
+    }
+
+    fn max_transmit_segments(&self) -> usize {
+        self.send_target().max_transmit_segments()
+    }
+
+    fn max_receive_segments(&self) -> usize {
+        let state = self.state.lock();
+        state
+            .direct
+            .as_ref()
+            .or(state.old.as_ref())
+            .or(Some(&state.send))
+            .map_or(1, |socket| socket.max_receive_segments())
+    }
+
+    fn may_fragment(&self) -> bool {
+        self.send_target().may_fragment()
+    }
+}
+
+/// Wraps a socket used by the one-shot direct-path warm-up handshake. Once the handshake ends the
+/// gate is closed so the abandoned endpoint cannot read or write the socket that the main
+/// connection now owns.
+struct GuardedUdpSocket {
+    inner: Arc<dyn AsyncUdpSocket>,
+    enabled: Arc<AtomicBool>,
+}
+
+impl core::fmt::Debug for GuardedUdpSocket {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("GuardedUdpSocket")
+            .field("enabled", &self.enabled.load(Ordering::Acquire))
+            .finish_non_exhaustive()
+    }
+}
+
+struct GuardedUdpPoller {
+    socket: Arc<GuardedUdpSocket>,
+    poller: Option<Pin<Box<dyn UdpPoller>>>,
+}
+
+impl core::fmt::Debug for GuardedUdpPoller {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("GuardedUdpPoller").finish_non_exhaustive()
+    }
+}
+
+impl UdpPoller for GuardedUdpPoller {
+    fn poll_writable(self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
+        if !self.socket.enabled.load(Ordering::Acquire) {
+            return Poll::Pending;
+        }
+        let this = self.get_mut();
+        let inner = Arc::clone(&this.socket.inner);
+        if this.poller.is_none() {
+            this.poller = Some(inner.create_io_poller());
+        }
+        match this.poller.as_mut() {
+            Some(poller) => poller.as_mut().poll_writable(cx),
+            None => Poll::Pending,
+        }
+    }
+}
+
+impl AsyncUdpSocket for GuardedUdpSocket {
+    fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn UdpPoller>> {
+        Box::pin(GuardedUdpPoller { socket: self, poller: None })
+    }
+
+    fn try_send(&self, transmit: &UdpTransmit<'_>) -> io::Result<()> {
+        if !self.enabled.load(Ordering::Acquire) {
+            return Err(io::Error::new(io::ErrorKind::NotConnected, "masque: warm-up socket closed"));
+        }
+        self.inner.try_send(transmit)
+    }
+
+    fn poll_recv(
+        &self,
+        cx: &mut TaskContext<'_>,
+        bufs: &mut [io::IoSliceMut<'_>],
+        meta: &mut [RecvMeta],
+    ) -> Poll<io::Result<usize>> {
+        if !self.enabled.load(Ordering::Acquire) {
+            return Poll::Pending;
+        }
+        self.inner.poll_recv(cx, bufs, meta)
+    }
+
+    fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.inner.local_addr()
+    }
+
+    fn max_transmit_segments(&self) -> usize {
+        self.inner.max_transmit_segments()
+    }
+
+    fn max_receive_segments(&self) -> usize {
+        self.inner.max_receive_segments()
+    }
+
+    fn may_fragment(&self) -> bool {
+        self.inner.may_fragment()
     }
 }
 
@@ -1936,14 +2175,14 @@ impl Masque {
             () = ctx.cancelled() => return Err(context_canceled()),
         };
 
-        let helper_udp = helper_socket.as_async_udp();
-        let switchable = SwitchableUdpSocket::new(helper_udp);
-        let switchable_arc = Arc::clone(&switchable);
-        let switchable_socket: Arc<dyn AsyncUdpSocket> = switchable_arc;
+        let warmup_config = client_config.clone();
+        let movable = Arc::new(MovableUdpSocket::new(helper_socket.as_async_udp()));
+        let movable_handle: Arc<MovableUdpSocket> = Arc::clone(&movable);
+        let endpoint_socket: Arc<dyn AsyncUdpSocket> = movable_handle;
         let mut endpoint = match quinn::Endpoint::new_with_abstract_socket(
             masque_endpoint_config(),
             None,
-            switchable_socket,
+            endpoint_socket,
             Arc::clone(&runtime),
         ) {
             Ok(endpoint) => endpoint,
@@ -2014,10 +2253,10 @@ impl Masque {
         }
 
         let helper_label = helper.describe();
+        let adapter_name = self.base.name.clone();
         let migration_endpoint = endpoint.clone();
         let migration_connection = connection.clone();
         let migration_runtime = runtime;
-        let migration_switchable = switchable;
         let migrate: MigrateQuicFn = Box::new(move |migration_ctx: CancellationToken| {
             Box::pin(async move {
                 let bind_addr = match remote.ip() {
@@ -2031,24 +2270,52 @@ impl Masque {
                         return Err(anyhow!("masque: failed to bind direct quic socket: {err}"));
                     }
                 };
-                let direct_inner = match migration_runtime.wrap_udp_socket(direct_std) {
+                let direct_addr = match direct_std.local_addr() {
+                    Ok(addr) => addr,
+                    Err(err) => {
+                        helper_socket.shutdown();
+                        return Err(anyhow!("masque: direct quic socket has no local address: {err}"));
+                    }
+                };
+                match direct_std.try_clone() {
+                    Ok(warmup_socket) => {
+                        match warm_up_direct_path(
+                            Arc::clone(&migration_runtime),
+                            warmup_config,
+                            remote,
+                            &server_name,
+                            warmup_socket,
+                            &migration_ctx,
+                        )
+                        .await
+                        {
+                            Ok(()) => {}
+                            Err(_err) if migration_ctx.is_cancelled() => {
+                                helper_socket.shutdown();
+                                return Err(context_canceled());
+                            }
+                            Err(err) => {
+                                warnln!("[Masque]({adapter_name}) handshake-via warm-up on direct line failed: {err}");
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        warnln!("[Masque]({adapter_name}) handshake-via warm-up socket clone failed: {err}");
+                    }
+                }
+                let direct_socket = match migration_runtime.wrap_udp_socket(direct_std) {
                     Ok(socket) => socket,
                     Err(err) => {
                         helper_socket.shutdown();
                         return Err(anyhow!("masque: failed to wrap direct quic socket: {err}"));
                     }
                 };
-                let direct_addr = match direct_inner.local_addr() {
-                    Ok(addr) => addr,
-                    Err(err) => {
-                        helper_socket.shutdown();
-                        return Err(anyhow!("masque: migrated socket has no local address: {err}"));
-                    }
-                };
                 let before = migration_connection.stats().frame_rx.path_challenge;
-                migration_switchable.switch(direct_inner);
+                let before_response = migration_connection.stats().frame_tx.path_response;
+                movable.switch_to_direct(direct_socket);
                 if let Err(err) = send_grease_stream_probe(&migration_connection).await {
                     migration_connection.close(quinn::VarInt::from_u32(0), b"migration probe failed");
+                    movable.clear_old();
                     helper_socket.shutdown();
                     migration_endpoint.close(quinn::VarInt::from_u32(0), b"migration probe failed");
                     return Err(err);
@@ -2057,7 +2324,8 @@ impl Masque {
                 let migrated: Result<()> = tokio::select! {
                     result = tokio::time::timeout(MIGRATE_TIMEOUT, async {
                         loop {
-                            if migration_connection.stats().frame_rx.path_challenge > before {
+                            let stats = migration_connection.stats();
+                            if stats.frame_rx.path_challenge > before && stats.frame_tx.path_response > before_response {
                                 return Ok(());
                             }
                             if let Some(reason) = migration_connection.close_reason() {
@@ -2081,6 +2349,7 @@ impl Masque {
                 };
                 if let Err(err) = migrated {
                     migration_connection.close(quinn::VarInt::from_u32(0), b"migration failed");
+                    movable.clear_old();
                     helper_socket.shutdown();
                     migration_endpoint.close(quinn::VarInt::from_u32(0), b"migration failed");
                     return Err(err);
