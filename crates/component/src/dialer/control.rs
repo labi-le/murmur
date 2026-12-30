@@ -254,6 +254,10 @@ pub(crate) fn disable_udp_icmp_resets(socket: &Socket) -> io::Result<()> {
 /// needs `disable_udp_icmp_resets` applied before the socket reaches quinn can hand this socket to
 /// `quinn::Endpoint::new` with the same `EndpointConfig::default()`/`quinn::default_runtime()`.
 pub fn bind_quic_client_socket(bind_addr: SocketAddr) -> io::Result<std::net::UdpSocket> {
+    Ok(bind_quic_client_socket_inner(bind_addr)?.into())
+}
+
+fn bind_quic_client_socket_inner(bind_addr: SocketAddr) -> io::Result<Socket> {
     let socket = Socket::new(Domain::for_address(bind_addr), Type::DGRAM, Some(Protocol::UDP))?;
     if bind_addr.is_ipv6() {
         let _ = socket.set_only_v6(false);
@@ -261,6 +265,22 @@ pub fn bind_quic_client_socket(bind_addr: SocketAddr) -> io::Result<std::net::Ud
     socket.bind(&SockAddr::from(bind_addr))?;
     #[cfg(windows)]
     disable_udp_icmp_resets(&socket)?;
+    Ok(socket)
+}
+
+/// Same as `bind_quic_client_socket`, plus best-effort socket buffer sizing.
+pub fn bind_quic_client_socket_with_buffers(
+    bind_addr: SocketAddr,
+    recv_buf: usize,
+    send_buf: usize,
+) -> io::Result<std::net::UdpSocket> {
+    let socket = bind_quic_client_socket_inner(bind_addr)?;
+    if let Err(err) = socket.set_recv_buffer_size(recv_buf) {
+        murmur_log::debugln!("failed to set QUIC client socket receive buffer to {recv_buf} bytes: {err}");
+    }
+    if let Err(err) = socket.set_send_buffer_size(send_buf) {
+        murmur_log::debugln!("failed to set QUIC client socket send buffer to {send_buf} bytes: {err}");
+    }
     Ok(socket.into())
 }
 
@@ -1511,6 +1531,25 @@ mod udp_icmp_reset_tests {
             tokio::time::timeout(Duration::from_secs(5), socket.recv_from(&mut buf)).await.unwrap().unwrap();
         assert_eq!(&buf[..n], b"hello");
         assert_eq!(from, peer_addr);
+    }
+}
+
+#[cfg(test)]
+mod bind_quic_client_socket_tests {
+    use std::net::{IpAddr, Ipv4Addr};
+
+    use socket2::SockRef;
+
+    #[test]
+    fn with_buffers_preserves_loopback_bind_and_applies_buffers() {
+        let socket =
+            super::bind_quic_client_socket_with_buffers((Ipv4Addr::LOCALHOST, 0).into(), 64 * 1024, 64 * 1024).unwrap();
+        let local = socket.local_addr().unwrap();
+        assert_eq!(local.ip(), IpAddr::V4(Ipv4Addr::LOCALHOST));
+        assert_ne!(local.port(), 0);
+        let sock_ref = SockRef::from(&socket);
+        assert!(sock_ref.recv_buffer_size().unwrap() >= 32 * 1024);
+        assert!(sock_ref.send_buffer_size().unwrap() >= 32 * 1024);
     }
 }
 

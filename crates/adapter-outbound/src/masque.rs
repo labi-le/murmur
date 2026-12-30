@@ -38,7 +38,7 @@ use murmur_common::contextutils::after_func;
 use murmur_common_net::io::{Datagram, OldConnAsStream, StreamAsOldConn};
 use murmur_common_pool as pool;
 use murmur_component::dialer::bind::join_host_port;
-use murmur_component::dialer::control::bind_quic_client_socket;
+use murmur_component::dialer::control::{bind_quic_client_socket, bind_quic_client_socket_with_buffers};
 use murmur_component::dialer::dialer::{Dialer, new_dialer};
 use murmur_component::dialer::options::{NetDialer, Option as DialerOption, with_net_dialer, with_resolver};
 use murmur_component::resolver::resolver::{SharedResolver, default_resolver};
@@ -52,7 +52,7 @@ use murmur_log::{debugln, errorln, warnln};
 use murmur_std_compat::net::{Addr, Conn, PacketConn, UdpAddr};
 use murmur_transport::socks5::socks5 as socks5t;
 use murmur_transport_masque::client_h2::{self, DialTlsFn, H2Transport, Http2Config};
-use murmur_transport_masque::l4proxy::{DialQuicFn, L4_CONNECT_SNI, L4Client, MigrateQuicFn};
+use murmur_transport_masque::l4proxy::{DialQuicFn, L4_CONNECT_SNI, L4Client, MAX_L4_CONNECTIONS, MigrateQuicFn};
 use murmur_transport_masque::masque::{
     self as masque_transport, CONNECT_SNI, CONNECT_URI, EcdsaPrivateKey, EcdsaPublicKey, IpConn, TlsConfig,
     context_canceled, h3, prepare_tls_config,
@@ -87,6 +87,15 @@ const MAX_HTTP_CONNECT_HEAD: usize = 16 * 1024;
 const MASQUE_CID_LEN: usize = 20;
 const TUN_READ_BATCH: usize = 16;
 const MASQUE_DATAGRAM_BUFFER_SIZE: usize = 2 * 1024 * 1024;
+const L4_SOCKET_RECV_BUFFER: usize = 2 * 1024 * 1024;
+const L4_SOCKET_SEND_BUFFER: usize = 2 * 1024 * 1024;
+/// Quinn's default stream receive window is tuned for 100 Mbps at a 100 ms RTT (1.25 MB).
+/// L4 MASQUE streams carry whole TCP flows, so that default caps a single stream near 200 Mbps
+/// on this path. Raise the per-stream and per-connection windows enough for 400+ Mbps at WARP
+/// latency while bounding aggregate buffered data per connection to 16 MiB.
+const MASQUE_STREAM_RECEIVE_WINDOW: u32 = 8 * 1024 * 1024;
+const MASQUE_CONNECTION_RECEIVE_WINDOW: u32 = 16 * 1024 * 1024;
+const MASQUE_SEND_WINDOW: u64 = 16 * 1024 * 1024;
 const MASQUE_MAX_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 const MASQUE_KEEP_ALIVE_PERIOD: Duration = Duration::from_secs(10);
 
@@ -1670,7 +1679,7 @@ pub struct Masque {
     helper: Option<HelperProxy>,
     helper_dialer: Arc<Dialer>,
     exit_policy: Option<ExitPolicy>,
-    exit_verified_conn: Mutex<Option<Arc<h3::ClientConn>>>,
+    exit_verified_epoch: Mutex<Option<u64>>,
     exit_check_lock: tokio::sync::Mutex<()>,
     exit_monitor_started: AtomicBool,
 
@@ -1746,6 +1755,8 @@ pub struct MasqueOption {
     pub handshake_via: String,
     #[serde(rename = "exit-loc", default)]
     pub exit_loc: String,
+    #[serde(rename = "l4-connections", default)]
+    pub l4_connections: i32,
 }
 
 impl core::fmt::Debug for MasqueOption {
@@ -1768,6 +1779,7 @@ impl core::fmt::Debug for MasqueOption {
             .field("cwnd", &self.cwnd)
             .field("handshake_via", &!self.handshake_via.trim().is_empty())
             .field("exit_loc", &self.exit_loc)
+            .field("l4_connections", &self.l4_connections)
             .finish_non_exhaustive()
     }
 }
@@ -1868,6 +1880,14 @@ impl Masque {
         if option.handshake_timeout < 0 {
             return Err(anyhow!("masque handshake timeout must be non-negative"));
         }
+        let l4_connections = match option.l4_connections {
+            value if value < 0 => return Err(anyhow!("masque l4-connections must not be negative")),
+            0 | 1 => 1,
+            value => usize::try_from(value)
+                .ok()
+                .filter(|&value| value <= MAX_L4_CONNECTIONS)
+                .ok_or_else(|| anyhow!("masque l4-connections must not exceed {MAX_L4_CONNECTIONS}"))?,
+        };
         let mut ip_stack_option = option.ip_stack.clone();
         ip_stack_option.normalize();
         ip_stack_option.validate()?;
@@ -1972,8 +1992,8 @@ impl Masque {
                         },
                     )
                 };
-                let traffic = Some(Arc::new(L4Client::new(run_ctx.clone(), Arc::clone(&dial_fn))));
-                let exit = has_exit_policy.then(|| Arc::new(L4Client::new(run_ctx.clone(), dial_fn)));
+                let traffic = Some(Arc::new(L4Client::new(run_ctx.clone(), Arc::clone(&dial_fn), l4_connections)));
+                let exit = has_exit_policy.then(|| Arc::new(L4Client::new(run_ctx.clone(), dial_fn, 1)));
                 (traffic, exit)
             } else {
                 (None, None)
@@ -1994,7 +2014,7 @@ impl Masque {
                 helper,
                 helper_dialer,
                 exit_policy,
-                exit_verified_conn: Mutex::new(None),
+                exit_verified_epoch: Mutex::new(None),
                 exit_check_lock: tokio::sync::Mutex::new(()),
                 exit_monitor_started: AtomicBool::new(false),
                 run_ctx,
@@ -2057,24 +2077,40 @@ impl Masque {
         let quic_crypto = quinn::crypto::rustls::QuicClientConfig::try_from(self.tls_config.config.clone())
             .map_err(|e| anyhow!("masque: invalid TLS config for quic: {e}"))?;
         let mut client_config = quinn::ClientConfig::new(Arc::new(quic_crypto));
+        let transport =
+            Self::build_masque_transport_config(&self.quic_config, self.congestion_controller, self.option.cwnd);
+        client_config.transport_config(Arc::new(transport));
+        Ok(client_config)
+    }
+
+    /// The QUIC transport settings shared by direct and helper dials. Quinn's defaults bound one
+    /// stream to 1.25 MB, which caps a single L4 MASQUE stream near 200 Mbps on a 50 ms path; the
+    /// windows below keep memory bounded per connection while allowing 400+ Mbps per stream and
+    /// across parallel streams.
+    fn build_masque_transport_config(
+        quic_config: &MasqueQuicConfig,
+        congestion_controller: CongestionController,
+        cwnd: i32,
+    ) -> quinn::TransportConfig {
         let mut transport = quinn::TransportConfig::default();
-        if self.quic_config.keep_alive_period > Duration::ZERO {
-            transport.keep_alive_interval(Some(self.quic_config.keep_alive_period));
+        if quic_config.keep_alive_period > Duration::ZERO {
+            transport.keep_alive_interval(Some(quic_config.keep_alive_period));
         }
         if let Ok(idle_timeout) = MASQUE_MAX_IDLE_TIMEOUT.try_into() {
             transport.max_idle_timeout(Some(idle_timeout));
         }
-        if self.quic_config.initial_packet_size >= 1200 {
-            let _ = transport.initial_mtu(self.quic_config.initial_packet_size);
+        if quic_config.initial_packet_size >= 1200 {
+            let _ = transport.initial_mtu(quic_config.initial_packet_size);
         }
-        if self.quic_config.enable_datagrams {
+        if quic_config.enable_datagrams {
             transport.datagram_receive_buffer_size(Some(MASQUE_DATAGRAM_BUFFER_SIZE));
             transport.datagram_send_buffer_size(MASQUE_DATAGRAM_BUFFER_SIZE);
         }
+        transport.stream_receive_window(quinn::VarInt::from_u32(MASQUE_STREAM_RECEIVE_WINDOW));
+        transport.receive_window(quinn::VarInt::from_u32(MASQUE_CONNECTION_RECEIVE_WINDOW));
+        transport.send_window(MASQUE_SEND_WINDOW);
+        transport.congestion_controller_factory(congestion_controller_factory(congestion_controller, cwnd));
         transport
-            .congestion_controller_factory(congestion_controller_factory(self.congestion_controller, self.option.cwnd));
-        client_config.transport_config(Arc::new(transport));
-        Ok(client_config)
     }
 
     /// See the module doc: dials `quinn` directly instead of bridging through
@@ -2098,8 +2134,12 @@ impl Masque {
             IpAddr::V6(_) => SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0),
         };
         let mut endpoint = if self.option.basic.dialer_proxy.is_empty() {
-            let socket = bind_quic_client_socket(bind_addr)
-                .map_err(|e| anyhow!("masque: failed to bind quic endpoint socket: {e}"))?;
+            let socket = if self.option.network == "h3-l4proxy" {
+                bind_quic_client_socket_with_buffers(bind_addr, L4_SOCKET_RECV_BUFFER, L4_SOCKET_SEND_BUFFER)
+            } else {
+                bind_quic_client_socket(bind_addr)
+            }
+            .map_err(|e| anyhow!("masque: failed to bind quic endpoint socket: {e}"))?;
             quinn::Endpoint::new(masque_endpoint_config(), None, socket, runtime)
                 .map_err(|e| anyhow!("masque: failed to create quic endpoint: {e}"))?
         } else {
@@ -2215,13 +2255,14 @@ impl Masque {
             IpAddr::V6(_) => SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0),
         };
         let adapter_name = self.base.name.clone();
-        let direct_std = match bind_quic_client_socket(bind_addr) {
-            Ok(socket) => socket,
-            Err(err) => {
-                helper_socket.shutdown();
-                return Err(anyhow!("masque: failed to bind direct quic socket: {err}"));
-            }
-        };
+        let direct_std =
+            match bind_quic_client_socket_with_buffers(bind_addr, L4_SOCKET_RECV_BUFFER, L4_SOCKET_SEND_BUFFER) {
+                Ok(socket) => socket,
+                Err(err) => {
+                    helper_socket.shutdown();
+                    return Err(anyhow!("masque: failed to bind direct quic socket: {err}"));
+                }
+            };
         let direct_addr = match direct_std.local_addr() {
             Ok(addr) => addr,
             Err(err) => {
@@ -2665,7 +2706,7 @@ impl Masque {
             () = ctx.cancelled() => Err(context_canceled()),
         };
         if self.exit_l4_client.is_some() {
-            let _ = exit_client.close_conn(None).await;
+            let _ = exit_client.close_conn(None);
         }
         result
     }
@@ -2675,8 +2716,8 @@ impl Masque {
             return Ok(());
         };
         let l4_client = self.l4_client.as_ref().ok_or_else(|| anyhow!("masque exit-loc requires l4_client"))?;
-        if let Some(checked) = self.exit_verified_conn.lock().clone()
-            && l4_client.current_conn().is_some_and(|current| Arc::ptr_eq(&checked, &current))
+        if let Some(checked) = *self.exit_verified_epoch.lock()
+            && l4_client.has_live_conn_at_epoch(checked)
         {
             return Ok(());
         }
@@ -2684,8 +2725,8 @@ impl Masque {
             guard = self.exit_check_lock.lock() => guard,
             () = ctx.cancelled() => return Err(context_canceled()),
         };
-        if let Some(checked) = self.exit_verified_conn.lock().clone()
-            && l4_client.current_conn().is_some_and(|current| Arc::ptr_eq(&checked, &current))
+        if let Some(checked) = *self.exit_verified_epoch.lock()
+            && l4_client.has_live_conn_at_epoch(checked)
         {
             return Ok(());
         }
@@ -2696,14 +2737,14 @@ impl Masque {
             }
             let lookup = self.lookup_exit_country(ctx);
             tokio::pin!(lookup);
-            let mut preconnect = Box::pin(l4_client.dial_conn(ctx.clone()));
-            let mut conn_result = None;
+            let mut preconnect = Box::pin(l4_client.preconnect_epoch(ctx, l4_client.pool_size()));
+            let mut preconnect_result = None;
             let lookup_result = loop {
                 tokio::select! {
-                    // cancel-safe: dropping `preconnect` drops the dial future, whose
-                    // `DialCancelGuard` stops the watcher and cancels the helper dial.
-                    result = preconnect.as_mut(), if conn_result.is_none() => {
-                        conn_result = Some(result);
+                    // cancel-safe: dropping `preconnect` drops every in-flight dial future, whose
+                    // drop guards cancel the helper dial and release the pool slots.
+                    result = preconnect.as_mut(), if preconnect_result.is_none() => {
+                        preconnect_result = Some(result);
                     }
                     // cancel-safe: this arm borrows the pinned lookup future instead of
                     // consuming it; a completed lookup closes its dedicated probe connection.
@@ -2712,19 +2753,25 @@ impl Masque {
             };
             match lookup_result {
                 Ok(country) if policy.accepts(&country) => {
-                    let conn_result = match conn_result {
+                    let preconnect_result = match preconnect_result {
                         Some(result) => result,
                         None => preconnect.as_mut().await,
                     };
                     drop(preconnect);
-                    match conn_result {
-                        Ok(conn) => {
-                            *self.exit_verified_conn.lock() = Some(conn);
+                    match preconnect_result {
+                        Ok(epoch) if l4_client.has_live_conn_at_epoch(epoch) => {
+                            *self.exit_verified_epoch.lock() = Some(epoch);
                             return Ok(());
                         }
+                        Ok(_) => {
+                            self.exit_verified_epoch.lock().take();
+                            let _ = l4_client.close_conn(None);
+                            last_err = anyhow!("masque exit location pool changed during verification");
+                        }
                         Err(err) => {
-                            let _ = l4_client.close_conn(None).await;
-                            return Err(err);
+                            self.exit_verified_epoch.lock().take();
+                            let _ = l4_client.close_conn(None);
+                            return Err(if ctx.is_cancelled() { context_canceled() } else { err });
                         }
                     }
                 }
@@ -2735,8 +2782,8 @@ impl Masque {
                         self.base.name,
                         policy.describe()
                     );
-                    self.exit_verified_conn.lock().take();
-                    let _ = l4_client.close_conn(None).await;
+                    self.exit_verified_epoch.lock().take();
+                    let _ = l4_client.close_conn(None);
                     let rejected = anyhow!("masque exit location {country} does not satisfy {}", policy.describe());
                     tokio::select! {
                         () = tokio::time::sleep(EXIT_MISMATCH_BACKOFF) => {}
@@ -2747,8 +2794,8 @@ impl Masque {
                 Err(err) => {
                     drop(preconnect);
                     warnln!("[Masque]({}) exit location lookup failed: {err}; reconnecting", self.base.name);
-                    self.exit_verified_conn.lock().take();
-                    let _ = l4_client.close_conn(None).await;
+                    self.exit_verified_epoch.lock().take();
+                    let _ = l4_client.close_conn(None);
                     last_err = anyhow!("masque exit location could not be checked: {err}");
                 }
             }
@@ -2786,22 +2833,23 @@ impl Masque {
                 let Some(l4_client) = masque.l4_client.as_ref() else {
                     continue;
                 };
-                let Some(conn) = l4_client.current_conn() else {
+                let Some(epoch_before) = l4_client.live_epoch() else {
                     continue;
                 };
                 let _guard = tokio::select! {
                     guard = masque.exit_check_lock.lock() => guard,
                     () = run_ctx.cancelled() => return,
                 };
-                let Some(current) = l4_client.current_conn() else {
-                    continue;
-                };
-                if !Arc::ptr_eq(&conn, &current) {
+                if !l4_client.has_live_conn_at_epoch(epoch_before) {
                     continue;
                 }
                 match masque.lookup_exit_country(&run_ctx).await {
                     Ok(country) if policy.accepts(&country) => {
-                        *masque.exit_verified_conn.lock() = Some(current);
+                        if l4_client.has_live_conn_at_epoch(epoch_before) {
+                            *masque.exit_verified_epoch.lock() = Some(epoch_before);
+                        } else {
+                            masque.exit_verified_epoch.lock().take();
+                        }
                     }
                     Ok(country) => {
                         warnln!(
@@ -2809,8 +2857,8 @@ impl Masque {
                             masque.base.name,
                             policy.describe()
                         );
-                        masque.exit_verified_conn.lock().take();
-                        let _ = l4_client.close_conn(Some(&current)).await;
+                        masque.exit_verified_epoch.lock().take();
+                        let _ = l4_client.close_conn(None);
                     }
                     Err(err) => {
                         debugln!("[Masque]({}) periodic exit location check failed: {err}", masque.base.name);
@@ -3319,8 +3367,10 @@ impl CProxyAdapter for Masque {
             let _ = tun_device.close();
         }
         if let Some(l4_client) = &self.l4_client {
-            let l4_client = Arc::clone(l4_client);
-            let _ = tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(l4_client.close()));
+            let _ = l4_client.close();
+        }
+        if let Some(exit_l4_client) = &self.exit_l4_client {
+            let _ = exit_l4_client.close();
         }
         Ok(())
     }
@@ -3402,6 +3452,29 @@ mod tests {
         assert_eq!(window(CongestionController::Bbr, 16), 16 * 1242);
         assert_eq!(window(CongestionController::BbrMetaV1, 0), 32 * 1280);
         assert_eq!(window(CongestionController::BbrMetaV1, 16), 16 * 1280);
+    }
+
+    /// The L4 MASQUE transport must advertise flow-control windows above quinn's 1.25 MB default,
+    /// while still bounding the aggregate receive window per connection.
+    #[test]
+    fn masque_transport_config_raises_quic_flow_control_windows() {
+        let config = MasqueQuicConfig {
+            enable_datagrams: true,
+            initial_packet_size: 1242,
+            keep_alive_period: MASQUE_KEEP_ALIVE_PERIOD,
+        };
+        let transport = Masque::build_masque_transport_config(&config, CongestionController::NewReno, 0);
+        let debug = format!("{transport:?}");
+        assert!(
+            debug.contains(&format!("stream_receive_window: {MASQUE_STREAM_RECEIVE_WINDOW}")),
+            "missing raised stream window: {debug}"
+        );
+        assert!(
+            debug.contains(&format!("receive_window: {MASQUE_CONNECTION_RECEIVE_WINDOW}")),
+            "missing raised connection window: {debug}"
+        );
+        assert!(debug.contains(&format!("send_window: {MASQUE_SEND_WINDOW}")), "missing raised send window: {debug}");
+        assert!(debug.contains("keep_alive_interval: Some(10s)"), "keepalive must stay configured: {debug}");
     }
 
     /// The untouched default sender runs in Reno mode, so `Unset` must build the same controller as
@@ -4298,5 +4371,42 @@ mod tests {
         let _ = keep_tx.send(());
         server.await.expect("socks server task");
         relay.await.expect("relay task");
+    }
+
+    #[test]
+    fn masque_l4_connections_defaults_and_validates() {
+        let (private_key, public_key) = test_key_material();
+        let make = |l4_connections: i32, exit_loc: &str| MasqueOption {
+            name: "test-masque".to_owned(),
+            server: "example.com".to_owned(),
+            port: 443,
+            private_key: private_key.clone(),
+            public_key: public_key.clone(),
+            network: "h3-l4proxy".to_owned(),
+            exit_loc: exit_loc.to_owned(),
+            l4_connections,
+            ..Default::default()
+        };
+
+        for (value, expected) in [(0, 1), (1, 1), (2, 2), (MAX_L4_CONNECTIONS as i32, MAX_L4_CONNECTIONS)] {
+            let masque = Masque::new(make(value, "")).expect("valid l4-connections");
+            let client = masque.l4_client.as_ref().expect("traffic l4 client");
+            assert_eq!(client.pool_size(), expected, "l4-connections={value}");
+        }
+
+        let masque = Masque::new(make(3, "DE")).expect("valid l4-connections with exit-loc");
+        assert_eq!(masque.l4_client.as_ref().expect("traffic client").pool_size(), 3);
+        assert_eq!(masque.exit_l4_client.as_ref().expect("exit client").pool_size(), 1);
+
+        let err = Masque::new(make(-1, "")).expect_err("negative l4-connections");
+        assert!(err.to_string().contains("negative"), "{err}");
+        let err = Masque::new(make(MAX_L4_CONNECTIONS as i32 + 1, "")).expect_err("excess l4-connections");
+        assert!(err.to_string().contains(&MAX_L4_CONNECTIONS.to_string()), "{err}");
+
+        let option: MasqueOption = serde_json::from_str(r#"{"l4-connections": 4}"#).expect("decode l4-connections");
+        assert_eq!(option.l4_connections, 4);
+        let option: MasqueOption = serde_json::from_str("{}").expect("decode default l4-connections");
+        assert_eq!(option.l4_connections, 0);
+        assert!(format!("{:?}", make(4, "")).contains("l4_connections: 4"));
     }
 }
