@@ -45,8 +45,8 @@ use md5::{Digest as _, Md5};
 use murmur_sing::metadata::Socksaddr;
 use murmur_std_compat::net::{Addr, Conn as NetConn, TcpAddr};
 use murmur_transport_vmess::sing::client::Client;
-use sha3::digest::{ExtendableOutput, Update, XofReader};
-use sha3::{Shake128, Shake128Reader};
+use shake::digest::{ExtendableOutput, Update, XofReader};
+use shake::{Shake128, Shake128Reader};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf};
 use uuid::Uuid;
 

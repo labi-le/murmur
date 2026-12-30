@@ -16,7 +16,7 @@
 //! regardless of that user's `alter_id` — only the separate legacy alter-id map path (not
 //! implemented) cares about it.
 //!
-//! [`shake128`] wraps the `sha3` crate's SHAKE128 XOF for VMess AEAD-2's chunk-length masking and
+//! [`shake128`] wraps the `shake` crate's SHAKE128 XOF for VMess AEAD-2's chunk-length masking and
 //! optional padding, byte-for-byte identical to the SHAKE128 output the known-answer vectors
 //! encode (see `kat_tests`).
 
