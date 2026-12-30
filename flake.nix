@@ -1,12 +1,18 @@
 {
   description = "murmur dev shells";
 
-  inputs.nixpkgs.url = "github:nixos/nixpkgs/643809054d65fdd466a63e3155b8c498cb483c04";
+  inputs = {
+    nixpkgs.url = "github:nixos/nixpkgs/643809054d65fdd466a63e3155b8c498cb483c04";
+    # sccache uses a versioned client/server protocol; this matches the host
+    # service on pc (0.21.0) without moving the Rust toolchain pin.
+    nixpkgs-sccache.url = "github:nixos/nixpkgs/23bf3288d87fd6d46b0f2ef6e7050b770839f5d6";
+  };
 
-  outputs = { self, nixpkgs }:
+  outputs = { self, nixpkgs, nixpkgs-sccache }:
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; };
+      sccache = nixpkgs-sccache.legacyPackages.${system}.sccache;
     in {
       devShells.${system} = {
         default = pkgs.mkShell {
@@ -32,7 +38,7 @@
 
           CARGO_INCREMENTAL = "0";
           RUST_BACKTRACE = "1";
-          RUSTC_WRAPPER = "${pkgs.sccache}/bin/sccache";
+          RUSTC_WRAPPER = "${sccache}/bin/sccache";
           SCCACHE_CACHE_SIZE = "20G";
           SCCACHE_DIR = "/var/cache/sccache";
           SCCACHE_SERVER_UDS = "/run/sccache/sccache.sock";
@@ -52,7 +58,7 @@
               pkgs.cmake
               pkgs.perl
               pkgs.pkg-config
-              pkgs.sccache
+              sccache
             ];
 
             CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER = "${targetPrefix}gcc";
@@ -88,7 +94,7 @@
               pkgs.cmake
               pkgs.perl
               pkgs.pkg-config
-              pkgs.sccache
+              sccache
             ];
 
             CARGO_TARGET_MIPSEL_UNKNOWN_LINUX_MUSL_LINKER = "${targetPrefix}gcc";
@@ -113,7 +119,7 @@
               pkgs.cmake
               pkgs.perl
               pkgs.pkg-config
-              pkgs.sccache
+              sccache
             ];
 
             CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER = "${targetPrefix}gcc";
@@ -141,7 +147,7 @@
               pkgs.nasm
               pkgs.cmake
               pkgs.perl
-              pkgs.sccache
+              sccache
             ];
 
             CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = "${targetPrefix}gcc";
@@ -154,7 +160,7 @@
             RUSTFLAGS = "-L native=${pthreads}/lib";
             CARGO_INCREMENTAL = "0";
             RUST_BACKTRACE = "1";
-            RUSTC_WRAPPER = "${pkgs.sccache}/bin/sccache";
+            RUSTC_WRAPPER = "${sccache}/bin/sccache";
             SCCACHE_CACHE_SIZE = "20G";
             SCCACHE_DIR = "/var/cache/sccache";
             SCCACHE_SERVER_UDS = "/run/sccache/sccache.sock";
