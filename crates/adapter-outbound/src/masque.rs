@@ -782,6 +782,10 @@ impl HelperSocket {
 /// PATH_CHALLENGE; quinn answers from the direct path.
 struct MovableUdpSocket {
     state: Mutex<MovableUdpState>,
+    /// quinn sizes its receive buffers once, from the endpoint's initial socket. Include the
+    /// direct socket's GRO capacity before the switch, or Linux UDP_GRO truncates every coalesced
+    /// batch to the helper socket's single-datagram iovec.
+    recv_segments: usize,
 }
 
 struct MovableUdpState {
@@ -790,33 +794,40 @@ struct MovableUdpState {
     old: Option<Arc<dyn AsyncUdpSocket>>,
     send_poller: Option<(Arc<dyn AsyncUdpSocket>, Pin<Box<dyn UdpPoller>>)>,
     recv_waker: Option<Waker>,
+    send_waker: Option<Waker>,
 }
 
 impl MovableUdpSocket {
-    fn new(initial: Arc<dyn AsyncUdpSocket>) -> Self {
+    fn new(initial: Arc<dyn AsyncUdpSocket>, direct: &Arc<dyn AsyncUdpSocket>) -> Self {
+        let recv_segments = initial.max_receive_segments().max(direct.max_receive_segments());
         Self {
+            recv_segments,
             state: Mutex::new(MovableUdpState {
                 send: Arc::clone(&initial),
                 direct: None,
                 old: Some(initial),
                 send_poller: None,
                 recv_waker: None,
+                send_waker: None,
             }),
         }
     }
 
     fn switch_to_direct(&self, direct: Arc<dyn AsyncUdpSocket>) {
-        let waker = {
+        let (recv_waker, send_waker) = {
             let mut state = self.state.lock();
             let old = std::mem::replace(&mut state.send, Arc::clone(&direct));
             state.direct = Some(direct);
             state.old = Some(old);
             state.send_poller = None;
-            state.recv_waker.take()
+            (state.recv_waker.take(), state.send_waker.take())
         };
-        // The quinn endpoint driver is parked on the helper socket's readiness; wake it so its
-        // next poll_recv observes the direct socket and registers there instead.
-        if let Some(waker) = waker {
+        // Wake both quinn drivers: they may be parked on the helper socket's readiness, and the
+        // next poll must register on the direct socket instead.
+        if let Some(waker) = recv_waker {
+            waker.wake();
+        }
+        if let Some(waker) = send_waker {
             waker.wake();
         }
     }
@@ -860,6 +871,7 @@ impl UdpPoller for MovableUdpPoller {
             let poller = Arc::clone(&current).create_io_poller();
             state.send_poller = Some((current, poller));
         }
+        state.send_waker = Some(cx.waker().clone());
         let result = match state.send_poller.as_mut() {
             Some((_, poller)) => poller.as_mut().poll_writable(cx),
             None => Poll::Ready(Err(io::Error::new(
@@ -931,13 +943,7 @@ impl AsyncUdpSocket for MovableUdpSocket {
     }
 
     fn max_receive_segments(&self) -> usize {
-        let state = self.state.lock();
-        state
-            .direct
-            .as_ref()
-            .or(state.old.as_ref())
-            .or(Some(&state.send))
-            .map_or(1, |socket| socket.max_receive_segments())
+        self.recv_segments
     }
 
     fn may_fragment(&self) -> bool {
@@ -2175,8 +2181,41 @@ impl Masque {
             () = ctx.cancelled() => return Err(context_canceled()),
         };
 
+        let bind_addr = match remote.ip() {
+            IpAddr::V4(_) => SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0),
+            IpAddr::V6(_) => SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0),
+        };
+        let adapter_name = self.base.name.clone();
+        let direct_std = match bind_quic_client_socket(bind_addr) {
+            Ok(socket) => socket,
+            Err(err) => {
+                helper_socket.shutdown();
+                return Err(anyhow!("masque: failed to bind direct quic socket: {err}"));
+            }
+        };
+        let direct_addr = match direct_std.local_addr() {
+            Ok(addr) => addr,
+            Err(err) => {
+                helper_socket.shutdown();
+                return Err(anyhow!("masque: direct quic socket has no local address: {err}"));
+            }
+        };
+        let warmup_socket = match direct_std.try_clone() {
+            Ok(socket) => Some(socket),
+            Err(err) => {
+                warnln!("[Masque]({adapter_name}) handshake-via warm-up socket clone failed: {err}");
+                None
+            }
+        };
+        let direct_socket = match runtime.wrap_udp_socket(direct_std) {
+            Ok(socket) => socket,
+            Err(err) => {
+                helper_socket.shutdown();
+                return Err(anyhow!("masque: failed to wrap direct quic socket: {err}"));
+            }
+        };
         let warmup_config = client_config.clone();
-        let movable = Arc::new(MovableUdpSocket::new(helper_socket.as_async_udp()));
+        let movable = Arc::new(MovableUdpSocket::new(helper_socket.as_async_udp(), &direct_socket));
         let movable_handle: Arc<MovableUdpSocket> = Arc::clone(&movable);
         let endpoint_socket: Arc<dyn AsyncUdpSocket> = movable_handle;
         let mut endpoint = match quinn::Endpoint::new_with_abstract_socket(
@@ -2253,63 +2292,32 @@ impl Masque {
         }
 
         let helper_label = helper.describe();
-        let adapter_name = self.base.name.clone();
         let migration_endpoint = endpoint.clone();
         let migration_connection = connection.clone();
         let migration_runtime = runtime;
         let migrate: MigrateQuicFn = Box::new(move |migration_ctx: CancellationToken| {
             Box::pin(async move {
-                let bind_addr = match remote.ip() {
-                    IpAddr::V4(_) => SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0),
-                    IpAddr::V6(_) => SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0),
-                };
-                let direct_std = match bind_quic_client_socket(bind_addr) {
-                    Ok(socket) => socket,
-                    Err(err) => {
-                        helper_socket.shutdown();
-                        return Err(anyhow!("masque: failed to bind direct quic socket: {err}"));
-                    }
-                };
-                let direct_addr = match direct_std.local_addr() {
-                    Ok(addr) => addr,
-                    Err(err) => {
-                        helper_socket.shutdown();
-                        return Err(anyhow!("masque: direct quic socket has no local address: {err}"));
-                    }
-                };
-                match direct_std.try_clone() {
-                    Ok(warmup_socket) => {
-                        match warm_up_direct_path(
-                            Arc::clone(&migration_runtime),
-                            warmup_config,
-                            remote,
-                            &server_name,
-                            warmup_socket,
-                            &migration_ctx,
-                        )
-                        .await
-                        {
-                            Ok(()) => {}
-                            Err(_err) if migration_ctx.is_cancelled() => {
-                                helper_socket.shutdown();
-                                return Err(context_canceled());
-                            }
-                            Err(err) => {
-                                warnln!("[Masque]({adapter_name}) handshake-via warm-up on direct line failed: {err}");
-                            }
+                if let Some(warmup_socket) = warmup_socket {
+                    match warm_up_direct_path(
+                        Arc::clone(&migration_runtime),
+                        warmup_config,
+                        remote,
+                        &server_name,
+                        warmup_socket,
+                        &migration_ctx,
+                    )
+                    .await
+                    {
+                        Ok(()) => {}
+                        Err(_err) if migration_ctx.is_cancelled() => {
+                            helper_socket.shutdown();
+                            return Err(context_canceled());
+                        }
+                        Err(err) => {
+                            warnln!("[Masque]({adapter_name}) handshake-via warm-up on direct line failed: {err}");
                         }
                     }
-                    Err(err) => {
-                        warnln!("[Masque]({adapter_name}) handshake-via warm-up socket clone failed: {err}");
-                    }
                 }
-                let direct_socket = match migration_runtime.wrap_udp_socket(direct_std) {
-                    Ok(socket) => socket,
-                    Err(err) => {
-                        helper_socket.shutdown();
-                        return Err(anyhow!("masque: failed to wrap direct quic socket: {err}"));
-                    }
-                };
                 let before = migration_connection.stats().frame_rx.path_challenge;
                 let before_response = migration_connection.stats().frame_tx.path_response;
                 movable.switch_to_direct(direct_socket);
@@ -3981,6 +3989,57 @@ mod tests {
             der_bit_string(&public_key_bytes),
         ]));
         (BASE64_STANDARD.encode(&private_key_der), BASE64_STANDARD.encode(&public_key_der))
+    }
+
+    #[derive(Debug)]
+    struct FixedReceiveSegmentsSocket {
+        segments: usize,
+    }
+
+    #[derive(Debug)]
+    struct NeverWritablePoller;
+
+    impl UdpPoller for NeverWritablePoller {
+        fn poll_writable(self: Pin<&mut Self>, _cx: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
+            Poll::Pending
+        }
+    }
+
+    impl AsyncUdpSocket for FixedReceiveSegmentsSocket {
+        fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn UdpPoller>> {
+            Box::pin(NeverWritablePoller)
+        }
+
+        fn try_send(&self, _transmit: &UdpTransmit<'_>) -> io::Result<()> {
+            Err(io::Error::from(io::ErrorKind::WouldBlock))
+        }
+
+        fn poll_recv(
+            &self,
+            _cx: &mut TaskContext<'_>,
+            _bufs: &mut [io::IoSliceMut<'_>],
+            _meta: &mut [RecvMeta],
+        ) -> Poll<io::Result<usize>> {
+            Poll::Pending
+        }
+
+        fn local_addr(&self) -> io::Result<SocketAddr> {
+            Ok(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 9))
+        }
+
+        fn max_receive_segments(&self) -> usize {
+            self.segments
+        }
+    }
+
+    #[test]
+    fn movable_udp_socket_advertises_direct_receive_capacity_before_switch() {
+        let helper: Arc<dyn AsyncUdpSocket> = Arc::new(FixedReceiveSegmentsSocket { segments: 1 });
+        let direct: Arc<dyn AsyncUdpSocket> = Arc::new(FixedReceiveSegmentsSocket { segments: 64 });
+        let movable = MovableUdpSocket::new(helper, &direct);
+        assert_eq!(movable.max_receive_segments(), 64);
+        movable.switch_to_direct(direct);
+        assert_eq!(movable.max_receive_segments(), 64);
     }
 
     #[test]
