@@ -3467,7 +3467,7 @@ name = "murmur"
 version = "1.19.15"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "murmur-adapter-outbound",
  "murmur-common",
  "murmur-compat",
@@ -3521,7 +3521,7 @@ version = "1.19.15"
 dependencies = [
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "ipnet",
  "murmur-common",
  "murmur-common-net",
@@ -3540,7 +3540,7 @@ version = "1.19.15"
 dependencies = [
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "futures",
  "geiserx_tailscale",
@@ -3685,7 +3685,7 @@ dependencies = [
  "anyhow",
  "arc-swap",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "futures",
  "hex",
@@ -3728,7 +3728,7 @@ name = "murmur-common-convert"
 version = "1.19.15"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "murmur-common",
  "murmur-log",
  "rand 0.9.5",
@@ -3754,7 +3754,7 @@ version = "1.19.15"
 dependencies = [
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "chrono",
  "futures",
@@ -3802,7 +3802,7 @@ version = "1.19.15"
 dependencies = [
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bitflags 2.13.2",
  "chacha20poly1305 0.11.0",
  "chrono",
@@ -3842,7 +3842,7 @@ name = "murmur-component-ca"
 version = "1.19.15"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "chrono",
  "ed25519-dalek 3.0.0",
@@ -3892,7 +3892,7 @@ name = "murmur-component-ech"
 version = "1.19.15"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "futures",
  "murmur-component-tls",
  "murmur-constant",
@@ -3922,7 +3922,7 @@ name = "murmur-component-generator"
 version = "1.19.15"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "murmur-component-ech",
  "murmur-transport-sudoku",
  "murmur-transport-vless",
@@ -3958,7 +3958,7 @@ name = "murmur-component-http"
 version = "1.19.15"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "http",
  "http-body-util",
@@ -4294,7 +4294,7 @@ version = "1.19.15"
 dependencies = [
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "chrono",
  "futures",
@@ -4339,7 +4339,7 @@ dependencies = [
  "aes-gcm 0.11.1",
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "hex",
  "hickory-proto",
  "ipnet",
@@ -4371,7 +4371,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "backtrace",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "chrono",
  "flate2",
@@ -4474,7 +4474,7 @@ dependencies = [
  "anyhow",
  "arc-swap",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "criterion",
  "dashmap",
@@ -4655,7 +4655,7 @@ version = "1.19.15"
 dependencies = [
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "chacha20poly1305 0.11.0",
  "hmac 0.13.0",
@@ -4711,7 +4711,7 @@ version = "1.19.15"
 dependencies = [
  "aes-gcm 0.11.1",
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chacha20poly1305 0.11.0",
  "ed25519-dalek 3.0.0",
  "hkdf 0.13.0",
@@ -5006,7 +5006,7 @@ version = "1.19.15"
 dependencies = [
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "blake2 0.11.0",
  "bytes",
  "futures",
@@ -5033,7 +5033,7 @@ name = "murmur-transport-jls"
 version = "1.19.15"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "murmur-common",
  "murmur-common-net",
  "murmur-component-ca",
@@ -5113,7 +5113,7 @@ version = "1.19.15"
 dependencies = [
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "dashmap",
  "futures",
@@ -5166,7 +5166,7 @@ dependencies = [
  "anyhow",
  "arc-swap",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chacha20poly1305 0.11.0",
  "chrono",
  "cipher 0.5.3",
@@ -5203,7 +5203,7 @@ version = "1.19.15"
 dependencies = [
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "futures",
  "hkdf 0.13.0",
@@ -5240,7 +5240,7 @@ dependencies = [
  "aes-gcm 0.11.1",
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "blake3",
  "cfb-mode",
  "chacha20 0.10.2",
@@ -5297,7 +5297,7 @@ name = "murmur-transport-simple-obfs"
 version = "1.19.15"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "murmur-common-net",
  "murmur-common-pool",
@@ -5343,7 +5343,7 @@ dependencies = [
  "aes 0.9.4",
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "cipher 0.5.3",
  "crc32fast",
@@ -5371,7 +5371,7 @@ dependencies = [
  "aes-gcm 0.11.1",
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "byteorder",
  "bytes",
  "chacha20poly1305 0.11.0",
@@ -5417,7 +5417,7 @@ dependencies = [
  "aes-gcm 0.11.1",
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "byteorder",
  "bytes",
  "chacha20 0.10.2",
@@ -5445,7 +5445,7 @@ version = "1.19.15"
 dependencies = [
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "futures",
  "h3",
@@ -5521,7 +5521,7 @@ dependencies = [
  "aes-gcm 0.11.1",
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "blake3",
  "chacha20poly1305 0.11.0",
  "chrono",
@@ -5567,7 +5567,7 @@ dependencies = [
  "aes-gcm 0.11.1",
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "cfb-mode",
  "chacha20poly1305 0.11.0",
@@ -5615,7 +5615,7 @@ version = "1.19.15"
 dependencies = [
  "anyhow",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "chrono",
  "dashmap",
