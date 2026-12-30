@@ -171,7 +171,7 @@ yaml_serde = "0.10.7"
 sevenz-rust2 = "0.30"
 sha1 = "0.11.0"
 sha2 = "0.11.0"
-sha3 = "0.11.0"
+shake = "0.1.0"
 smoltcp = { version = "0.14.0", default-features = false, features = ["std", "log", "medium-ip", "proto-ipv4", "proto-ipv6", "socket-tcp", "socket-udp"] }
 socket2 = { version = "0.6", features = ["all"] }
 subtle = "2.6.1"

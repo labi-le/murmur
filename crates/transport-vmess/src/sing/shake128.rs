@@ -1,9 +1,9 @@
 //! SHAKE128, as used for chunk-length masking and global padding: absorb once, then squeeze an
-//! unbounded stream. The same FIPS 202 SHAKE128 the `sha3` crate implements; `kat_tests` pins the
+//! unbounded stream. The same FIPS 202 SHAKE128 the `shake` crate implements; `kat_tests` pins the
 //! squeeze order against fixed output.
 
-use sha3::digest::{ExtendableOutput, Update, XofReader};
-use sha3::{Shake128, Shake128Reader};
+use shake::digest::{ExtendableOutput, Update, XofReader};
+use shake::{Shake128, Shake128Reader};
 
 /// One SHAKE128 stream shared by the masking and padding roles, read as big-endian `u16`s in
 /// order.
