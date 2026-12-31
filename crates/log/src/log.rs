@@ -197,6 +197,7 @@ pub fn level() -> LogLevel {
 
 pub fn set_level(new_level: LogLevel) {
     init();
+    let _levels = SUBSCRIBER_LEVELS.lock();
     LEVEL.store(new_level.0, Ordering::SeqCst);
     refresh_effective_level();
 }
@@ -979,5 +980,21 @@ mod tests {
             un_subscribe(second).await;
             un_subscribe(first).await;
         });
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn concurrent_level_and_subscription_updates_keep_the_gate_consistent() {
+        let _guard = SUBSCRIPTION_TEST_LOCK.lock().await;
+        init();
+        set_level(LogLevel::DEBUG);
+        for _ in 0..64 {
+            let sub = subscribe_with_level(LogLevel::DEBUG).await.expect("debug subscription");
+            let setter = std::thread::spawn(|| set_level(LogLevel::WARNING));
+            un_subscribe(sub).await;
+            setter.join().expect("level setter thread");
+            assert_eq!(level(), LogLevel::WARNING);
+            assert!(!enabled(LogLevel::DEBUG), "no debug subscriber remains and stdout is at WARNING");
+        }
+        set_level(LogLevel::INFO);
     }
 }
