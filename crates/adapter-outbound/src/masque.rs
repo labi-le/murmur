@@ -3875,6 +3875,30 @@ mod tests {
         }
     }
 
+    /// Captures `BlockingTun::read_calls` at the moment the packet is delivered, so the
+    /// pending-before-read assertion cannot race with the reader looping into its next TUN read.
+    struct RecordingIpConnWithReadProbe {
+        written: mpsc::UnboundedSender<(Vec<u8>, usize)>,
+        tun: Arc<BlockingTun>,
+    }
+
+    #[async_trait::async_trait]
+    impl IpConn for RecordingIpConnWithReadProbe {
+        async fn read_packet(&self) -> Result<Vec<u8>> {
+            Err(anyhow!("unused"))
+        }
+
+        async fn write_packet(&self, b: &mut [u8]) -> Result<Option<Vec<u8>>> {
+            let read_calls = self.tun.read_calls.load(Ordering::SeqCst);
+            let _ = self.written.send((b.to_vec(), read_calls));
+            Ok(None)
+        }
+
+        async fn close(&self) -> Result<()> {
+            Ok(())
+        }
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn an_ended_tunnel_generation_retires_its_mips_stack() {
         let (private_key, public_key) = test_key_material();
@@ -4068,7 +4092,7 @@ mod tests {
         let conn: Arc<dyn IpConn> = Arc::new(RecordingIpConn { written: tx });
         let ctx2 = CancellationToken::new();
         Masque::spawn_tun_to_ip_task(Arc::clone(&device), conn, ctx2.clone(), Arc::clone(&tun_read), "test".to_owned());
-        let delivered = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+        let (delivered, read_calls_at_delivery) = tokio::time::timeout(Duration::from_secs(5), rx.recv())
             .await
             .expect("next TUN reader did not receive the pending packet")
             .expect("next tunnel channel closed");
