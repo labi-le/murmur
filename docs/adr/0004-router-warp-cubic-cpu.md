@@ -14,9 +14,12 @@ ADR 0003 left the router at `initial-mtu: 1400` with BBR. A CPU follow-up measur
 during eight-stream `iperf3` uploads through TPROXY to the public server at `146.0.73.72:5201`
 (8 s runs, `/proc/stat`, `/proc/<pid>/task/*/stat`, `/proc/net/dev` snapshots):
 
-- Raw WAN transmit was 0.79 to 0.87 Gbps while application send was 0.71 to 0.74 Gbps and server
-  receive was 0.62 to 0.67 Gbps. The physical/provider path is the throughput ceiling, so CPU work
-  below 100 percent is headroom rather than a direct rate guarantee.
+- Application send was 0.69 to 0.74 Gbps and server receive was 0.63 to 0.68 Gbps. `eth0` is a
+  2.5 Gbps DSA conduit carrying the 1000 Mbps WAN port; its transmit counter read 0.72 to 0.79 Gbps
+  during the runs, while the provider plan is 800 Mbps. The DSA `wan` counter was not usable as an
+  absolute rate: it read 0.79 to 0.87 Gbps in BBR runs (above `eth0` TX) and 0.64 to 0.68 Gbps in
+  CUBIC runs (below application send). Treat the physical/provider path as the throughput ceiling,
+  so CPU work below 100 percent is headroom rather than a direct rate guarantee.
 - BBR runs used 1.96 to 2.14 murmur cores and 84 to 86 percent total CPU across the four cores
   (CPU 0 about 90 percent, CPUs 1 and 3 about 85 percent, CPU 2 about 76 to 80 percent). The
   remaining ~1.3 cores were kernel softirq, NAPI and other system work.
