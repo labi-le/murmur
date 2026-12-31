@@ -63,9 +63,10 @@ above 1242 are dropped on this route or endpoint even though ICMP reaches the sa
 CUBIC and BBR were within noise of each other on the same test sequence (CUBIC up8 566 Mbps and
 down8 621 Mbps; BBR pool3 up8 563 Mbps and down8 616 Mbps). BBR is the default and was kept.
 Disabling QUIC stream send fairness produced no consistent gain across alternating A/B phases and
-was reverted. Moving the Ethernet NAPI threads between CPUs and changing the RPS mask produced no
-repeatable gain beyond network noise; the packet-steering default of NAPI on CPU 0 and RPS to CPU
-2 was restored.
+was reverted. Moving a single Ethernet NAPI thread and changing the RPS mask produced no
+repeatable gain beyond network noise; only one of the two NAPI threads was moved, so the
+all-thread affinity variant remains untested. The packet-steering default of NAPI on CPU 0 and RPS
+to CPU 2 was restored.
 
 ### QUIC cipher suite
 
@@ -91,8 +92,8 @@ did not produce a repeatable throughput gain over six.
 A 1452-byte QUIC initial MTU was rejected after it black-holed and collapsed to 1200 bytes. The
 path's IP MTU is 1500, but this endpoint or route drops larger QUIC UDP packets.
 
-CUBIC, disabled send fairness and alternative NAPI/RPS placement were rejected because they did not
-improve the measured result outside noise.
+CUBIC, disabled send fairness and the tested one-thread NAPI and RPS-mask variants were rejected
+because they did not improve the measured result outside noise.
 
 Changing the global `l4-connections` default to six was rejected. Other adapters and routers do not
 share this workload, and the existing validation test pins backward-compatible defaults. The
