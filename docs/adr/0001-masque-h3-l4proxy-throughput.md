@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Superseded in part by ADR 0004 (router congestion controller).
 
 ## Context
 
