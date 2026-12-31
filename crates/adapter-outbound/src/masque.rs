@@ -4089,7 +4089,7 @@ mod tests {
         drop(permit);
 
         let (tx, mut rx) = mpsc::unbounded_channel();
-        let conn: Arc<dyn IpConn> = Arc::new(RecordingIpConn { written: tx });
+        let conn: Arc<dyn IpConn> = Arc::new(RecordingIpConnWithReadProbe { written: tx, tun: Arc::clone(&tun) });
         let ctx2 = CancellationToken::new();
         Masque::spawn_tun_to_ip_task(Arc::clone(&device), conn, ctx2.clone(), Arc::clone(&tun_read), "test".to_owned());
         let (delivered, read_calls_at_delivery) = tokio::time::timeout(Duration::from_secs(5), rx.recv())
@@ -4097,7 +4097,7 @@ mod tests {
             .expect("next TUN reader did not receive the pending packet")
             .expect("next tunnel channel closed");
         assert_eq!(delivered, packet);
-        assert_eq!(tun.read_calls.load(Ordering::SeqCst), 1, "next reader entered TUN read instead of taking pending");
+        assert_eq!(read_calls_at_delivery, 1, "next reader entered TUN read instead of taking pending");
         ctx2.cancel();
     }
 
