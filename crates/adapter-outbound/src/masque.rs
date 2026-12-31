@@ -2084,7 +2084,9 @@ impl Masque {
     }
 
     fn build_quic_client_config(&self) -> Result<quinn::ClientConfig> {
-        let quic_crypto = quinn::crypto::rustls::QuicClientConfig::try_from(self.tls_config.config.clone())
+        let tls_config =
+            self.quic_tls_config.as_ref().ok_or_else(|| anyhow!("masque: network h2 has no QUIC TLS config"))?;
+        let quic_crypto = quinn::crypto::rustls::QuicClientConfig::try_from(tls_config.config.clone())
             .map_err(|e| anyhow!("masque: invalid TLS config for quic: {e}"))?;
         let mut client_config = quinn::ClientConfig::new(Arc::new(quic_crypto));
         let transport =
