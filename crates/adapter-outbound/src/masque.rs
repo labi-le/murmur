@@ -52,7 +52,9 @@ use murmur_log::{debugln, errorln, infoln, warnln};
 use murmur_std_compat::net::{Addr, Conn, PacketConn, UdpAddr};
 use murmur_transport::socks5::socks5 as socks5t;
 use murmur_transport_masque::client_h2::{self, DialTlsFn, H2Transport, Http2Config};
-use murmur_transport_masque::l4proxy::{DialQuicFn, L4_CONNECT_SNI, L4Client, MAX_L4_CONNECTIONS, MigrateQuicFn};
+use murmur_transport_masque::l4proxy::{
+    DEFAULT_L4_CONNECTIONS, DialQuicFn, L4_CONNECT_SNI, L4Client, MAX_L4_CONNECTIONS, MigrateQuicFn,
+};
 use murmur_transport_masque::masque::{
     self as masque_transport, CONNECT_SNI, CONNECT_URI, EcdsaPrivateKey, EcdsaPublicKey, IpConn, TlsConfig,
     context_canceled, h3, max_ip_packet_size, prepare_quic_tls_config, prepare_tls_config,
@@ -75,12 +77,84 @@ const BBR_V1_INITIAL_PACKET_SIZE: u64 = 1280;
 
 const HELPER_SETUP_TIMEOUT: Duration = Duration::from_secs(4);
 const HELPER_HANDSHAKE_TIMEOUT: Duration = Duration::from_millis(2200);
+const HELPER_MAX_CONCURRENT_HANDSHAKES: usize = 8;
 const HELPER_WARMUP_TIMEOUT: Duration = Duration::from_millis(800);
 const MIGRATE_TIMEOUT: Duration = Duration::from_secs(10);
 const EXIT_LOOKUP_TIMEOUT: Duration = Duration::from_secs(10);
 const EXIT_CHECK_INTERVAL: Duration = Duration::from_secs(60);
 const HELPER_MAX_ATTEMPTS: usize = 4;
 const HELPER_RETRY_BACKOFF: Duration = Duration::from_millis(250);
+
+/// Runtime helper/migration/MTU timings. All fields have the tuned built-in defaults; config
+/// fields ending in `-ms` use `0` to select that default.
+#[derive(Clone, Copy, Debug)]
+struct MasqueTimeouts {
+    helper_setup: Duration,
+    helper_handshake: Duration,
+    helper_max_attempts: usize,
+    helper_retry_backoff: Duration,
+    migrate: Duration,
+    mtu_settle: Duration,
+    mtu_monitor_interval: Duration,
+}
+
+impl Default for MasqueTimeouts {
+    fn default() -> Self {
+        Self {
+            helper_setup: HELPER_SETUP_TIMEOUT,
+            helper_handshake: HELPER_HANDSHAKE_TIMEOUT,
+            helper_max_attempts: HELPER_MAX_ATTEMPTS,
+            helper_retry_backoff: HELPER_RETRY_BACKOFF,
+            migrate: MIGRATE_TIMEOUT,
+            mtu_settle: MTU_SETTLE_TIMEOUT,
+            mtu_monitor_interval: MTU_MONITOR_INTERVAL,
+        }
+    }
+}
+
+fn option_duration_ms(value: i32, field: &str, default: Duration) -> Result<Duration> {
+    match value {
+        0 => Ok(default),
+        value if value < 0 => Err(anyhow!("masque {field} must not be negative")),
+        value => Ok(Duration::from_millis(u64::try_from(value).map_err(|_| anyhow!("masque {field} is too large"))?)),
+    }
+}
+
+impl MasqueTimeouts {
+    fn from_option(option: &MasqueOption) -> Result<Self> {
+        let defaults = Self::default();
+        let helper_max_attempts = match option.helper_max_attempts {
+            0 => defaults.helper_max_attempts,
+            value if value < 0 => return Err(anyhow!("masque helper-max-attempts must not be negative")),
+            value => usize::try_from(value).map_err(|_| anyhow!("masque helper-max-attempts is too large"))?,
+        };
+        Ok(Self {
+            helper_setup: option_duration_ms(
+                option.helper_setup_timeout_ms,
+                "helper-setup-timeout-ms",
+                defaults.helper_setup,
+            )?,
+            helper_handshake: option_duration_ms(
+                option.helper_handshake_timeout_ms,
+                "helper-handshake-timeout-ms",
+                defaults.helper_handshake,
+            )?,
+            helper_max_attempts,
+            helper_retry_backoff: option_duration_ms(
+                option.helper_retry_backoff_ms,
+                "helper-retry-backoff-ms",
+                defaults.helper_retry_backoff,
+            )?,
+            migrate: option_duration_ms(option.migrate_timeout_ms, "migrate-timeout-ms", defaults.migrate)?,
+            mtu_settle: option_duration_ms(option.mtu_settle_timeout_ms, "mtu-settle-timeout-ms", defaults.mtu_settle)?,
+            mtu_monitor_interval: option_duration_ms(
+                option.mtu_monitor_interval_ms,
+                "mtu-monitor-interval-ms",
+                defaults.mtu_monitor_interval,
+            )?,
+        })
+    }
+}
 const EXIT_CHECK_ATTEMPTS: usize = 3;
 const EXIT_MISMATCH_BACKOFF: Duration = Duration::from_millis(750);
 const MAX_HTTP_CONNECT_HEAD: usize = 16 * 1024;
@@ -1719,6 +1793,8 @@ pub struct Masque {
     exit_l4_client: Option<Arc<L4Client>>,
     helper: Option<HelperProxy>,
     helper_dialer: Arc<Dialer>,
+    helper_handshake_limit: Arc<tokio::sync::Semaphore>,
+    timeouts: MasqueTimeouts,
     exit_policy: Option<ExitPolicy>,
     exit_verified_epoch: Mutex<Option<u64>>,
     exit_check_lock: tokio::sync::Mutex<()>,
@@ -1800,6 +1876,27 @@ pub struct MasqueOption {
     pub exit_loc: String,
     #[serde(rename = "l4-connections", default)]
     pub l4_connections: i32,
+    /// Milliseconds for establishing the helper connection; 0 uses the built-in default (4s).
+    #[serde(rename = "helper-setup-timeout-ms", default)]
+    pub helper_setup_timeout_ms: i32,
+    /// Milliseconds for the QUIC handshake through the helper; 0 uses the built-in default (2200ms).
+    #[serde(rename = "helper-handshake-timeout-ms", default)]
+    pub helper_handshake_timeout_ms: i32,
+    /// Helper attempts before giving up; 0 uses the built-in default (4).
+    #[serde(rename = "helper-max-attempts", default)]
+    pub helper_max_attempts: i32,
+    /// Milliseconds between helper retry attempts; 0 uses the built-in default (250ms).
+    #[serde(rename = "helper-retry-backoff-ms", default)]
+    pub helper_retry_backoff_ms: i32,
+    /// Milliseconds allowed for helper-to-direct QUIC migration; 0 uses the built-in default (10s).
+    #[serde(rename = "migrate-timeout-ms", default)]
+    pub migrate_timeout_ms: i32,
+    /// Milliseconds to wait for QUIC path MTU settling; 0 uses the built-in default (2s).
+    #[serde(rename = "mtu-settle-timeout-ms", default)]
+    pub mtu_settle_timeout_ms: i32,
+    /// Milliseconds between QUIC path MTU monitor checks; 0 uses the built-in default (2s).
+    #[serde(rename = "mtu-monitor-interval-ms", default)]
+    pub mtu_monitor_interval_ms: i32,
 }
 
 impl core::fmt::Debug for MasqueOption {
@@ -1933,9 +2030,10 @@ impl Masque {
         if option.handshake_timeout < 0 {
             return Err(anyhow!("masque handshake timeout must be non-negative"));
         }
+        let timeouts = MasqueTimeouts::from_option(&option)?;
         let l4_connections = match option.l4_connections {
             value if value < 0 => return Err(anyhow!("masque l4-connections must not be negative")),
-            0 | 1 => 1,
+            0 => DEFAULT_L4_CONNECTIONS,
             value => usize::try_from(value)
                 .ok()
                 .filter(|&value| value <= MAX_L4_CONNECTIONS)
@@ -1977,6 +2075,12 @@ impl Masque {
             .map_err(|e| anyhow!("failed to parse public key: {e}"))?;
 
         let l4proxy = option.network == "h3-l4proxy";
+        if l4proxy && option.l4_connections == 0 {
+            warnln!(
+                "[Masque]({}) l4-connections is not set; using safe default {DEFAULT_L4_CONNECTIONS}; increase it in config (up to {MAX_L4_CONNECTIONS}) if you expect a throughput gain",
+                option.name
+            );
+        }
 
         let helper = if option.handshake_via.trim().is_empty() {
             None
@@ -2082,6 +2186,8 @@ impl Masque {
                 exit_l4_client,
                 helper,
                 helper_dialer,
+                helper_handshake_limit: Arc::new(tokio::sync::Semaphore::new(HELPER_MAX_CONCURRENT_HANDSHAKES)),
+                timeouts,
                 exit_policy,
                 exit_verified_epoch: Mutex::new(None),
                 exit_check_lock: tokio::sync::Mutex::new(()),
@@ -2197,6 +2303,12 @@ impl Masque {
         let runtime = quinn::default_runtime().ok_or_else(|| anyhow!("masque: no async runtime found"))?;
         let client_config = self.build_quic_client_config()?;
         if let Some(helper) = self.helper.as_ref() {
+            let _permit = tokio::select! {
+                permit = self.helper_handshake_limit.acquire() => {
+                    permit.map_err(|_| anyhow!("masque: helper handshake limiter closed"))?
+                }
+                () = ctx.cancelled() => return Err(context_canceled()),
+            };
             return self.dial_quic_via_helper(ctx, remote, runtime, client_config, helper).await;
         }
 
@@ -2247,7 +2359,8 @@ impl Masque {
         helper: &HelperProxy,
     ) -> Result<(Box<dyn PacketConn>, quinn::Connection, Option<MigrateQuicFn>)> {
         let mut last_err = anyhow!("masque handshake-via: no attempt ran");
-        for attempt in 0..HELPER_MAX_ATTEMPTS {
+        let max_attempts = self.timeouts.helper_max_attempts;
+        for attempt in 0..max_attempts {
             if ctx.is_cancelled() {
                 return Err(context_canceled());
             }
@@ -2287,9 +2400,9 @@ impl Masque {
                     );
                     last_err = err;
                     let switches_to_h2_bridge = matches!(helper.kind, HelperKind::Socks5) && attempt == 0;
-                    if attempt + 1 < HELPER_MAX_ATTEMPTS && !switches_to_h2_bridge {
+                    if attempt + 1 < max_attempts && !switches_to_h2_bridge {
                         tokio::select! {
-                            () = tokio::time::sleep(HELPER_RETRY_BACKOFF) => {}
+                            () = tokio::time::sleep(self.timeouts.helper_retry_backoff) => {}
                             () = ctx.cancelled() => return Err(context_canceled()),
                         }
                     }
@@ -2312,12 +2425,15 @@ impl Masque {
         helper: &HelperProxy,
         strategy: HelperStrategy,
     ) -> Result<(Box<dyn PacketConn>, quinn::Connection, Option<MigrateQuicFn>)> {
+        let helper_setup = self.timeouts.helper_setup;
+        let helper_handshake = self.timeouts.helper_handshake;
+        let migrate_timeout = self.timeouts.migrate;
         let helper_socket = tokio::select! {
             result = tokio::time::timeout(
-                HELPER_SETUP_TIMEOUT,
+                helper_setup,
                 self.build_helper_socket(ctx, helper, strategy, remote),
             ) => result
-                .map_err(|_| anyhow!("masque handshake-via setup timed out after {}s", HELPER_SETUP_TIMEOUT.as_secs()))??,
+                .map_err(|_| anyhow!("masque handshake-via setup timed out after {}ms", helper_setup.as_millis()))??,
             () = ctx.cancelled() => return Err(context_canceled()),
         };
 
@@ -2382,7 +2498,7 @@ impl Masque {
             }
         };
         let connection = tokio::select! {
-            result = tokio::time::timeout(HELPER_HANDSHAKE_TIMEOUT, connecting) => match result {
+            result = tokio::time::timeout(helper_handshake, connecting) => match result {
                 Ok(Ok(connection)) => connection,
                 Ok(Err(err)) => {
                     helper_socket.shutdown();
@@ -2393,8 +2509,8 @@ impl Masque {
                     helper_socket.shutdown();
                     endpoint.close(quinn::VarInt::from_u32(0), b"helper handshake timed out");
                     return Err(anyhow!(
-                        "masque: quic handshake via helper timed out after {}s",
-                        HELPER_HANDSHAKE_TIMEOUT.as_secs()
+                        "masque: quic handshake via helper timed out after {}ms",
+                        helper_handshake.as_millis()
                     ));
                 }
             },
@@ -2405,7 +2521,7 @@ impl Masque {
             }
         };
 
-        let confirmed = tokio::time::timeout(HELPER_HANDSHAKE_TIMEOUT, async {
+        let confirmed = tokio::time::timeout(helper_handshake, async {
             loop {
                 if connection.stats().frame_rx.handshake_done > 0 {
                     return Ok(());
@@ -2423,7 +2539,7 @@ impl Masque {
         })
         .await
         .unwrap_or_else(|_| {
-            Err(anyhow!("masque: helper handshake was not confirmed within {}s", HELPER_HANDSHAKE_TIMEOUT.as_secs()))
+            Err(anyhow!("masque: helper handshake was not confirmed within {}ms", helper_handshake.as_millis()))
         });
         if let Err(err) = confirmed {
             connection.close(quinn::VarInt::from_u32(0), b"helper handshake unconfirmed");
@@ -2476,7 +2592,7 @@ impl Masque {
                 }
 
                 let migrated: Result<()> = tokio::select! {
-                    result = tokio::time::timeout(MIGRATE_TIMEOUT, async {
+                    result = tokio::time::timeout(migrate_timeout, async {
                         loop {
                             let stats = migration_connection.stats();
                             if stats.frame_rx.path_challenge > before && stats.frame_tx.path_response > before_response {
@@ -2495,8 +2611,8 @@ impl Masque {
                     }) => match result {
                         Ok(inner) => inner,
                         Err(_) => Err(anyhow!(
-                            "masque: quic migration via {helper_label} timed out after {}s",
-                            MIGRATE_TIMEOUT.as_secs()
+                            "masque: quic migration via {helper_label} timed out after {}ms",
+                            migrate_timeout.as_millis()
                         )),
                     },
                     () = migration_ctx.cancelled() => Err(context_canceled()),
@@ -3065,7 +3181,11 @@ impl Masque {
     /// Wait for the first DPLPMTUD probes to settle so the inner TUN stack is sized to the actual
     /// path MTU instead of quinn's pre-discovery initial MTU. Bounded by `MTU_SETTLE_TIMEOUT` so a
     /// path whose probes never return cannot stall setup.
-    async fn wait_for_path_mtu(quic_conn: &quinn::Connection, ctx: &CancellationToken) -> Result<()> {
+    async fn wait_for_path_mtu(
+        quic_conn: &quinn::Connection,
+        ctx: &CancellationToken,
+        settle_timeout: Duration,
+    ) -> Result<()> {
         let started = tokio::time::Instant::now();
         let mut last_mtu = 0u16;
         let mut last_probes = 0u64;
@@ -3085,7 +3205,7 @@ impl Masque {
             let quiet = Duration::from_millis(150).max(stats.path.rtt.saturating_mul(3)).min(Duration::from_secs(1));
             if current_mtu >= QUIC_MTU_DISCOVERY_UPPER
                 || (stable_since.elapsed() >= quiet && (probes > 0 || started.elapsed() >= quiet))
-                || started.elapsed() >= MTU_SETTLE_TIMEOUT
+                || started.elapsed() >= settle_timeout
             {
                 return Ok(());
             }
@@ -3104,9 +3224,10 @@ impl Masque {
         inner_mtu: u32,
         run_ctx: CancellationToken,
         name: String,
+        monitor_interval: Duration,
     ) {
         tokio::spawn(async move {
-            let mut interval = tokio::time::interval(MTU_MONITOR_INTERVAL);
+            let mut interval = tokio::time::interval(monitor_interval);
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             interval.tick().await;
             loop {
@@ -3165,7 +3286,7 @@ impl Masque {
             let stream_id = conn.stream_id();
             closer = TunnelCloser::Quic(transport);
             ip_conn = Arc::new(conn);
-            if let Err(err) = Self::wait_for_path_mtu(&quic_conn, ctx).await {
+            if let Err(err) = Self::wait_for_path_mtu(&quic_conn, ctx, self.timeouts.mtu_settle).await {
                 Self::close_unstarted_generation(&ip_conn, &closer, Some(dialed_pc)).await;
                 return Err(err);
             }
@@ -3229,7 +3350,14 @@ impl Masque {
         };
         let generation_ctx = self.spawn_generation_tasks(&tun_device, &ip_conn, cleanup);
         if let Some((quic_conn, stream_id)) = quic_path {
-            Self::spawn_path_mtu_monitor(quic_conn, stream_id, tun_mtu, generation_ctx, self.base.name.clone());
+            Self::spawn_path_mtu_monitor(
+                quic_conn,
+                stream_id,
+                tun_mtu,
+                generation_ctx,
+                self.base.name.clone(),
+                self.timeouts.mtu_monitor_interval,
+            );
         }
         Ok(())
     }
@@ -4631,7 +4759,7 @@ mod tests {
             ..Default::default()
         };
 
-        for (value, expected) in [(0, 1), (1, 1), (2, 2), (MAX_L4_CONNECTIONS as i32, MAX_L4_CONNECTIONS)] {
+        for (value, expected) in [(0, DEFAULT_L4_CONNECTIONS), (1, 1), (2, 2), (8, 8), (16, 16), (1024, 1024)] {
             let masque = Masque::new(make(value, "")).expect("valid l4-connections");
             let client = masque.l4_client.as_ref().expect("traffic l4 client");
             assert_eq!(client.pool_size(), expected, "l4-connections={value}");
@@ -4643,8 +4771,8 @@ mod tests {
 
         let err = Masque::new(make(-1, "")).expect_err("negative l4-connections");
         assert!(err.to_string().contains("negative"), "{err}");
-        let err = Masque::new(make(MAX_L4_CONNECTIONS as i32 + 1, "")).expect_err("excess l4-connections");
-        assert!(err.to_string().contains(&MAX_L4_CONNECTIONS.to_string()), "{err}");
+        let err = Masque::new(make(1025, "")).expect_err("excess l4-connections");
+        assert!(err.to_string().contains("1024"), "{err}");
 
         let option: MasqueOption = serde_json::from_str(r#"{"l4-connections": 4}"#).expect("decode l4-connections");
         assert_eq!(option.l4_connections, 4);
@@ -4665,6 +4793,42 @@ mod tests {
         assert_eq!(resolve_connect_ip_mtu(0, false, 1199).expect("initial 1242-byte budget"), 1199);
         let err = resolve_connect_ip_mtu(0, false, 575).expect_err("below IPv4 floor");
         assert!(err.to_string().contains("minimum"), "{err}");
+    }
+
+    #[test]
+    fn masque_timing_options_default_and_override() {
+        let defaults = MasqueTimeouts::default();
+        let option = MasqueOption::default();
+        let resolved = MasqueTimeouts::from_option(&option).expect("default timings");
+        assert_eq!(resolved.helper_setup, defaults.helper_setup);
+        assert_eq!(resolved.helper_handshake, defaults.helper_handshake);
+        assert_eq!(resolved.helper_max_attempts, defaults.helper_max_attempts);
+        assert_eq!(resolved.helper_retry_backoff, defaults.helper_retry_backoff);
+        assert_eq!(resolved.migrate, defaults.migrate);
+        assert_eq!(resolved.mtu_settle, defaults.mtu_settle);
+        assert_eq!(resolved.mtu_monitor_interval, defaults.mtu_monitor_interval);
+
+        let option: MasqueOption = serde_json::from_str(
+            r#"{"helper-setup-timeout-ms":5000,"helper-handshake-timeout-ms":3500,"helper-max-attempts":6,"helper-retry-backoff-ms":400,"migrate-timeout-ms":12000,"mtu-settle-timeout-ms":1500,"mtu-monitor-interval-ms":2500}"#,
+        )
+        .expect("decode timing options");
+        let resolved = MasqueTimeouts::from_option(&option).expect("override timings");
+        assert_eq!(resolved.helper_setup, Duration::from_millis(5000));
+        assert_eq!(resolved.helper_handshake, Duration::from_millis(3500));
+        assert_eq!(resolved.helper_max_attempts, 6);
+        assert_eq!(resolved.helper_retry_backoff, Duration::from_millis(400));
+        assert_eq!(resolved.migrate, Duration::from_millis(12000));
+        assert_eq!(resolved.mtu_settle, Duration::from_millis(1500));
+        assert_eq!(resolved.mtu_monitor_interval, Duration::from_millis(2500));
+
+        let mut invalid = MasqueOption::default();
+        invalid.helper_handshake_timeout_ms = -1;
+        let err = MasqueTimeouts::from_option(&invalid).expect_err("negative timeout");
+        assert!(err.to_string().contains("helper-handshake-timeout-ms"), "{err}");
+        let mut invalid = MasqueOption::default();
+        invalid.helper_max_attempts = -1;
+        let err = MasqueTimeouts::from_option(&invalid).expect_err("negative attempts");
+        assert!(err.to_string().contains("helper-max-attempts"), "{err}");
     }
 
     #[test]

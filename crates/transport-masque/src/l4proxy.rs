@@ -24,7 +24,10 @@ pub const L4_CONNECT_SNI: &str = "consumer-masque-proxy.cloudflareclient.com";
 /// H3 error code for a request stream cancelled by the client (RFC 9114 §8.1).
 const H3_REQUEST_CANCELLED: u32 = 0x10c;
 
-pub const MAX_L4_CONNECTIONS: usize = 8;
+/// Upper sanity bound for the configurable L4 pool; the default is deliberately conservative.
+pub const MAX_L4_CONNECTIONS: usize = 1024;
+/// Pool size used when `l4-connections` is omitted or zero.
+pub const DEFAULT_L4_CONNECTIONS: usize = 8;
 
 pub type MigrateQuicFn =
     Box<dyn FnOnce(CancellationToken) -> BoxFuture<'static, anyhow::Result<SocketAddr>> + Send + 'static>;
