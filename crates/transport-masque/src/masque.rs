@@ -727,6 +727,22 @@ pub mod quicvarint {
     }
 }
 
+/// The bytes a CONNECT-IP HTTP/3 datagram spends on its framing before the IP packet itself:
+/// the quarter-stream-id varint HTTP/3 DATAGRAM prefix plus the CONNECT-IP context-id varint.
+#[must_use]
+pub fn connect_ip_datagram_overhead(stream_id: u64) -> usize {
+    quicvarint::len(stream_id / 4) + quicvarint::len(0)
+}
+
+/// The largest IP packet the peer's QUIC datagram budget can carry for a CONNECT-IP stream.
+///
+/// `quinn::Connection::max_datagram_size` already excludes QUIC packet overhead, so only the
+/// HTTP/3 DATAGRAM and CONNECT-IP prefixes are subtracted here.
+#[must_use]
+pub fn max_ip_packet_size(quic_conn: &quinn::Connection, stream_id: u64) -> Option<usize> {
+    quic_conn.max_datagram_size()?.checked_sub(connect_ip_datagram_overhead(stream_id))
+}
+
 /// The connect-ip subset this package uses: the capsules, route advertisement and packet
 /// handling.
 pub mod connectip {
@@ -945,6 +961,12 @@ pub mod connectip {
     }
 
     impl Conn {
+        /// The HTTP/3 request stream this CONNECT-IP tunnel runs on.
+        #[must_use]
+        pub fn stream_id(&self) -> u64 {
+            self.stream_id
+        }
+
         ///
         /// The routes from the most recent call are the active ones.
         pub async fn advertise_route(
@@ -4302,5 +4324,13 @@ mod tests {
             parse_spki(&rejected_unused_bits_7).is_none(),
             "unused_bits=7 is rejected here: the right-align shifts the 0x04 prefix out"
         );
+    }
+
+    #[test]
+    fn connect_ip_datagram_overhead_tracks_quarter_stream_id_varint() {
+        assert_eq!(connect_ip_datagram_overhead(0), 2);
+        assert_eq!(connect_ip_datagram_overhead(4 * 63), 2);
+        assert_eq!(connect_ip_datagram_overhead(4 * 64), 3);
+        assert_eq!(connect_ip_datagram_overhead(4 * 16_384), 5);
     }
 }

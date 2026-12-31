@@ -48,14 +48,14 @@ use murmur_constant::adapters::{
 };
 use murmur_constant::metadata::Metadata;
 use murmur_dns::resolver::{Config as DnsResolverConfig, PARSE_NAME_SERVER, Resolvers};
-use murmur_log::{debugln, errorln, warnln};
+use murmur_log::{debugln, errorln, infoln, warnln};
 use murmur_std_compat::net::{Addr, Conn, PacketConn, UdpAddr};
 use murmur_transport::socks5::socks5 as socks5t;
 use murmur_transport_masque::client_h2::{self, DialTlsFn, H2Transport, Http2Config};
 use murmur_transport_masque::l4proxy::{DialQuicFn, L4_CONNECT_SNI, L4Client, MAX_L4_CONNECTIONS, MigrateQuicFn};
 use murmur_transport_masque::masque::{
     self as masque_transport, CONNECT_SNI, CONNECT_URI, EcdsaPrivateKey, EcdsaPublicKey, IpConn, TlsConfig,
-    context_canceled, h3, prepare_quic_tls_config, prepare_tls_config,
+    context_canceled, h3, max_ip_packet_size, prepare_quic_tls_config, prepare_tls_config,
 };
 
 /// The congestion senders take a connection type this file no longer dials, and quinn only accepts
@@ -98,6 +98,42 @@ const MASQUE_CONNECTION_RECEIVE_WINDOW: u32 = 16 * 1024 * 1024;
 const MASQUE_SEND_WINDOW: u64 = 16 * 1024 * 1024;
 const MASQUE_MAX_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 const MASQUE_KEEP_ALIVE_PERIOD: Duration = Duration::from_secs(10);
+/// The absolute lowest inner MTU CONNECT-IP will run with (the smoltcp IPv4 floor); IPv6
+/// requires `IPV6_MIN_CONNECT_IP_MTU`. A 20-byte CID plus QUIC overhead leaves an initial
+/// 1242-byte path budget just below the IPv6 minimum, so this must stay at the IPv4 floor.
+const MIN_CONNECT_IP_MTU: u32 = 576;
+const IPV6_MIN_CONNECT_IP_MTU: u32 = 1280;
+/// Quinn's default DPLPMTUD upper bound. Once `current_mtu` reaches it, there is nothing left to
+/// probe and the inner MTU can be resolved immediately.
+const QUIC_MTU_DISCOVERY_UPPER: u16 = 1452;
+/// Bound the wait for quinn's first DPLPMTUD probes so a path that never acks them cannot stall
+/// tunnel setup indefinitely.
+const MTU_SETTLE_TIMEOUT: Duration = Duration::from_secs(2);
+const MTU_SETTLE_POLL: Duration = Duration::from_millis(20);
+const MTU_MONITOR_INTERVAL: Duration = Duration::from_secs(2);
+
+/// Resolve the inner CONNECT-IP MTU from the peer's QUIC datagram budget. `mtu == 0` selects
+/// the whole budget; an explicit value acts as an upper bound and must fit inside it.
+fn resolve_connect_ip_mtu(configured_mtu: i32, has_ipv6: bool, datagram_limit: u32) -> Result<u32> {
+    let mtu = if configured_mtu > 0 {
+        let configured = configured_mtu.cast_unsigned();
+        if configured > datagram_limit {
+            return Err(anyhow!(
+                "masque mtu {configured} exceeds the CONNECT-IP datagram budget of {datagram_limit} bytes"
+            ));
+        }
+        configured
+    } else {
+        datagram_limit
+    };
+    if has_ipv6 && mtu < IPV6_MIN_CONNECT_IP_MTU {
+        return Err(anyhow!("CONNECT-IP inner MTU {mtu} is below the {IPV6_MIN_CONNECT_IP_MTU}-byte IPv6 minimum"));
+    }
+    if mtu < MIN_CONNECT_IP_MTU {
+        return Err(anyhow!("CONNECT-IP inner MTU {mtu} is below the {MIN_CONNECT_IP_MTU}-byte minimum"));
+    }
+    Ok(mtu)
+}
 
 #[derive(Debug, Default)]
 struct MasqueCidGenerator;
@@ -1644,12 +1680,16 @@ enum TunBatch<'a> {
 struct TunSpec {
     ip_stack: IpStackOption,
     prefixes: Vec<IpNet>,
-    mtu: u32,
+    fallback_mtu: u32,
 }
 
 impl TunSpec {
-    fn build(&self) -> Result<Arc<dyn IpStack>> {
-        new_ip_stack(self.ip_stack.clone(), self.prefixes.clone(), self.mtu).map_err(|e| anyhow!("create device: {e}"))
+    fn build(&self, mtu: u32) -> Result<Arc<dyn IpStack>> {
+        new_ip_stack(self.ip_stack.clone(), self.prefixes.clone(), mtu).map_err(|e| anyhow!("create device: {e}"))
+    }
+
+    fn has_ipv6(&self) -> bool {
+        self.prefixes.iter().any(|prefix| matches!(prefix.addr(), IpAddr::V6(_)))
     }
 }
 
@@ -1851,28 +1891,37 @@ fn build_h2_transport(
     Some(H2Transport::new(dial_tls, http2))
 }
 
-/// The TUN device `Masque` runs on, plus whether any local prefix is IPv6. L4 proxy mode carries
-/// no device at all and always reports IPv6 (its dialer is the L4 client, not the stack).
+/// The TUN device `Masque` runs on, plus whether any local prefix is IPv6. L4 proxy mode uses the
+/// L4 client for TCP; when UDP is enabled and a local prefix is configured, it keeps a CONNECT-IP
+/// TUN stack for UDP so the fast L4 TCP path and UDP can coexist.
 fn build_tun_spec(
     option: &MasqueOption,
     ip_stack_option: IpStackOption,
     l4proxy: bool,
-    mtu: u32,
+    fallback_mtu: u32,
     base: &mut Base,
 ) -> Result<(Option<TunSpec>, bool)> {
     if l4proxy {
-        if base.udp {
-            warnln!("[Masque]({}) L4 proxy mode is not supported for UDP", base.name);
-            base.udp = false;
+        if !option.udp {
+            return Ok((None, true));
         }
-        return Ok((None, true));
+        let prefixes = match option.prefixes() {
+            Ok(prefixes) if !prefixes.is_empty() => prefixes,
+            _ => {
+                warnln!("[Masque]({}) L4 proxy UDP fallback requires ip/ipv6 prefixes; UDP stays disabled", base.name);
+                base.udp = false;
+                return Ok((None, true));
+            }
+        };
+        let has6 = prefixes.iter().any(|address| !matches!(address.addr(), IpAddr::V4(_)));
+        return Ok((Some(TunSpec { ip_stack: ip_stack_option, prefixes, fallback_mtu }), has6));
     }
     let prefixes = option.prefixes()?;
     if prefixes.is_empty() {
         return Err(anyhow!("missing local address"));
     }
     let has6 = prefixes.iter().any(|address| !matches!(address.addr(), IpAddr::V4(_)));
-    Ok((Some(TunSpec { ip_stack: ip_stack_option, prefixes, mtu }), has6))
+    Ok((Some(TunSpec { ip_stack: ip_stack_option, prefixes, fallback_mtu }), has6))
 }
 
 impl Masque {
@@ -1935,9 +1984,6 @@ impl Masque {
             if option.network == "h2" {
                 return Err(anyhow!("masque handshake-via requires HTTP/3 and cannot be used with network h2"));
             }
-            if !l4proxy {
-                return Err(anyhow!("masque handshake-via requires network h3-l4proxy"));
-            }
             Some(HelperProxy::parse(&option.handshake_via)?)
         };
         let exit_policy = if option.exit_loc.trim().is_empty() {
@@ -1986,10 +2032,13 @@ impl Masque {
             keep_alive_period: MASQUE_KEEP_ALIVE_PERIOD,
         };
 
-        let mtu = if option.mtu == 0 { 1280 } else { option.mtu.cast_unsigned() };
+        let fallback_mtu = match option.mtu {
+            0 => 1280,
+            value if (68..=i32::from(u16::MAX)).contains(&value) => value.cast_unsigned(),
+            _ => return Err(anyhow!("masque mtu must be 0 or between 68 and 65535")),
+        };
 
-        let (tun_spec, has6) = build_tun_spec(&option, ip_stack_option, l4proxy, mtu, &mut base)?;
-        let tun_device = tun_spec.as_ref().map(TunSpec::build).transpose()?;
+        let (tun_spec, has6) = build_tun_spec(&option, ip_stack_option, l4proxy, fallback_mtu, &mut base)?;
         let has_exit_policy = exit_policy.is_some();
 
         let outbound = Arc::new_cyclic(|self_weak: &Weak<Self>| {
@@ -2024,7 +2073,7 @@ impl Masque {
                 tls_config,
                 quic_tls_config,
                 quic_config,
-                tun_device: Mutex::new(tun_device.map(|device| TunDeviceSlot { device, run_ctx: None })),
+                tun_device: Mutex::new(None),
                 tun_spec,
                 resolver: std::sync::OnceLock::new(),
                 uri,
@@ -2931,6 +2980,9 @@ impl Masque {
                         })
                     };
                     let result = Self::start_locked(&self_arc, &handshake_ctx).await;
+                    if let Err(err) = &result {
+                        warnln!("[Masque]({}) handshake failed: {err}", self_arc.base.name);
+                    }
                     sleeper.abort();
                     let _ = tx.send(result);
                 });
@@ -2973,9 +3025,9 @@ impl Masque {
         self.active_tun_device().ok_or_else(|| anyhow!("masque tunnel generation is not running"))
     }
 
-    /// The IP stack for a starting tunnel generation, building a fresh one after the previous
-    /// generation was cancelled or retired.
-    fn ensure_tun_device(&self) -> Result<Arc<dyn IpStack>> {
+    /// The IP stack for a starting tunnel generation, building a fresh one at the resolved
+    /// CONNECT-IP MTU after the previous generation was cancelled or retired.
+    fn ensure_tun_device(&self, mtu: u32) -> Result<Arc<dyn IpStack>> {
         let mut slot = self.tun_device.lock();
         if let Some(entry) = slot.as_ref() {
             match entry.run_ctx.as_ref() {
@@ -2989,7 +3041,7 @@ impl Masque {
         let stale = slot.take();
         let spec =
             self.tun_spec.as_ref().ok_or_else(|| anyhow!("start_locked requires tun_device when not l4proxy"))?;
-        let device = spec.build()?;
+        let device = spec.build(mtu)?;
         *slot = Some(TunDeviceSlot { device: Arc::clone(&device), run_ctx: None });
         drop(slot);
         if let Some(stale) = stale {
@@ -2998,16 +3050,100 @@ impl Masque {
         Ok(device)
     }
 
+    async fn close_unstarted_generation(
+        ip_conn: &Arc<dyn IpConn>,
+        closer: &TunnelCloser,
+        pc: Option<Box<dyn PacketConn>>,
+    ) {
+        let _ = ip_conn.close().await;
+        let _ = closer.close();
+        if let Some(pc) = pc {
+            let _ = pc.close();
+        }
+    }
+
+    /// Wait for the first DPLPMTUD probes to settle so the inner TUN stack is sized to the actual
+    /// path MTU instead of quinn's pre-discovery initial MTU. Bounded by `MTU_SETTLE_TIMEOUT` so a
+    /// path whose probes never return cannot stall setup.
+    async fn wait_for_path_mtu(quic_conn: &quinn::Connection, ctx: &CancellationToken) -> Result<()> {
+        let started = tokio::time::Instant::now();
+        let mut last_mtu = 0u16;
+        let mut last_probes = 0u64;
+        let mut stable_since = started;
+        loop {
+            if ctx.is_cancelled() {
+                return Err(context_canceled());
+            }
+            let stats = quic_conn.stats();
+            let current_mtu = stats.path.current_mtu;
+            let probes = stats.path.sent_plpmtud_probes;
+            if current_mtu != last_mtu || probes != last_probes {
+                last_mtu = current_mtu;
+                last_probes = probes;
+                stable_since = tokio::time::Instant::now();
+            }
+            let quiet = Duration::from_millis(150).max(stats.path.rtt.saturating_mul(3)).min(Duration::from_secs(1));
+            if current_mtu >= QUIC_MTU_DISCOVERY_UPPER
+                || (stable_since.elapsed() >= quiet && (probes > 0 || started.elapsed() >= quiet))
+                || started.elapsed() >= MTU_SETTLE_TIMEOUT
+            {
+                return Ok(());
+            }
+            tokio::select! {
+                () = tokio::time::sleep(MTU_SETTLE_POLL) => {}
+                () = ctx.cancelled() => return Err(context_canceled()),
+            }
+        }
+    }
+
+    /// Restart the tunnel if the direct path's QUIC datagram budget drops below the inner MTU the
+    /// running stack was built with, so packets are never silently truncated after a path change.
+    fn spawn_path_mtu_monitor(
+        quic_conn: quinn::Connection,
+        stream_id: u64,
+        inner_mtu: u32,
+        run_ctx: CancellationToken,
+        name: String,
+    ) {
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(MTU_MONITOR_INTERVAL);
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            interval.tick().await;
+            loop {
+                tokio::select! {
+                    () = run_ctx.cancelled() => break,
+                    _ = interval.tick() => {}
+                }
+                if run_ctx.is_cancelled() {
+                    break;
+                }
+                let Some(limit) = max_ip_packet_size(&quic_conn, stream_id) else {
+                    warnln!("[Masque]({name}) QUIC connection lost datagram support; restarting tunnel");
+                    run_ctx.cancel();
+                    break;
+                };
+                let Ok(limit) = u32::try_from(limit) else {
+                    continue;
+                };
+                if limit < inner_mtu {
+                    warnln!(
+                        "[Masque]({name}) QUIC path MTU dropped to {limit} bytes, below inner MTU {inner_mtu}; restarting tunnel"
+                    );
+                    run_ctx.cancel();
+                    break;
+                }
+            }
+        });
+    }
+
     // NOT cancel-safe: a drop while the tunnel handshake is in flight abandons a request that
     // has already written on the connection, and the dialed tunnel is only closed by the
     // cleanup installed after the handshake completes.
     async fn start_locked(self: &Arc<Self>, ctx: &CancellationToken) -> Result<()> {
-        let tun_device = self.ensure_tun_device()?;
-        tun_device.start().await?;
-
         let mut pc: Option<Box<dyn PacketConn>> = None;
         let closer: TunnelCloser;
         let ip_conn: Arc<dyn IpConn>;
+        let mut quic_path: Option<(quinn::Connection, u64)> = None;
 
         if let Some(h2_transport) = &self.h2_transport {
             let (h2_conn, conn) = client_h2::connect_tunnel_h2(ctx.clone(), h2_transport, &self.uri).await?;
@@ -3026,9 +3162,61 @@ impl Masque {
                 let _ = dialed_pc.close();
                 return Err(err);
             }
+            let stream_id = conn.stream_id();
             closer = TunnelCloser::Quic(transport);
             ip_conn = Arc::new(conn);
+            if let Err(err) = Self::wait_for_path_mtu(&quic_conn, ctx).await {
+                Self::close_unstarted_generation(&ip_conn, &closer, Some(dialed_pc)).await;
+                return Err(err);
+            }
             pc = Some(dialed_pc);
+            quic_path = Some((quic_conn, stream_id));
+        }
+
+        let Some(tun_spec) = self.tun_spec.as_ref() else {
+            Self::close_unstarted_generation(&ip_conn, &closer, pc.take()).await;
+            return Err(anyhow!("start_locked requires tun_device when not l4proxy"));
+        };
+        let tun_mtu = match quic_path.as_ref() {
+            Some((quic_conn, stream_id)) => {
+                let derived = match max_ip_packet_size(quic_conn, *stream_id) {
+                    Some(limit) => u32::try_from(limit)
+                        .map_err(|_| anyhow!("CONNECT-IP datagram budget {limit} does not fit in 32 bits")),
+                    None => Err(anyhow!("masque: QUIC peer did not negotiate datagram support")),
+                };
+                match derived {
+                    Ok(limit) => match resolve_connect_ip_mtu(self.option.mtu, tun_spec.has_ipv6(), limit) {
+                        Ok(mtu) => {
+                            infoln!(
+                                "[Masque]({}) CONNECT-IP inner MTU {mtu} bytes (QUIC datagram budget {limit} bytes)",
+                                self.base.name
+                            );
+                            mtu
+                        }
+                        Err(err) => {
+                            Self::close_unstarted_generation(&ip_conn, &closer, pc.take()).await;
+                            return Err(err);
+                        }
+                    },
+                    Err(err) => {
+                        Self::close_unstarted_generation(&ip_conn, &closer, pc.take()).await;
+                        return Err(err);
+                    }
+                }
+            }
+            None => tun_spec.fallback_mtu,
+        };
+        let tun_device = match self.ensure_tun_device(tun_mtu) {
+            Ok(device) => device,
+            Err(err) => {
+                Self::close_unstarted_generation(&ip_conn, &closer, pc.take()).await;
+                return Err(err);
+            }
+        };
+        if let Err(err) = tun_device.start().await {
+            let _ = tun_device.close();
+            Self::close_unstarted_generation(&ip_conn, &closer, pc.take()).await;
+            return Err(err);
         }
 
         let cleanup_ip_conn = Arc::clone(&ip_conn);
@@ -3039,7 +3227,10 @@ impl Masque {
                 let _ = pc.close();
             }
         };
-        let _ = self.spawn_generation_tasks(&tun_device, &ip_conn, cleanup);
+        let generation_ctx = self.spawn_generation_tasks(&tun_device, &ip_conn, cleanup);
+        if let Some((quic_conn, stream_id)) = quic_path {
+            Self::spawn_path_mtu_monitor(quic_conn, stream_id, tun_mtu, generation_ctx, self.base.name.clone());
+        }
         Ok(())
     }
 
@@ -3363,8 +3554,8 @@ impl CProxyAdapter for Masque {
         ctx: &CancellationToken,
         metadata: &mut Metadata,
     ) -> Result<Arc<dyn CPacketConn>> {
-        if self.l4_client.is_some() {
-            return Err(anyhow!("masque L4 proxy mode is not supported for UDP"));
+        if self.l4_client.is_some() && self.tun_spec.is_none() {
+            return Err(anyhow!("masque L4 proxy mode is not supported for UDP without a CONNECT-IP stack"));
         }
         let self_arc = self.self_arc()?;
         Self::run(&self_arc, ctx).await?;
@@ -3982,7 +4173,7 @@ mod tests {
         assert!(error.to_string().contains("masque tunnel generation is not running"), "{error}");
         assert!(tun.state.lock().unwrap().stopped, "the retired generation must close its IP stack");
 
-        let next = masque.ensure_tun_device().expect("next generation stack");
+        let next = masque.ensure_tun_device(1280).expect("next generation stack");
         assert!(!Arc::ptr_eq(&next, &tun_device), "the next generation must build a fresh stack");
         next.close().expect("close next stack");
     }
@@ -4019,7 +4210,7 @@ mod tests {
         assert!(masque.active_tun_device().is_none(), "a cancelled generation must not be active");
         let error = masque.current_tun_device().err().expect("a cancelled generation must fail closed");
         assert!(error.to_string().contains("masque tunnel generation is not running"), "{error}");
-        let next = masque.ensure_tun_device().expect("fresh stack for the next generation");
+        let next = masque.ensure_tun_device(1280).expect("fresh stack for the next generation");
         assert!(!Arc::ptr_eq(&next, &tun_device), "a cancelled generation's stack must not be reused");
         assert!(tun.state.lock().unwrap().stopped, "replacing a cancelled generation must close its stack");
         let slot = masque.tun_device.lock();
@@ -4262,8 +4453,8 @@ mod tests {
         assert_eq!((parsed_src, src_port, parsed_dst, dst_port, payload), (src, 40_000, dst, 443, b"quic".as_slice()));
     }
 
-    #[test]
-    fn masque_new_validates_handshake_via_and_exit_loc_modes() {
+    #[tokio::test]
+    async fn masque_new_validates_handshake_via_and_exit_loc_modes() {
         let (private_key, public_key) = test_key_material();
         let make = |network: &str, handshake_via: &str, exit_loc: &str| MasqueOption {
             name: "test-masque".to_owned(),
@@ -4271,6 +4462,7 @@ mod tests {
             port: 443,
             private_key: private_key.clone(),
             public_key: public_key.clone(),
+            ip: "172.16.0.2/32".to_owned(),
             network: network.to_owned(),
             handshake_via: handshake_via.to_owned(),
             exit_loc: exit_loc.to_owned(),
@@ -4279,8 +4471,7 @@ mod tests {
 
         let err = Masque::new(make("h2", "socks5://127.0.0.1:1080", "")).expect_err("h2 must be refused");
         assert!(err.to_string().contains("handshake-via"), "{err}");
-        let err = Masque::new(make("quic", "socks5://127.0.0.1:1080", "")).expect_err("non-l4proxy must be refused");
-        assert!(err.to_string().contains("h3-l4proxy"), "{err}");
+        Masque::new(make("h3", "socks5://127.0.0.1:1080", "")).expect("h3 connect-ip options");
         let err = Masque::new(make("h2", "", "DE")).expect_err("exit-loc on h2 must be refused");
         assert!(err.to_string().contains("exit-loc"), "{err}");
         let err = Masque::new(make("h3-l4proxy", "ftp://127.0.0.1:21", "")).expect_err("scheme must be checked");
@@ -4460,6 +4651,73 @@ mod tests {
         let option: MasqueOption = serde_json::from_str("{}").expect("decode default l4-connections");
         assert_eq!(option.l4_connections, 0);
         assert!(format!("{:?}", make(4, "")).contains("l4_connections: 4"));
+    }
+
+    #[test]
+    fn connect_ip_mtu_is_derived_from_the_quic_datagram_budget() {
+        assert_eq!(resolve_connect_ip_mtu(0, false, 1423).expect("auto IPv4"), 1423);
+        assert_eq!(resolve_connect_ip_mtu(1420, false, 1423).expect("configured cap"), 1420);
+        assert_eq!(resolve_connect_ip_mtu(0, true, 1280).expect("auto IPv6"), 1280);
+        let err = resolve_connect_ip_mtu(1420, false, 1419).expect_err("configured MTU above budget");
+        assert!(err.to_string().contains("exceeds"), "{err}");
+        let err = resolve_connect_ip_mtu(0, true, 1279).expect_err("IPv6 below minimum");
+        assert!(err.to_string().contains("IPv6 minimum"), "{err}");
+        assert_eq!(resolve_connect_ip_mtu(0, false, 1199).expect("initial 1242-byte budget"), 1199);
+        let err = resolve_connect_ip_mtu(0, false, 575).expect_err("below IPv4 floor");
+        assert!(err.to_string().contains("minimum"), "{err}");
+    }
+
+    #[test]
+    fn h3_l4proxy_with_udp_keeps_a_connect_ip_stack_for_udp() {
+        let (private_key, public_key) = test_key_material();
+        let make = |udp: bool, ip: &str| MasqueOption {
+            name: "test-masque".to_owned(),
+            server: "example.com".to_owned(),
+            port: 443,
+            private_key: private_key.clone(),
+            public_key: public_key.clone(),
+            network: "h3-l4proxy".to_owned(),
+            ip: ip.to_owned(),
+            udp,
+            ..Default::default()
+        };
+        let hybrid = Masque::new(make(true, "10.0.0.2/32")).expect("hybrid l4proxy+udp");
+        assert!(hybrid.l4_client.is_some(), "TCP must stay on the pooled L4 fast path");
+        assert!(hybrid.tun_spec.is_some(), "UDP needs the CONNECT-IP stack");
+        assert!(hybrid.support_udp(), "hybrid mode must advertise UDP");
+
+        let no_prefix = Masque::new(make(true, "")).expect("l4proxy without prefixes");
+        assert!(no_prefix.l4_client.is_some());
+        assert!(no_prefix.tun_spec.is_none());
+        assert!(!no_prefix.support_udp(), "UDP without prefixes keeps the old fail-closed surface");
+
+        let tcp_only = Masque::new(make(false, "10.0.0.2/32")).expect("TCP-only l4proxy");
+        assert!(tcp_only.l4_client.is_some());
+        assert!(tcp_only.tun_spec.is_none());
+        assert!(!tcp_only.support_udp());
+    }
+
+    #[test]
+    fn masque_mtu_config_rejects_out_of_range_values() {
+        let (private_key, public_key) = test_key_material();
+        let make = |mtu: i32| MasqueOption {
+            name: "test-masque".to_owned(),
+            server: "example.com".to_owned(),
+            port: 443,
+            private_key: private_key.clone(),
+            public_key: public_key.clone(),
+            network: "h2".to_owned(),
+            ip: "10.0.0.2/32".to_owned(),
+            mtu,
+            ..Default::default()
+        };
+        for mtu in [0, 68, 1420, i32::from(u16::MAX)] {
+            Masque::new(make(mtu)).expect("valid mtu");
+        }
+        for mtu in [-1, 67, i32::from(u16::MAX) + 1] {
+            let err = Masque::new(make(mtu)).expect_err("invalid mtu");
+            assert!(err.to_string().contains("mtu"), "mtu={mtu}: {err}");
+        }
     }
 
     #[test]

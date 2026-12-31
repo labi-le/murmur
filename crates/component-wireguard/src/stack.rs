@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use ipnet::IpNet;
-use murmur_log::errorln;
+use murmur_log::{errorln, warnln};
 use portable_atomic::AtomicU64;
 use smoltcp::iface::{Config as IfaceConfig, Interface, SocketHandle, SocketSet};
 use smoltcp::phy::{self, DeviceCapabilities, Medium};
@@ -44,6 +44,15 @@ const TCP_READ_CHUNK: usize = 16 * 1024;
 const TCP_ORPHAN_TIMEOUT: smoltcp::time::Duration = smoltcp::time::Duration::from_secs(30);
 /// Datagrams buffered per UDP socket in each direction.
 pub const UDP_SOCKET_PACKETS: usize = 32;
+/// Datagrams the UDP socket's byte buffer can hold at once. The metadata ring above alone does
+/// not batch anything if the payload buffer only fits one MTU; eight datagrams keep both
+/// directions fed while bounding per-socket memory to a few dozen KiB.
+const UDP_SOCKET_BUFFER_PACKETS: usize = 8;
+/// Number of `send_to` calls a UDP flow may keep queued before it waits for the driver.
+const UDP_SEND_QUEUE_DEPTH: u64 = UDP_SOCKET_BUFFER_PACKETS as u64;
+/// IPv4 and UDP headers, and IPv6 and UDP headers, before the payload.
+const UDP_IPV4_OVERHEAD: usize = 20 + 8;
+const UDP_IPV6_OVERHEAD: usize = 40 + 8;
 /// The stack refuses an MTU below this when IPv6 output is in use.
 const IPV6_MINIMUM_MTU: u16 = 1280;
 /// The lowest MTU the stack accepts at all.
@@ -521,6 +530,8 @@ impl Stack {
                 commands: command_rx,
                 closed: closed.clone(),
                 events,
+                udp_dropped: AtomicU64::new(0),
+                last_udp_drop_log: AtomicU64::new(0),
             }
             .run(),
         );
@@ -768,6 +779,10 @@ struct Driver<D: phy::Device> {
     commands: mpsc::UnboundedReceiver<Command>,
     closed: CancellationToken,
     events: Events,
+    /// UDP datagrams dropped by the driver for a permanent reason (oversized or unaddressable).
+    udp_dropped: AtomicU64,
+    /// `now_millis()` of the last UDP drop diagnostic, or zero before the first.
+    last_udp_drop_log: AtomicU64,
 }
 
 impl<D: phy::Device> Driver<D> {
@@ -975,9 +990,10 @@ impl<D: phy::Device> Driver<D> {
         peer: Option<IpEndpoint>,
         reply: oneshot::Sender<Result<(UdpConn, SocketAddr)>>,
     ) {
+        let udp_buffer_len = self.mtu.saturating_mul(UDP_SOCKET_BUFFER_PACKETS);
         let socket = udp::Socket::new(
-            udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; UDP_SOCKET_PACKETS], vec![0; self.mtu]),
-            udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; UDP_SOCKET_PACKETS], vec![0; self.mtu]),
+            udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; UDP_SOCKET_PACKETS], vec![0; udp_buffer_len]),
+            udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; UDP_SOCKET_PACKETS], vec![0; udp_buffer_len]),
         );
         let handle = self.sockets.add(socket);
         let bound = {
@@ -1113,7 +1129,8 @@ impl<D: phy::Device> Driver<D> {
     }
 
     fn drain_outbox(&mut self) {
-        let Self { sockets, entries, .. } = &mut *self;
+        let mtu = self.mtu;
+        let Self { sockets, entries, udp_dropped, last_udp_drop_log, .. } = &mut *self;
         for entry in entries.values_mut() {
             while let Ok(action) = entry.actions.try_recv() {
                 match action {
@@ -1153,9 +1170,32 @@ impl<D: phy::Device> Driver<D> {
             } else {
                 let udp: &mut udp::Socket = sockets.get_mut(entry.handle);
                 while let Some((data, destination)) = entry.datagrams.pop_front() {
-                    if udp.send_slice(&data, destination).is_err() {
-                        entry.datagrams.push_front((data, destination));
-                        break;
+                    let header_len = match destination.addr {
+                        IpAddress::Ipv4(_) => UDP_IPV4_OVERHEAD,
+                        IpAddress::Ipv6(_) => UDP_IPV6_OVERHEAD,
+                    };
+                    if data.len().saturating_add(header_len) > mtu {
+                        let dropped = udp_dropped.fetch_add(1, Ordering::Relaxed) + 1;
+                        if should_log_packet_drop(last_udp_drop_log, now_millis()) {
+                            warnln!(
+                                "[Stack] dropped an oversized UDP datagram ({dropped} dropped so far, {} bytes + {header_len} header > MTU {mtu})",
+                                data.len()
+                            );
+                        }
+                        continue;
+                    }
+                    match udp.send_slice(&data, destination) {
+                        Ok(()) => {}
+                        Err(udp::SendError::BufferFull) => {
+                            entry.datagrams.push_front((data, destination));
+                            break;
+                        }
+                        Err(udp::SendError::Unaddressable) => {
+                            let dropped = udp_dropped.fetch_add(1, Ordering::Relaxed) + 1;
+                            if should_log_packet_drop(last_udp_drop_log, now_millis()) {
+                                warnln!("[Stack] dropped an unaddressable UDP datagram ({dropped} dropped so far)");
+                            }
+                        }
                     }
                 }
             }
@@ -1492,13 +1532,17 @@ impl murmur_common::net::Datagram for UdpConn {
             let notified = self.signal.notify.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
-            if self.queued.load(Ordering::Relaxed) == 0 {
-                self.queued.fetch_add(1, Ordering::Relaxed);
+            let queued = self.queued.load(Ordering::Relaxed);
+            if queued < UDP_SEND_QUEUE_DEPTH
+                && self.queued.compare_exchange_weak(queued, queued + 1, Ordering::Relaxed, Ordering::Relaxed).is_ok()
+            {
                 if self.actions.send(Action::SendTo(buffer.to_vec(), endpoint)).is_ok() {
                     self.wake.notify();
                     return Ok(buffer.len());
                 }
-                self.queued.store(0, Ordering::Relaxed);
+                let _ = self
+                    .queued
+                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| Some(value.saturating_sub(1)));
                 return Err(closed_socket());
             }
             notified.await;
@@ -1691,6 +1735,8 @@ mod tests {
             commands,
             closed: CancellationToken::new(),
             events: Events::default(),
+            udp_dropped: AtomicU64::new(0),
+            last_udp_drop_log: AtomicU64::new(0),
         }
     }
 
@@ -2012,5 +2058,51 @@ mod tests {
         let due = logged_at + PACKET_DROP_LOG_INTERVAL_MILLIS;
         assert!(should_log_packet_drop(&last_drop_log, due), "a drop after the interval must log again");
         assert_eq!(last_drop_log.load(Ordering::Relaxed), due, "the next log time must advance past the stored one");
+    }
+
+    #[tokio::test]
+    async fn a_udp_flow_can_queue_a_batch_before_it_waits_for_the_driver() {
+        let (actions, mut action_rx) = mpsc::unbounded_channel();
+        let (_events_tx, events) = mpsc::channel(1);
+        let signal = Arc::new(Signal::default());
+        let queued = Arc::new(AtomicU64::new(0));
+        let conn = UdpConn::new(
+            actions,
+            events,
+            Arc::clone(&signal),
+            Events::default(),
+            Arc::clone(&queued),
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)), 1234),
+            None,
+        );
+        let destination = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2)), 4321);
+        for index in 0..UDP_SEND_QUEUE_DEPTH {
+            let size = murmur_common::net::Datagram::send_to(&conn, &[index as u8], destination)
+                .await
+                .expect("the batch must accept multiple datagrams");
+            assert_eq!(size, 1);
+        }
+        for index in 0..UDP_SEND_QUEUE_DEPTH {
+            let action = action_rx.try_recv().expect("one queued datagram per send");
+            assert!(matches!(action, Action::SendTo(data, _) if data == vec![index as u8]));
+        }
+        assert!(
+            tokio::time::timeout(
+                Duration::from_millis(50),
+                murmur_common::net::Datagram::send_to(&conn, &[0xff], destination)
+            )
+            .await
+            .is_err(),
+            "a full batch has to wait for the driver to drain it"
+        );
+        queued.store(0, Ordering::Relaxed);
+        signal.notify.notify_one();
+        murmur_common::net::Datagram::send_to(&conn, &[0xff], destination)
+            .await
+            .expect("waking the flow after the driver cleared the queue must succeed");
+        assert!(matches!(
+            action_rx.try_recv().expect("the resumed send reaches the driver"),
+            Action::SendTo(data, _) if data == vec![0xff]
+        ));
     }
 }

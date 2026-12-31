@@ -2,7 +2,7 @@
 
 ## Status
 
-Superseded in part by ADR 0004 (router congestion controller).
+Superseded in part by ADR 0004 (router congestion controller) and ADR 0006 (CONNECT-IP MTU from the QUIC datagram budget).
 
 ## Context
 
