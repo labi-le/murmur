@@ -29,6 +29,17 @@ static LEVEL: AtomicI32 = AtomicI32::new(LogLevel::INFO.0);
 
 static SENDER: Mutex<Option<mpsc::Sender<Event>>> = Mutex::new(None);
 
+/// Active log subscriptions keyed by handle, with the level each subscriber requested.
+static SUBSCRIBER_LEVELS: LazyLock<Mutex<HashMap<Subscription<Event>, LogLevel>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// The most verbose level any active subscriber requested, or `SILENT` when there are none.
+static SUBSCRIBER_MIN_LEVEL: AtomicI32 = AtomicI32::new(LogLevel::SILENT.0);
+
+/// Gate used by tracing/log call sites: the more verbose of the stdout level and the active
+/// subscriber minimum, kept in one atomic so the hot path does not load both sources.
+static EFFECTIVE_LEVEL: AtomicI32 = AtomicI32::new(LogLevel::INFO.0);
+
 /// The `source`; created by the first `subscribe`. The handle watches the fan-out thread, so the
 /// source is rebuilt if that thread ever ends.
 static SOURCE: tokio::sync::Mutex<Option<(Arc<Observable<Event>>, std::thread::JoinHandle<()>)>> =
@@ -100,6 +111,13 @@ pub fn fatal_line(payload: String) {
 }
 
 pub async fn subscribe() -> anyhow::Result<Subscription<Event>> {
+    subscribe_with_level(LogLevel::DEBUG).await
+}
+
+/// Subscribes to log events down to `min_level`; records less severe than both `min_level` and the
+/// stdout gate are never constructed. The `/logs` route passes the level it requested so an
+/// `info` stream does not enable debug/trace construction in hot paths.
+pub async fn subscribe_with_level(min_level: LogLevel) -> anyhow::Result<Subscription<Event>> {
     init();
     let mut source = SOURCE.lock().await;
     let needs_init = match source.as_ref() {
@@ -117,16 +135,39 @@ pub async fn subscribe() -> anyhow::Result<Subscription<Event>> {
     };
     drop(source);
     let subscription = observable.subscribe().await?;
+    {
+        let mut levels = SUBSCRIBER_LEVELS.lock();
+        levels.insert(subscription.clone(), min_level);
+        refresh_subscriber_level(&levels);
+    }
     SUBSCRIBERS.fetch_add(1, Ordering::SeqCst);
     Ok(subscription)
 }
 
 pub async fn un_subscribe(sub: Subscription<Event>) {
+    let key = sub.clone();
     let observable = SOURCE.lock().await.as_ref().map(|(obs, _)| Arc::clone(obs));
     if let Some(observable) = observable {
         observable.unsubscribe(sub).await;
     }
+    {
+        let mut levels = SUBSCRIBER_LEVELS.lock();
+        levels.remove(&key);
+        refresh_subscriber_level(&levels);
+    }
     release_subscriber();
+}
+
+fn refresh_effective_level() {
+    let stdout = LEVEL.load(Ordering::SeqCst);
+    let subscribers = SUBSCRIBER_MIN_LEVEL.load(Ordering::SeqCst);
+    EFFECTIVE_LEVEL.store(stdout.min(subscribers), Ordering::SeqCst);
+}
+
+fn refresh_subscriber_level(levels: &HashMap<Subscription<Event>, LogLevel>) {
+    let min = levels.values().copied().min().unwrap_or(LogLevel::SILENT);
+    SUBSCRIBER_MIN_LEVEL.store(min.0, Ordering::SeqCst);
+    refresh_effective_level();
 }
 
 /// Starts the process-wide fan-out on a runtime this crate owns.
@@ -157,19 +198,26 @@ pub fn level() -> LogLevel {
 pub fn set_level(new_level: LogLevel) {
     init();
     LEVEL.store(new_level.0, Ordering::SeqCst);
+    refresh_effective_level();
 }
 
-/// Whether a record at `log_level` is worth building: it passes the stdout gate, or a subscriber
-/// may still receive it through `emit`, which the `/logs` route thresholds per request.
+/// Whether a record at `log_level` is worth building for stdout or an active subscriber.
 #[must_use]
 pub fn enabled(log_level: LogLevel) -> bool {
-    log_level >= level() || SUBSCRIBERS.load(Ordering::SeqCst) > 0
+    log_level >= LogLevel(EFFECTIVE_LEVEL.load(Ordering::SeqCst))
+}
+
+/// Number of active log subscriptions, including subscriptions that requested a high minimum level.
+#[must_use]
+pub fn subscriber_count() -> usize {
+    SUBSCRIBERS.load(Ordering::SeqCst)
 }
 
 /// The registered subscriptions. The count is raised only after the observable has inserted the
-/// listener, and dropped only after it is removed, so `enabled` never reports a subscriber whose
-/// channel cannot receive the record. A record sent while a call to [`subscribe`] is still
-/// inserting its listener is not built for it; the caller cannot have observed anything yet.
+/// listener and the effective level has been refreshed, and dropped only after it is removed, so
+/// records built for a new subscriber can reach it. A record sent while a call to [`subscribe`]
+/// is still inserting its listener is not built for it; the caller cannot have observed anything
+/// yet.
 static SUBSCRIBERS: AtomicUsize = AtomicUsize::new(0);
 
 fn release_subscriber() {
@@ -311,10 +359,13 @@ fn active_span_fields() -> Vec<Field> {
 struct MurmurSubscriber;
 
 impl Subscriber for MurmurSubscriber {
+    fn register_callsite(&self, _metadata: &'static Metadata<'static>) -> tracing::subscriber::Interest {
+        // The stdout level and subscriber minimum change at runtime, so a cached always/never
+        // verdict would keep tracing disabled spans or drop newly enabled ones until the next restart.
+        tracing::subscriber::Interest::sometimes()
+    }
+
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
-        if metadata.is_span() {
-            return true;
-        }
         enabled(map_tracing_level(*metadata.level()))
     }
 

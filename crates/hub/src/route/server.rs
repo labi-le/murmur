@@ -65,7 +65,7 @@ use murmur_component_ech::load_ech_key;
 use murmur_component_tls::utls::{Config as TlsConfig, new_listener as tls_new_listener};
 use murmur_constant::path::{PATH, clean_path};
 use murmur_log::level::LOG_LEVEL_MAPPING;
-use murmur_log::{Event, errorln, infoln, subscribe, un_subscribe};
+use murmur_log::{Event, errorln, infoln, subscribe_with_level, un_subscribe};
 use murmur_std_compat::net::Listener as NetListener;
 use murmur_tunnel::statistic::manager::DEFAULT_MANAGER;
 
@@ -383,7 +383,7 @@ fn get_logs(req: Req) -> Response<RespBody> {
     };
 
     stream_response(req, move |mut sink: StreamSink| async move {
-        let Ok(sub) = subscribe().await else { return };
+        let Ok(sub) = subscribe_with_level(level).await else { return };
         // The explicit release below covers the normal exits; this guard covers a panic or an
         // abort of this spawned task, which would otherwise leave the subscription counted.
         let mut cleanup = SubscriptionCleanup::new(sub.clone());
@@ -2242,7 +2242,7 @@ mod tests {
 
     async fn wait_for_log_subscription() {
         tokio::time::timeout(std::time::Duration::from_secs(2), async {
-            while !murmur_log::enabled(murmur_log::LogLevel::DEBUG) {
+            while murmur_log::subscriber_count() == 0 {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
         })
@@ -2269,7 +2269,7 @@ mod tests {
 
         drop(stream);
         tokio::time::timeout(std::time::Duration::from_secs(2), async {
-            while murmur_log::enabled(murmur_log::LogLevel::DEBUG) {
+            while murmur_log::subscriber_count() > 0 {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
         })
@@ -2386,7 +2386,7 @@ mod tests {
     /// Waits for the `/logs` subscription to disappear, allowing for the bounded control write.
     async fn wait_for_subscription_release() {
         tokio::time::timeout(std::time::Duration::from_secs(3), async {
-            while murmur_log::enabled(murmur_log::LogLevel::DEBUG) {
+            while murmur_log::subscriber_count() > 0 {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
         })

@@ -24,7 +24,7 @@
 use std::fmt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use murmur_log::{LogLevel, debugln, enabled, infoln, set_level, subscribe, un_subscribe};
+use murmur_log::{LogLevel, debugln, enabled, infoln, set_level, subscribe, subscribe_with_level, un_subscribe};
 
 static FORMATTED: AtomicUsize = AtomicUsize::new(0);
 
@@ -69,4 +69,18 @@ async fn a_discarded_record_is_built_only_while_a_subscriber_can_see_it() {
         before + 2,
         "with no subscriber left, a discarded record must not be built again"
     );
+
+    let info_subscription = subscribe_with_level(LogLevel::INFO).await.expect("info subscription");
+    assert!(!enabled(LogLevel::DEBUG), "an info subscriber must not enable debug records");
+    debugln!("{}", CountsFormatting);
+    assert_eq!(
+        FORMATTED.load(Ordering::SeqCst),
+        before + 2,
+        "an info subscriber must not make discarded debug records build"
+    );
+    infoln!("{}", CountsFormatting);
+    assert_eq!(FORMATTED.load(Ordering::SeqCst), before + 3, "an info record must still build");
+    let info_event = info_subscription.recv().await.expect("the info event");
+    assert_eq!(info_event.payload, "counted");
+    un_subscribe(info_subscription).await;
 }

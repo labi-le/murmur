@@ -29,4 +29,6 @@ pub use self::level::{LOG_LEVEL_MAPPING, LogLevel};
 pub use tracing;
 pub use tracing::Instrument;
 
-pub use self::log::{Event, Field, enabled, init, level, set_level, subscribe, un_subscribe};
+pub use self::log::{
+    Event, Field, enabled, init, level, set_level, subscribe, subscribe_with_level, subscriber_count, un_subscribe,
+};
