@@ -1729,6 +1729,8 @@ pub struct MasqueOption {
     pub sni: String,
     #[serde(rename = "mtu", default)]
     pub mtu: i32,
+    #[serde(rename = "initial-mtu", default)]
+    pub initial_mtu: i32,
     #[serde(rename = "udp", default)]
     pub udp: bool,
     #[serde(rename = "handshake-timeout", default)]
@@ -1774,6 +1776,7 @@ impl core::fmt::Debug for MasqueOption {
             .field("uri", &self.uri)
             .field("sni", &self.sni)
             .field("mtu", &self.mtu)
+            .field("initial_mtu", &self.initial_mtu)
             .field("udp", &self.udp)
             .field("network", &self.network)
             .field("congestion_controller", &self.congestion_controller)
@@ -1970,9 +1973,16 @@ impl Masque {
         let h2_transport = build_h2_transport(&option, &mut tls_config, &dialer, &base.addr);
         let helper_dialer = Arc::new(new_dialer(base.dial_options()));
 
+        let initial_packet_size: u16 = match option.initial_mtu {
+            0 => 1242,
+            value if (1200..=1452).contains(&value) => {
+                u16::try_from(value).map_err(|_| anyhow!("masque initial-mtu must be 0 or between 1200 and 1452"))?
+            }
+            _ => return Err(anyhow!("masque initial-mtu must be 0 or between 1200 and 1452")),
+        };
         let quic_config = MasqueQuicConfig {
             enable_datagrams: true,
-            initial_packet_size: 1242,
+            initial_packet_size,
             keep_alive_period: MASQUE_KEEP_ALIVE_PERIOD,
         };
 
@@ -4450,5 +4460,33 @@ mod tests {
         let option: MasqueOption = serde_json::from_str("{}").expect("decode default l4-connections");
         assert_eq!(option.l4_connections, 0);
         assert!(format!("{:?}", make(4, "")).contains("l4_connections: 4"));
+    }
+
+    #[test]
+    fn masque_initial_mtu_defaults_and_validates() {
+        let (private_key, public_key) = test_key_material();
+        let make = |initial_mtu: i32| MasqueOption {
+            name: "test-masque".to_owned(),
+            server: "example.com".to_owned(),
+            port: 443,
+            private_key: private_key.clone(),
+            public_key: public_key.clone(),
+            network: "h3-l4proxy".to_owned(),
+            initial_mtu,
+            ..Default::default()
+        };
+
+        for (value, expected) in [(0, 1242), (1200, 1200), (1360, 1360), (1400, 1400), (1452, 1452)] {
+            let masque = Masque::new(make(value)).expect("valid initial-mtu");
+            assert_eq!(masque.quic_config.initial_packet_size, expected, "initial-mtu={value}");
+        }
+        for value in [-1, 1199, 1453] {
+            let err = Masque::new(make(value)).expect_err("invalid initial-mtu");
+            assert!(err.to_string().contains("initial-mtu"), "initial-mtu={value}: {err}");
+        }
+
+        let option: MasqueOption = serde_json::from_str(r#"{"initial-mtu": 1400}"#).expect("decode initial-mtu");
+        assert_eq!(option.initial_mtu, 1400);
+        assert!(format!("{:?}", make(1400)).contains("initial_mtu: 1400"));
     }
 }
