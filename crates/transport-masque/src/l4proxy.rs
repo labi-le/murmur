@@ -161,6 +161,18 @@ impl std::fmt::Debug for L4Client {
     }
 }
 
+impl Drop for L4Client {
+    fn drop(&mut self) {
+        let entries = {
+            let mut state = self.state.lock();
+            std::mem::take(&mut state.entries)
+        };
+        for entry in &entries {
+            Self::retire_entry(entry);
+        }
+    }
+}
+
 impl L4Client {
     /// Resolves once either the caller's dial context or the client's run context is cancelled.
     async fn dial_cancelled(ctx: &CancellationToken, run_ctx: &CancellationToken) {
@@ -1146,6 +1158,22 @@ mod tests {
         })
         .await
         .expect("server did not accept the expected connections");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn dropping_client_closes_live_connections() {
+        let (_server, kit) = TestServer::start(None).await;
+        let dials = Arc::new(AtomicUsize::new(0));
+        let hooks = Arc::new(AtomicUsize::new(0));
+        let client = L4Client::new(CancellationToken::new(), counting_dial_fn(kit, Arc::clone(&dials), hooks, None), 2);
+        let ctx = CancellationToken::new();
+        let (entry, guard) = client.acquire_stream_entry(&ctx).await.expect("connection");
+        let conn = entry.client_conn.quic_conn().clone();
+        drop(guard);
+        drop(entry);
+        drop(client);
+        wait_until_closed(&conn).await;
+        assert!(conn.close_reason().is_some());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

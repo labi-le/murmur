@@ -55,7 +55,7 @@ use murmur_transport_masque::client_h2::{self, DialTlsFn, H2Transport, Http2Conf
 use murmur_transport_masque::l4proxy::{DialQuicFn, L4_CONNECT_SNI, L4Client, MAX_L4_CONNECTIONS, MigrateQuicFn};
 use murmur_transport_masque::masque::{
     self as masque_transport, CONNECT_SNI, CONNECT_URI, EcdsaPrivateKey, EcdsaPublicKey, IpConn, TlsConfig,
-    context_canceled, h3, prepare_tls_config,
+    context_canceled, h3, prepare_quic_tls_config, prepare_tls_config,
 };
 
 /// The congestion senders take a connection type this file no longer dials, and quinn only accepts
@@ -1664,6 +1664,7 @@ pub struct Masque {
     self_weak: Weak<Self>,
     base: Base,
     tls_config: TlsConfig,
+    quic_tls_config: Option<TlsConfig>,
     quic_config: MasqueQuicConfig,
     /// The IP stack slot; `None` between generations and after teardown retired the previous
     /// stack.
@@ -1957,6 +1958,14 @@ impl Masque {
 
         let mut tls_config = prepare_tls_config(&priv_key, &ec_pub_key, &sni, option.skip_cert_verify)
             .map_err(|e| anyhow!("failed to prepare TLS config: {e}\n"))?;
+        let quic_tls_config = if option.network == "h2" {
+            None
+        } else {
+            Some(
+                prepare_quic_tls_config(&priv_key, &ec_pub_key, &sni, option.skip_cert_verify)
+                    .map_err(|e| anyhow!("failed to prepare QUIC TLS config: {e}\n"))?,
+            )
+        };
 
         let h2_transport = build_h2_transport(&option, &mut tls_config, &dialer, &base.addr);
         let helper_dialer = Arc::new(new_dialer(base.dial_options()));
@@ -2003,6 +2012,7 @@ impl Masque {
                 self_weak: Weak::clone(self_weak),
                 base,
                 tls_config,
+                quic_tls_config,
                 quic_config,
                 tun_device: Mutex::new(tun_device.map(|device| TunDeviceSlot { device, run_ctx: None })),
                 tun_spec,
@@ -3273,6 +3283,12 @@ impl Masque {
         };
         // S11: remove with std-compat (murmur_transport_masque::l4proxy::L4Client::dial_context still returns old murmur_std_compat::net::Conn)
         Ok(new_conn(Box::new(OldConnAsStream(conn)), self))
+    }
+}
+
+impl Drop for Masque {
+    fn drop(&mut self) {
+        self.run_ctx.cancel();
     }
 }
 

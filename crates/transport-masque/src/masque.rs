@@ -450,14 +450,12 @@ impl rustls::client::danger::ServerCertVerifier for MasqueServerCertVerifier {
     }
 }
 
-///
-/// Creates a TLS configuration using the provided certificate and SNI. It also verifies the peer's
-/// public key against the provided public key.
-pub fn prepare_tls_config(
+fn prepare_tls_config_with_provider(
     priv_key: &EcdsaPrivateKey,
     peer_pub_key: &EcdsaPublicKey,
     sni: &str,
     insecure: bool,
+    provider: Arc<rustls::crypto::CryptoProvider>,
 ) -> anyhow::Result<TlsConfig> {
     let cert = generate_cert(priv_key).map_err(|err| anyhow!("failed to generate cert: {err}"))?;
 
@@ -469,7 +467,6 @@ pub fn prepare_tls_config(
     let key_der =
         rustls::pki_types::PrivateKeyDer::Sec1(rustls::pki_types::PrivateSec1KeyDer::from(priv_key.der().to_vec()));
 
-    let provider = crypto_provider();
     let verifier = Arc::new(MasqueServerCertVerifier {
         peer_pub_key: peer_pub_key.clone(),
         insecure,
@@ -486,6 +483,39 @@ pub fn prepare_tls_config(
     config.alpn_protocols = vec![NEXT_PROTO_H3.to_vec()];
 
     Ok(TlsConfig { config, server_name })
+}
+
+///
+/// Creates a TLS configuration using the provided certificate and SNI. It also verifies the peer's
+/// public key against the provided public key.
+pub fn prepare_tls_config(
+    priv_key: &EcdsaPrivateKey,
+    peer_pub_key: &EcdsaPublicKey,
+    sni: &str,
+    insecure: bool,
+) -> anyhow::Result<TlsConfig> {
+    prepare_tls_config_with_provider(priv_key, peer_pub_key, sni, insecure, crypto_provider())
+}
+
+///
+/// Creates the QUIC TLS configuration restricted to the mandatory QUIC cipher suite.
+///
+/// `TLS13_AES_128_GCM_SHA256` is mandatory for QUIC (RFC 9001 §5.3). The router CPU (Cortex-A53)
+/// has AES extensions where AES-128 costs roughly half the AES-256 rounds; Cloudflare otherwise
+/// negotiates AES-256-GCM by default, so the HTTP/2 TLS configuration is left alone.
+pub fn prepare_quic_tls_config(
+    priv_key: &EcdsaPrivateKey,
+    peer_pub_key: &EcdsaPublicKey,
+    sni: &str,
+    insecure: bool,
+) -> anyhow::Result<TlsConfig> {
+    let provider = crypto_provider();
+    let mut filtered = (*provider).clone();
+    filtered.cipher_suites.retain(|suite| suite.suite() == rustls::CipherSuite::TLS13_AES_128_GCM_SHA256);
+    if filtered.cipher_suites.is_empty() {
+        return Err(anyhow!("crypto provider has no TLS13_AES_128_GCM_SHA256 suite for QUIC"));
+    }
+    prepare_tls_config_with_provider(priv_key, peer_pub_key, sni, insecure, Arc::new(filtered))
 }
 
 pub fn generate_cert(priv_key: &EcdsaPrivateKey) -> anyhow::Result<Vec<Vec<u8>>> {
@@ -3900,6 +3930,19 @@ mod tests {
 
         server_result.expect("server handshake must complete against the pinned client");
         client_result.expect("client handshake must complete: prepare_tls_config's certificate must verify");
+    }
+
+    #[test]
+    fn prepare_quic_tls_config_offers_only_the_mandatory_aes_128_gcm_suite() {
+        murmur_testsupport_probe::ensure_test_crypto_provider();
+
+        let key_pair = generate_test_key_pair();
+        let priv_key = EcdsaPrivateKey::parse_ec_private_key(&key_pair.private_key_der).expect("parse sec1 der");
+        let pub_key = ecdsa_public_key(&key_pair);
+        let tls = prepare_quic_tls_config(&priv_key, &pub_key, "example.com", false).expect("prepare quic tls config");
+        let suites: Vec<rustls::CipherSuite> =
+            tls.config.crypto_provider().cipher_suites.iter().map(|suite| suite.suite()).collect();
+        assert_eq!(suites, vec![rustls::CipherSuite::TLS13_AES_128_GCM_SHA256]);
     }
 
     /// The pinning closure reports a mismatched pin as detail "remote endpoint has a different
