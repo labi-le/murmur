@@ -296,32 +296,29 @@ impl L4Client {
     }
 
     pub fn close_conn(&self, client_conn: Option<&Arc<h3::ClientConn>>) -> anyhow::Result<()> {
-        let (entries, target_unmatched) = match client_conn {
-            Some(target) => {
-                let removed = {
-                    let mut state = self.state.lock();
-                    let position = state.entries.iter().position(|entry| Arc::ptr_eq(&entry.client_conn, target));
-                    match position {
-                        Some(index) => {
-                            let entry = state.entries.remove(index);
-                            state.epoch = state.epoch.wrapping_add(1);
-                            Some(entry)
-                        }
-                        None => None,
-                    }
-                };
-                match removed {
-                    Some(entry) => (vec![entry], None),
-                    None => (Vec::new(), Some(Arc::clone(target))),
-                }
-            }
-            None => {
+        let (entries, target_unmatched) = if let Some(target) = client_conn {
+            let removed = {
                 let mut state = self.state.lock();
-                state.close_epoch = state.close_epoch.wrapping_add(1);
-                state.epoch = state.epoch.wrapping_add(1);
-                let entries = std::mem::take(&mut state.entries);
-                (entries, None)
+                let removed =
+                    state.entries.iter().position(|entry| Arc::ptr_eq(&entry.client_conn, target)).map(|index| {
+                        let entry = state.entries.remove(index);
+                        state.epoch = state.epoch.wrapping_add(1);
+                        entry
+                    });
+                drop(state);
+                removed
+            };
+            match removed {
+                Some(entry) => (vec![entry], None),
+                None => (Vec::new(), Some(Arc::clone(target))),
             }
+        } else {
+            let mut state = self.state.lock();
+            state.close_epoch = state.close_epoch.wrapping_add(1);
+            state.epoch = state.epoch.wrapping_add(1);
+            let entries = std::mem::take(&mut state.entries);
+            drop(state);
+            (entries, None)
         };
         let changed = !entries.is_empty() || client_conn.is_none();
         if let Some(target) = target_unmatched {
@@ -410,13 +407,14 @@ impl L4Client {
         drop(guard);
 
         let (packet_conn, quic_conn, migration) = dialed?;
-        let mut local_addr = None;
-        if let Ok(addr) = packet_conn.local_addr()
+        let local_addr = if let Ok(addr) = packet_conn.local_addr()
             && let Some(murmur_std_compat::net::SockAddr::Udp(addr)) =
                 murmur_std_compat::net::sock_addr_of(addr.as_ref())
         {
-            local_addr = Some(SocketAddr::new(addr.ip, addr.port));
-        }
+            Some(SocketAddr::new(addr.ip, addr.port))
+        } else {
+            None
+        };
 
         let transport = h3::Transport::new(false, Vec::new());
         let client_conn = transport.new_client_conn(quic_conn).await?;
@@ -936,7 +934,7 @@ mod tests {
         }
     }
 
-    async fn serve_h3_connection(conn: quinn::Connection, payload: Option<Arc<Vec<u8>>>) {
+    async fn serve_h3_connection(conn: quinn::Connection, payload: Option<Arc<[u8]>>) {
         while let Ok((mut send, mut recv)) = conn.accept_bi().await {
             tokio::spawn(async move {
                 let mut buf = [0u8; 1024];
@@ -1000,7 +998,7 @@ mod tests {
             let server_name = tls.server_name.to_str().into_owned();
 
             let accepted = Arc::new(AtomicUsize::new(0));
-            let payload = payload.map(Arc::new);
+            let payload = payload.map(Arc::<[u8]>::from);
             let accept_endpoint = endpoint.clone();
             let accept_accepted = Arc::clone(&accepted);
             let task = tokio::spawn(async move {
